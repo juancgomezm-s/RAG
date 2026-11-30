@@ -1,0 +1,83 @@
+using Rag.Core;
+
+namespace Rag.Cli;
+
+public static partial class Program
+{
+    private static bool IsWorkspaceBackupInvocation(string[] args) =>
+        args.Length != 0 && (string.Equals(args[0], "backup", StringComparison.Ordinal) || string.Equals(args[0], "pilot", StringComparison.Ordinal));
+
+    /// <summary>
+    /// F6-H1: «pilot backup» respalda estado y configuraciones declaradas (--config "rol=ruta;rol=ruta", roles politica-acceso,
+    /// perfil-embeddings, perfil-generacion, configuracion). «pilot restore-check» restaura en un destino controlado y contrasta
+    /// (--queries "a|b"); --apply-current-revocations true reaplica en la copia las revocaciones vigentes.
+    /// </summary>
+    private static (object Result, int ExitCode) RunPilotContinuity(string command, Arguments args, CancellationToken cancellation)
+    {
+        switch (command)
+        {
+            case "pilot backup":
+            {
+                args.Allow("state", "output", "config", "offline-confirmed");
+                var config = (args.Optional("config") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .Select(item => item.Split('=', 2) is [var role, var path] ? (role.Trim(), path.Trim()) : throw new ArgumentException("--config usa rol=ruta separados por punto y coma."))
+                    .ToList();
+                return (PilotContinuity.CreateBackup(args.Required("state"), args.Required("output"), config, RequireOfflineConfirmation(args), cancellation), 0);
+            }
+            case "pilot restore-check":
+            {
+                args.Allow("backup", "state", "destination", "queries", "apply-current-revocations");
+                var apply = args.Optional("apply-current-revocations") is { } text
+                    ? bool.TryParse(text, out var value) ? value : throw new ArgumentException("--apply-current-revocations requiere true o false.") : false;
+                var report = PilotContinuity.VerifyRestore(args.Required("backup"), args.Required("state"), args.Required("destination"),
+                    args.Required("queries").Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), apply, cancellation);
+                return (report, report.Accepted ? 0 : 2);
+            }
+            default:
+                throw new ArgumentException("Subcomando de piloto desconocido. Utilice pilot backup o pilot restore-check.");
+        }
+    }
+
+    private static (object Result, int ExitCode) RunWorkspaceBackup(string command, Arguments args, CancellationToken cancellation)
+    {
+        switch (command)
+        {
+            case "backup inspect":
+            {
+                args.Allow("state");
+                var inspection = LocalWorkspaceBackup.Inspect(args.Required("state"), cancellation);
+                return (inspection, inspection.Ready ? 0 : 2);
+            }
+
+            case "backup create":
+                args.Allow("state", "output", "offline-confirmed");
+                return (LocalWorkspaceBackup.Create(args.Required("state"), args.Required("output"),
+                    RequireOfflineConfirmation(args), cancellation), 0);
+
+            case "backup verify":
+            {
+                args.Allow("package");
+                var verification = LocalWorkspaceBackup.Verify(args.Required("package"), cancellation);
+                return (verification, verification.Valid ? 0 : 2);
+            }
+
+            case "backup restore":
+                args.Allow("package", "destination", "offline-confirmed");
+                return (LocalWorkspaceBackup.Restore(args.Required("package"), args.Required("destination"),
+                    RequireOfflineConfirmation(args), cancellation), 0);
+
+            default:
+                throw new ArgumentException("Subcomando de respaldo desconocido. Utilice --help.");
+        }
+    }
+
+    private static bool RequireOfflineConfirmation(Arguments args)
+    {
+        var value = args.Required("offline-confirmed");
+        if (!bool.TryParse(value, out var confirmed))
+            throw new ArgumentException("--offline-confirmed requiere true o false.");
+        if (!confirmed)
+            throw new ArgumentException("La operación requiere --offline-confirmed true.");
+        return true;
+    }
+}

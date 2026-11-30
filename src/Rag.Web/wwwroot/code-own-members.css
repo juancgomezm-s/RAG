@@ -1,0 +1,3 @@
+.code-own-member-panel { min-width: 0; overflow-wrap: anywhere; }
+.code-own-member-panel select { max-width: 100%; }
+.code-own-member-panel button { max-width: 100%; white-space: normal; }

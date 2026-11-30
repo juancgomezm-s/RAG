@@ -1,0 +1,61 @@
+namespace Rag.Core;
+
+public sealed partial class Workspace
+{
+    public async Task<DocumentAnswerReport> AnswerDocumentsAsync(DocumentHybridIndex index, DocumentHybridContextSpec spec,
+        IDocumentEmbeddings embeddings, DocumentGeneration generator, CancellationToken cancellation = default)
+    {
+        Wire.Require(generator is not null, "Falta el generador de respuesta documental.");
+        var context = await BuildDocumentEmbeddingContextAsync(index, spec, embeddings, cancellation).ConfigureAwait(false);
+        var report = await SelectDocumentAnswerAsync(context, generator, cancellation).ConfigureAwait(false);
+        return _store.Read(state =>
+        {
+            cancellation.ThrowIfCancellationRequested();
+            foreach (var corpus in context.Search.Corpora) RequireDocumentResult(state, corpus.ResultId);
+            return report;
+        });
+    }
+
+    private static async Task<DocumentAnswerReport> SelectDocumentAnswerAsync(DocumentHybridContextReport context,
+        DocumentGeneration generator, CancellationToken cancellation)
+    {
+        var status = DocumentAnswerStatus.InsufficientEvidence;
+        var prepared = generator.PrepareSelection(context, cancellation);
+        var scope = new DocumentAnswerScope(
+            context.Search.TotalCandidates > context.Search.Hits.Count
+                || context.Search.LexicalMatches > context.Search.Lexical.Count || context.Search.VectorMatches > context.Search.Vector.Count,
+            context.Context.PartialInput, context.Context.Exclusions.Count,
+            context.Citations.Count - prepared.Citations.Count, prepared.Utf8Bytes, prepared.MaxUtf8Bytes,
+            prepared.Citations.Select(c => c.Evidence.Id).ToList());
+        var contextLimited = scope.PartialCorpus || scope.ContextOmissions > 0 || scope.PromptOmissions > 0;
+        var reason = scope.PromptOmissions > 0 ? DocumentAnswerReason.PromptBudgetExhausted
+            : scope.ContextOmissions > 0 ? DocumentAnswerReason.ContextBudgetExhausted : DocumentAnswerReason.NoRetrievedEvidence;
+        DocumentAnswerGeneration? generation = null;
+        List<DocumentContextCitation> citations = [];
+        var synthesizes = generator.Style == DocumentAnswerStyle.Synthesis;
+        List<DocumentAnswerClaim>? claims = synthesizes ? [] : null;
+        if (prepared.Citations.Count > 0)
+        {
+            var (choice, observed) = await generator.SelectAsync(prepared, context.Search.Query, contextLimited, cancellation).ConfigureAwait(false);
+            generation = observed;
+            claims = choice.Claims;
+            if (choice.State == "insufficient") reason = DocumentAnswerReason.ModelAbstained;
+            else if (choice.State == "unverified") reason = DocumentAnswerReason.UnverifiedSynthesis;
+            else
+            {
+                var byId = prepared.Citations.ToDictionary(c => c.Fragment.CitationId, StringComparer.Ordinal);
+                citations = choice.Citations.Select(id => byId[id]).ToList();
+                reason = choice.State == "partial" ? DocumentAnswerReason.ModelPartial
+                    : contextLimited ? DocumentAnswerReason.LimitedContext : DocumentAnswerReason.SelectedEvidence;
+                status = reason == DocumentAnswerReason.SelectedEvidence ? DocumentAnswerStatus.Answered : DocumentAnswerStatus.Partial;
+            }
+        }
+        cancellation.ThrowIfCancellationRequested();
+        var answer = citations.Count == 0 ? "La evidencia disponible es insuficiente para responder."
+            : claims is not null ? string.Join("\n\n", claims.Select(claim => claim.Text))
+            : string.Join("\n\n", citations.Select(c => $"[{c.Fragment.CitationId}] {c.Fragment.Segment.Text}"));
+        return new(synthesizes ? generator.UsesMultiEvidence ? "document-synthesis-answer/2" : "document-synthesis-answer/1" : "document-extractive-answer/2", context.Search.Query,
+            context.Search.IndexSha256, context.RequestSha256, status, reason, contextLimited, answer, generation, citations)
+        { Scope = scope, Claims = claims, SynthesisTrace = generation?.SynthesisTrace };
+    }
+}

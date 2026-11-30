@@ -1,0 +1,10 @@
+/* F5 UX-H3: recorrido de lector. */
+.reader-layout { display: grid; grid-template-columns: minmax(12rem, 18rem) 1fr; gap: 12px; align-items: start; }
+.reader-layout:has(.reader-evidence:not([hidden])) { grid-template-columns: minmax(12rem, 18rem) 1fr minmax(14rem, 26rem); }
+.reader-sessions { list-style: none; padding: 0; }
+.reader-sessions li { margin: 4px 0; }
+.reader-open { max-width: 100%; overflow-wrap: anywhere; text-align: left; }
+.reader-turn { border-top: 1px solid #8884; padding: 8px 0; }
+.reader-form textarea { width: 100%; }
+.reader-evidence pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 60vh; overflow: auto; }
+@media (max-width: 760px) { .reader-layout, .reader-layout:has(.reader-evidence:not([hidden])) { grid-template-columns: 1fr; } }

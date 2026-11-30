@@ -1,0 +1,4 @@
+# Perfil opcional para un entorno Python aislado y autorizado.
+docling-slim[format-pdf-docling,convert-core]==2.139.0
+docling-core==2.99.0
+docling-parse==7.22.1

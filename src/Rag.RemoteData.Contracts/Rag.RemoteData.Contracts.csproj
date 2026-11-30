@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Rag.RemoteData.Contracts</AssemblyName>
+    <RootNamespace>Rag.RemoteData.Contracts</RootNamespace>
+  </PropertyGroup>
+</Project>

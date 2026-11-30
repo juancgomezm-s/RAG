@@ -1,0 +1,47 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Rag.Inference.OmniIk</AssemblyName>
+    <RootNamespace>Rag.Inference.OmniIk</RootNamespace>
+    <Description>Local OmniIk inference with explicitly verified runtime bundles.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Content Include="native/omniik-runtime-manifest.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="native/bin/cpu-msvc-avx2-md-12d1e8cb/llama-server.exe" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="native/bin/cpu-msvc-avx2-md-12d1e8cb/llama.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="native/bin/cpu-msvc-avx2-md-12d1e8cb/ggml.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="native/bin/cpu-msvc-avx2-md-12d1e8cb/mtmd.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Import Project="$(OmniIkVerifiedRuntimeAssets)" Condition="'$(OmniIkVerifiedRuntimeAssets)' != ''" />
+  <ItemGroup>
+    <Content Include="@(OmniIkVerifiedRuntimeAsset)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="RequireVerifiedOmniIkPublishAssets"
+          BeforeTargets="PrepareForBuild;GetCopyToPublishDirectoryItems;ComputeFilesToPublish"
+          Condition="'$(OmniIkPublishMode)' != ''">
+    <Error Condition="'$(OmniIkPublishMode)' != 'LegacyCpu' And '$(OmniIkPublishMode)' != 'AutomaticCpu' And '$(OmniIkPublishMode)' != 'AutomaticGpu'"
+           Text="OmniIkPublishMode must be LegacyCpu, AutomaticCpu, or AutomaticGpu." />
+    <ItemGroup>
+      <_OmniIkCpuManifest Include="@(OmniIkVerifiedRuntimeAsset)"
+                          Condition="'%(OmniIkVerifiedRuntimeAsset.BundleRole)' == 'CpuV2' And '%(OmniIkVerifiedRuntimeAsset.ManifestAsset)' == 'true'" />
+      <_OmniIkGpuManifest Include="@(OmniIkVerifiedRuntimeAsset)"
+                          Condition="'%(OmniIkVerifiedRuntimeAsset.BundleRole)' == 'GpuV2' And '%(OmniIkVerifiedRuntimeAsset.ManifestAsset)' == 'true'" />
+    </ItemGroup>
+    <Error Condition="('$(OmniIkPublishMode)' == 'AutomaticCpu' Or '$(OmniIkPublishMode)' == 'AutomaticGpu') And '@(_OmniIkCpuManifest->Count())' != '1'"
+           Text="Automatic OmniIk publishing requires exactly one verified CPU v2 asset inventory." />
+    <Error Condition="'$(OmniIkPublishMode)' == 'AutomaticGpu' And '@(_OmniIkGpuManifest->Count())' != '1'"
+           Text="Automatic GPU publishing requires exactly one verified GPU v2 asset inventory." />
+    <Error Condition="'$(OmniIkPublishMode)' == 'AutomaticCpu' And '@(_OmniIkGpuManifest)' != ''"
+           Text="Automatic CPU publishing does not accept GPU v2 assets." />
+  </Target>
+  <Target Name="VerifyOmniIkRuntimeAssets" BeforeTargets="PrepareForBuild;GetCopyToPublishDirectoryItems;ComputeFilesToPublish"
+          Condition="'@(OmniIkVerifiedRuntimeAsset)' != ''">
+    <GetFileHash Files="@(OmniIkVerifiedRuntimeAsset)" Algorithm="SHA256">
+      <Output TaskParameter="Items" ItemName="_HashedOmniIkRuntimeAsset" />
+    </GetFileHash>
+    <Error Condition="'%(_HashedOmniIkRuntimeAsset.FileHash)' != '%(_HashedOmniIkRuntimeAsset.ExpectedSha256)'"
+           Text="Runtime asset hash differs from the verified inventory: %(_HashedOmniIkRuntimeAsset.Identity)" />
+  </Target>
+</Project>
+

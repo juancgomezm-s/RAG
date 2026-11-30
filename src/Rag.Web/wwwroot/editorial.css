@@ -1,0 +1,57 @@
+.editorial-page { grid-template-columns: minmax(13rem, 15rem) minmax(0, 1fr); }
+.editorial-view { max-width: 78rem; }
+.editorial-view > .panel, .editorial-hit { margin-bottom: 1rem; }
+.editorial-form { display: grid; gap: .85rem; }
+.editorial-field { min-width: 0; }
+.editorial-field input, .editorial-field textarea, .editorial-field select, .editorial-decision > input { width: 100%; color: var(--ink); background: white; border: 1px solid var(--control-border); border-radius: .65rem; padding: .55rem .65rem; font: inherit; }
+.editorial-form input[type="datetime-local"] { max-width: 24rem; }
+.editorial-search { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .7rem; align-items: end; margin-bottom: 1rem; }
+.editorial-search .editorial-field { grid-column: 1; }
+.editorial-search button { grid-column: 2; grid-row: 1; }
+.editorial-results { display: grid; gap: 1rem; }
+.editorial-hit, .editorial-citation, .editorial-record, .editorial-dialog { min-width: 0; overflow-wrap: anywhere; }
+.editorial-hit > h2 { margin-bottom: .25rem; }
+.editorial-text { margin-top: .9rem; }
+.editorial-text p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.editorial-citations { display: grid; gap: .7rem; margin-top: 1.1rem; }
+.editorial-citation { padding: .85rem; }
+.editorial-citation .excerpt, .proposal-field .excerpt { white-space: pre-wrap; overflow-wrap: anywhere; border-left: 2px solid var(--line); padding-left: .75rem; }
+.editorial-citation .button { display: inline-flex; align-items: center; margin-top: .5rem; }
+.editorial-proposals { border: 1px solid var(--line); border-radius: .7rem; padding: .85rem; background: var(--paper); }
+.proposal-field { border-top: 1px solid var(--line); padding-top: .5rem; }
+.proposal-quote { padding: .35rem 0 .75rem; }
+.proposal-quote button { font-size: .84rem; }
+.editorial-audiences, .editorial-approval { border: 1px solid var(--line); border-radius: .7rem; padding: .7rem .9rem .9rem; }
+.editorial-check { display: flex; align-items: flex-start; gap: .55rem; margin: .4rem 0; font-weight: 550; }
+.editorial-check input { width: 1.1rem; height: 1.1rem; margin-top: .15rem; flex: 0 0 auto; accent-color: var(--accent); }
+.editorial-actions { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: .5rem; }
+.editorial-actions .danger { background: var(--danger); }
+.editorial-record { margin: .7rem 0; }
+.editorial-record > .badge { margin-bottom: .45rem; }
+.editorial-impact { margin: .8rem 0; padding: .8rem; border: 1px solid var(--line); border-radius: .7rem; background: var(--paper); }
+.editorial-impact h4 { margin: 0 0 .45rem; }
+.editorial-impact > p { margin: .3rem 0; overflow-wrap: anywhere; }
+.editorial-assessment-history { margin-top: .65rem; padding-top: .55rem; border-top: 1px solid var(--line); }
+.editorial-assessment-history > summary { cursor: pointer; font-weight: 700; }
+.editorial-assessment-history ol { margin: .55rem 0 0; padding-left: 1.25rem; }
+.editorial-assessment-entry { margin: .65rem 0; overflow-wrap: anywhere; }
+.editorial-assessment-entry > p { margin: .25rem 0; }
+.editorial-assessment-entry a { display: inline-block; margin-top: .2rem; }
+.editorial-record details { margin: .7rem 0; padding: .6rem; background: var(--paper); border-radius: .5rem; }
+.editorial-record summary { cursor: pointer; font-weight: 700; }
+.editorial-decision { display: grid; gap: .55rem; margin-top: .8rem; }
+.editorial-dialog { border: 1px solid var(--line); border-radius: .9rem; padding: 1.25rem; width: min(42rem, calc(100vw - 2rem)); max-height: 85vh; color: var(--ink); }
+.editorial-dialog::backdrop { background: rgb(24 32 38 / .55); }
+.editorial-dialog blockquote { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 55vh; overflow: auto; padding: .85rem; background: var(--paper); border-left: 3px solid var(--accent); }
+@media (max-width: 760px) {
+  .editorial-page { display: block; }
+  .editorial-page > .rail { gap: .8rem; padding: .75rem 1rem; }
+  .editorial-page .rail nav { flex-direction: row; flex-wrap: wrap; }
+  .editorial-page .rail-footer { display: none; }
+  .editorial-page main { padding-bottom: 2rem; }
+}
+@media (max-width: 420px) {
+  .editorial-search { grid-template-columns: minmax(0, 1fr); }
+  .editorial-search .editorial-field, .editorial-search button { grid-column: 1; grid-row: auto; }
+  .editorial-actions > button { flex: 1 1 100%; }
+}

@@ -1,0 +1,52 @@
+/* Mantenimientos → Conectores. Reuses the app palette (dark blue accent, grey rail and lines). */
+.connectors { display: grid; gap: 1rem; min-width: 0; }
+.connectors-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1rem; }
+.connectors-toolbar p { margin: 0; }
+.connectors-status { margin: 0; min-height: 1.5rem; color: var(--accent); font-weight: 600; overflow-wrap: anywhere; }
+.connectors-banner { border-color: var(--accent-border); background: var(--accent-bg); }
+.connectors-banner h3 { color: var(--accent); }
+.connectors-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 24rem), 1fr)); gap: 1rem; }
+.connectors-card { display: grid; gap: .6rem; align-content: start; }
+.connectors-card.selected { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.connectors-card-heading { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.connectors-card-heading h3 { margin: 0 .3rem 0 0; }
+.connectors-scope { margin: 0; overflow-wrap: anywhere; }
+.connectors-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .2rem .8rem; margin: 0; font-size: .87rem; }
+.connectors-facts dt { color: var(--muted); }
+.connectors-facts dd { margin: 0; overflow-wrap: anywhere; }
+.connectors-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.connectors-actions button { min-height: 2.3rem; padding: .4rem .75rem; }
+.connectors-form { display: grid; gap: .8rem; max-width: 52rem; }
+.connectors-form fieldset { border: 1px solid var(--line); border-radius: .75rem; padding: .8rem; display: grid; gap: .6rem; min-width: 0; }
+.connectors-form legend { font-weight: 700; padding: 0 .35rem; color: var(--accent); }
+.connectors-form input, .connectors-form select, .connectors-form textarea { width: 100%; border: 1px solid var(--control-border); border-radius: .55rem; padding: .45rem .6rem; font: inherit; background: #fff; }
+.connectors-form small { display: block; margin-top: .2rem; }
+.connectors-detail { display: grid; gap: 1rem; min-width: 0; }
+.connectors-phase { margin: 0; color: var(--warning); font-weight: 650; }
+.connectors-block { display: grid; gap: .5rem; min-width: 0; }
+.connectors-block h4 { margin: 0; font-size: .95rem; color: var(--accent); }
+.connectors-table { display: block; overflow-x: auto; }
+.connectors-table th, .connectors-table td { padding: .45rem .5rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+.connectors-reason { display: block; }
+.connectors-row-actions { display: flex; flex-wrap: wrap; gap: .35rem; }
+.connectors-row-actions button { min-height: 2rem; padding: .25rem .6rem; font-size: .82rem; }
+.connectors-search { display: flex; gap: .5rem; flex-wrap: wrap; }
+.connectors-search input { flex: 1 1 16rem; border: 1px solid var(--control-border); border-radius: .55rem; padding: .45rem .6rem; font: inherit; }
+.connectors-results { margin: 0; padding-left: 1.2rem; display: grid; gap: .5rem; }
+.connectors-results p { margin: .2rem 0 0; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+.connectors-runs { display: grid; gap: .4rem; }
+.connectors-run { border: 1px solid var(--line); border-radius: .65rem; padding: .45rem .7rem; background: #fff; }
+.connectors-run summary { cursor: pointer; overflow-wrap: anywhere; }
+.connectors-checks, .connectors-events, .connectors-history { margin: .4rem 0 0; padding-left: 1.2rem; font-size: .87rem; }
+.connectors-event-warning { color: var(--warning); }
+.connectors-event-error { color: var(--danger); }
+
+/* Mantenimientos → Inferencia (same palette and components as Conectores). */
+.inference { display: grid; gap: 1rem; min-width: 0; }
+.inference-notes { display: grid; gap: .3rem; }
+.inference-notes p { margin: 0; }
+.inference-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 26rem), 1fr)); gap: 1rem; }
+.inference-form textarea { font-family: ui-monospace, Consolas, monospace; font-size: .85rem; }
+.inference-probe { display: grid; gap: .3rem; }
+.inference-probe p { margin: 0; }
+

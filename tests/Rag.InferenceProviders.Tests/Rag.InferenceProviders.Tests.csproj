@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>Rag.InferenceProviders.Tests</AssemblyName>
+    <RootNamespace>Rag.InferenceProviders.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/Rag.Core/Rag.Core.csproj" />
+  </ItemGroup>
+</Project>

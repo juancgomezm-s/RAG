@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>Rag.RemoteData.ContractTests</AssemblyName>
+    <RootNamespace>Rag.RemoteData.ContractTests</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup><ProjectReference Include="../../src/Rag.RemoteData.Contracts/Rag.RemoteData.Contracts.csproj" /></ItemGroup>
+</Project>

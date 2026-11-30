@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "productLabel": "OmniIk remote alias; source identifies as OmniLlama / ik_llama.cpp",
+  "sourceRepositoryAlias": "omniik",
+  "sourceRef": "refs/remotes/omniik/main",
+  "sourceCommit": "cd07c7dcf9c9650d5fbb6d85ab12d807bdf09f59",
+  "sourceArchiveSha256": "1870324C4CF77284CE73C7085A2445A5652DEEECB4B45EF4E8822693F937557C",
+  "sourceLicense": "MIT",
+  "sourceTreeMaterializedSymlinksAsCopies": 5,
+  "cpuOnly": true,
+  "enabledBackends": [
+    "CPU",
+    "OPENMP"
+  ],
+  "disabledBackends": [
+    "CUDA",
+    "VULKAN",
+    "SYCL",
+    "HIP",
+    "METAL",
+    "RPC"
+  ],
+  "buildProfile": "Windows x64 MSVC Release AVX2; dynamic CRT /MD (CMP0091=NEW, CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL); GGML_NATIVE=OFF; AVX/AVX2/FMA/F16C/OpenMP ON; AVX512 and GPU/RPC/CURL/SSL/SQLite OFF",
+  "nativeExecutableRelativePath": "bin/cpu-msvc-avx2-md-12d1e8cb/llama-server.exe",
+  "bundleSha256": "0AB84D41571A42911379A512159668D85DC16445B251AD512D2B6C1278FD59B0",
+  "bundleFiles": [
+    {
+      "relativePath": "bin/cpu-msvc-avx2-md-12d1e8cb/ggml.dll",
+      "sha256": "10AAA9C2EE5E88FD11039AF604539EEE4896D054E3291359E392389166BABA38"
+    },
+    {
+      "relativePath": "bin/cpu-msvc-avx2-md-12d1e8cb/llama-server.exe",
+      "sha256": "764F7FA0F14224D6642D85BB579643D0D9A3B76FA1D04CB3CBAFE52718B21BBA"
+    },
+    {
+      "relativePath": "bin/cpu-msvc-avx2-md-12d1e8cb/llama.dll",
+      "sha256": "B01290E8DFEA82141D55676216EA4AB6FE2C85215F53B1EB5D2F8A8E6BA74BA3"
+    },
+    {
+      "relativePath": "bin/cpu-msvc-avx2-md-12d1e8cb/mtmd.dll",
+      "sha256": "D08503014E7EB5E1A3BF31E48B73724120A4546D1D724B4164D3FEEBCB58C127"
+    }
+  ],
+  "externalCpuDependencies": [
+    "Windows x64",
+    "MSVC dynamic CRT (VCRUNTIME140.dll, VCRUNTIME140_1.dll, MSVCP140.dll, API-set CRT; verified installed in System32)",
+    "VCOMP140.dll (Microsoft OpenMP runtime; verified installed in System32)"
+  ]
+}

@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
+  <ItemGroup><ProjectReference Include="../Rag.Core/Rag.Core.csproj" /></ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Rag.IntegrationTests" />
+    <InternalsVisibleTo Include="Rag.Inference.OmniIk.Tests" />
+  </ItemGroup>
+</Project>

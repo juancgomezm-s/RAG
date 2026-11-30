@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#262d33">
+  <title>Publicaciones de conocimiento · RAG</title>
+  <link rel="stylesheet" href="/app.css">
+  <link rel="stylesheet" href="/editorial.css">
+  <script defer src="/editorial.js"></script>
+</head>
+<body class="editorial-page">
+  <a class="skip" href="#main">Saltar al contenido</a>
+  <aside class="rail" aria-label="Espacio de trabajo">
+    <div class="brand"><span class="brand-mark" aria-hidden="true">R</span><span>RAG <small>Conocimiento de negocio</small></span></div>
+    <nav aria-label="Secciones">
+      <a href="/#conocimiento" data-editorial-admin-link hidden>Conocimiento</a>
+      <a href="/editorial.html" aria-current="page">Publicaciones</a>
+    </nav>
+    <div class="rail-footer"><span class="local-dot" aria-hidden="true"></span>Contenido con fuente verificable</div>
+  </aside>
+  <main id="main">
+    <div class="topbar"><span id="editorial-mode-label">Conocimiento publicado</span><a href="/#conocimiento" data-editorial-admin-link hidden>Volver al conocimiento documental</a></div>
+    <header class="page-intro">
+      <p class="eyebrow">Publicación editorial</p>
+      <h1 id="editorial-title">Conocimiento aprobado</h1>
+      <p id="editorial-intro">Consulta afirmaciones vigentes con sus citas verificables en la fuente original.</p>
+    </header>
+    <p id="editorial-status" class="results-status" role="status" aria-live="polite">Cargando…</p>
+    <section id="reader-view" class="editorial-view" aria-label="Conocimiento publicado"></section>
+    <section id="editor-view" class="editorial-view" aria-label="Edición y revisión" hidden></section>
+  </main>
+</body>
+</html>

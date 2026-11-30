@@ -1,0 +1,2 @@
+body > main:only-child { grid-column: 1 / -1; }
+.invitation-card { border: 1px solid var(--line); border-radius: .6rem; padding: .6rem; margin: .5rem 0; max-width: 40rem; }

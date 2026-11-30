@@ -1,0 +1,59 @@
+/* F5 UX-H5..H8: agentes, experiencias, flujos, alta de espacio e invitaciones. */
+body > main:only-child { grid-column: 1 / -1; }
+/* Controles: los campos de texto y número se ven como las listas (app.css solo estiliza select y textarea). */
+main input:where(:not([type="checkbox"], [type="radio"], [type="file"])) { font: inherit; width: 100%; max-width: 40rem; color: var(--ink); background: #fff;
+  border: 1px solid var(--control-border); border-radius: .65rem; padding: .55rem .65rem; }
+main label:has(> input:not([type="checkbox"]):not([type="radio"])), main label:has(> select), main label:has(> textarea) { display: grid; gap: .15rem; max-width: 40rem; }
+main label:has(> input[type="checkbox"]), main label:has(> input[type="radio"]) { display: flex; align-items: center; gap: .45rem; font-weight: 500; }
+main :where(input[type="checkbox"], input[type="radio"]) { width: auto; margin: 0; flex: none; }
+main button { margin: .2rem .35rem .2rem 0; }
+/* Rutas y textos largos se cortan en pantallas reducidas en vez de desbordar la página. */
+main :is(p, li, h2, h3) { overflow-wrap: anywhere; }
+main .badge { display: inline-block; margin: .15rem .3rem .15rem 0; }
+.studio-form { display: grid; gap: .4rem; max-width: 40rem; margin: .6rem 0; }
+.studio-form label { display: grid; gap: .15rem; }
+.code-card button, .code-card a { margin: .2rem .3rem .2rem 0; }
+/* Revisión visual 27-nov: el lienzo necesita el ancho; el detalle va debajo salvo en pantallas muy anchas. */
+.flows-layout { display: grid; grid-template-columns: minmax(10rem, 13rem) minmax(0, 1fr); gap: 12px; align-items: start; }
+.flows-layout > .flows-side { grid-column: 1 / -1; }
+@media (min-width: 1500px) { .flows-layout { grid-template-columns: minmax(10rem, 13rem) minmax(0, 1fr) minmax(20rem, 26rem); } .flows-layout > .flows-side { grid-column: auto; } }
+.flows-list ul { list-style: none; padding: 0; }
+.flows-list li button { width: 100%; text-align: left; }
+.flows-canvas { display: block; width: 100%; aspect-ratio: 900 / 520; height: auto; border: 1px solid var(--line); border-radius: .6rem; background: white; touch-action: none; }
+.flows-canvas .node rect { fill: var(--accent-bg); stroke: var(--accent-border); }
+.flows-canvas .node.selected rect, .flows-canvas .node:focus rect { stroke: var(--accent); stroke-width: 3; }
+.flows-canvas .node.invalid rect { stroke: var(--danger); stroke-width: 3; }
+.flows-canvas .node:focus { outline: none; }
+.flows-canvas .port { fill: white; stroke: var(--accent); cursor: crosshair; }
+.flows-canvas .port.armed { fill: var(--accent); }
+.flows-canvas .edge { stroke: var(--muted); stroke-width: 2; fill: none; }
+.flows-canvas .edge.selected { stroke: var(--accent); stroke-width: 4; }
+.flows-canvas text { font-size: 12px; fill: var(--ink); pointer-events: none; }
+.flows-json { width: 100%; min-height: 16rem; font-family: ui-monospace, monospace; font-size: .85rem; }
+.flows-events { max-height: 18rem; overflow: auto; font-size: .85rem; list-style: none; padding-left: 0; }
+.flows-result pre { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }
+.flows-diagnostics button { text-align: left; }
+.schema-form fieldset { border: 1px solid var(--line); border-radius: .5rem; margin: .3rem 0; }
+.setup-steps { display: flex; flex-wrap: wrap; gap: .4rem; list-style: none; padding: 0; }
+.setup-steps li[aria-current="step"] { font-weight: 700; text-decoration: underline; }
+@media (max-width: 760px) { .flows-layout { grid-template-columns: 1fr; } }
+
+/* Experiencia: tema y tamaño configurables, con contraste en ambos temas. */
+.experience-body { display: block; background: var(--paper); color: var(--ink); }
+.experience { margin: 0 auto; padding: 1rem; }
+.experience-compact { max-width: 26rem; } .experience-normal { max-width: 42rem; } .experience-wide { max-width: 64rem; }
+.experience-form { display: grid; gap: .4rem; }
+.experience-form textarea { width: 100%; }
+.experience-answer ol { padding-left: 1.2rem; }
+.experience-voice { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+html[data-theme="dark"] { --ink: #e6e9ec; --muted: #b9c1c8; --paper: #15191d; --line: #3a434b; --accent: #9cc2f0; --accent-bg: #1f3350; --warning: #ffd79a; --warning-bg: #3a2a10; }
+html[data-theme="dark"] textarea, html[data-theme="dark"] input, html[data-theme="dark"] select { background: #1d2227; color: var(--ink); border-color: var(--line); }
+/* El acento oscuro es claro: el texto del botón principal va oscuro para mantener contraste (≥ 4.5:1). */
+html[data-theme="dark"] button:not(.secondary), html[data-theme="dark"] .button { color: #10151a; }
+html[data-theme="dark"] .secondary { background: #1d2227; color: var(--ink); border-color: var(--line); }
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme]) .experience-body { --ink: #e6e9ec; --muted: #b9c1c8; --paper: #15191d; --line: #3a434b; --accent: #9cc2f0; --accent-bg: #1f3350; --warning: #ffd79a; --warning-bg: #3a2a10; }
+  html:not([data-theme]) .experience-body :is(textarea, input, select) { background: #1d2227; color: var(--ink); border-color: var(--line); }
+  html:not([data-theme]) .experience-body button:not(.secondary) { color: #10151a; }
+  html:not([data-theme]) .experience-body .secondary { background: #1d2227; color: var(--ink); border-color: var(--line); }
+}

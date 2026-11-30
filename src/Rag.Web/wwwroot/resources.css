@@ -1,0 +1,7 @@
+/* F5 UX-H2: lista de recursos y comparación original/extracción. */
+.resource-table { width: 100%; border-collapse: collapse; }
+.resource-table th, .resource-table td { text-align: left; padding: 4px 6px; border-bottom: 1px solid #8884; vertical-align: top; overflow-wrap: anywhere; }
+.resource-thumb { display: block; max-width: 64px; max-height: 64px; border: 1px solid #8886; }
+.resource-compare-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.resource-compare-cols pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 24rem; overflow: auto; }
+@media (max-width: 720px) { .resource-compare-cols { grid-template-columns: 1fr; } .resource-table td:nth-child(6), .resource-table td:nth-child(7), .resource-table th:nth-child(6), .resource-table th:nth-child(7) { display: none; } }

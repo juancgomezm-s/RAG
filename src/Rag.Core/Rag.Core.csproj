@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Rag.Inference.OmniIk/Rag.Inference.OmniIk.csproj" />
+    <Content Include="../Rag.Inference.OmniIk/native/source/LICENSE" Link="native/OmniIk-LICENSE"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <InternalsVisibleTo Include="Rag.IntegrationTests" />
+    <InternalsVisibleTo Include="RuleIngestionIntegrityHarness" />
+  </ItemGroup>
+</Project>

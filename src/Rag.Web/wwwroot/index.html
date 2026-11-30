@@ -1,0 +1,514 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#262d33">
+  <title>RAG · Mesa de conocimiento</title>
+  <link rel="stylesheet" href="/app.css">
+  <link rel="stylesheet" href="/connectors.css">
+  <script defer src="/campaigns.js"></script>
+  <script defer src="/points-example-nav.js"></script>
+  <script defer src="/operations-nav.js"></script>
+  <script defer src="/identity-status.js"></script>
+  <script defer src="/library-catalog.js"></script>
+  <script defer src="/code-evaluation-review.js"></script>
+  <script defer src="/code-evaluations.js"></script>
+  <script defer src="/code-campaign-registration.js"></script>
+  <script defer src="/code-campaign-assessment.js"></script>
+  <script defer src="/code-campaign-incidents.js"></script>
+  <script defer src="/code-shared-file-decisions.js"></script>
+  <script defer src="/code-abl-synthesis.js"></script>
+  <script defer src="/code-data-origins.js"></script>
+  <script defer src="/code-lineage-recovery.js"></script>
+  <script defer src="/code-text-search.js"></script>
+<script defer src="/code-candidate-search.js"></script>
+<script defer src="/code-error-flow.js"></script>
+<script defer src="/code-parameter-files.js"></script>
+  <script defer src="/code-projected-simple-actions.js"></script>
+  <script defer src="/code-includes-profile.js"></script>
+  <script defer src="/code-runtime-observations.js"></script>
+  <script defer src="/code-query-observations.js"></script>
+  <script defer src="/code-dynamic-calls.js"></script>
+  <script defer src="/code-schema-triggers.js"></script>
+  <script defer src="/code-menu-business.js"></script>
+  <script defer src="/code-schema-uses.js"></script>
+  <script defer src="/code-reverse-impact.js"></script>
+  <script defer src="/code-ingestion-dossiers.js"></script>
+  <script defer src="/code-schema-change-uses.js"></script>
+  <script defer src="/code-schema-maintenance.js"></script>
+  <script defer src="/code-recovery-plan.js"></script>
+  <script defer src="/code-lineage-batch.js"></script>
+  <script defer src="/code-build-jobs.js"></script>
+<script defer src="/code-data-lineage.js"></script>
+  <script defer src="/code-package-comparisons.js"></script>
+  <script defer src="/code-evidence-audits.js"></script>
+  <script defer src="/code-symbol-dependencies.js"></script>
+  <script defer src="/code.js"></script>
+  <script defer src="/code-exploration-selection.js"></script>
+<script defer src="/code-discovery-decisions.js"></script>
+  <script defer src="/code-projected-candidates.js"></script>
+  <link rel="stylesheet" href="/code-own-members.css">
+  <script defer src="/code-own-member-provenance.js"></script>
+  <script defer src="/code-own-member-export.js"></script>
+  <script defer src="/code-expanded-diagnostic-export.js"></script>
+  <script defer src="/code-expanded-diagnostics.js"></script>
+  <script defer src="/code-included-dependencies.js"></script>
+  <script defer src="/code-included-simple-uses.js"></script>
+  <script defer src="/code-expanded-nominal-scopes.js"></script>
+  <script defer src="/code-expanded-use-contrast.js"></script>
+  <script defer src="/code-opaque-nominal-names.js"></script>
+  <script defer src="/code-own-members.js"></script>
+  <script defer src="/code-rule-candidates.js"></script>
+  <script defer src="/code-discovery.js"></script>
+  <script defer src="/managed-sources.js"></script>
+  <script defer src="/repository-sources.js"></script>
+  <script defer src="/document-docx-evidence.js"></script>
+  <script defer src="/document-csv-evidence.js"></script>
+  <script defer src="/document-pdf-preview.js"></script>
+  <script defer src="/document-maintenance.js"></script>
+  <script defer src="/document-knowledge.js"></script>
+  <script defer src="/document-knowledge-route.js"></script>
+<script defer src="/document-knowledge-map.js"></script>
+<script defer src="/document-knowledge-provenance.js"></script>
+  <script defer src="/document-context.js"></script>
+  <script defer src="/document-evaluations.js"></script>
+  <script defer src="/document-code-evidence.js"></script>
+  <script defer src="/snapshot-fixtures.js"></script>
+  <script defer src="/retrieval-trace.js"></script>
+  <script defer src="/remote-database-maintenance.js"></script>
+  <script defer src="/connectors-maintenance.js"></script>
+  <script defer src="/inference-maintenance.js"></script>
+  <script defer src="/operations-audit.js"></script>
+<script defer src="/operations-status.js"></script>
+<script defer src="/workspace-backup.js"></script>
+  <script defer src="/federated-library-search.js"></script>
+  <script defer src="/document-pdf-figures.js"></script>
+  <script defer src="/visual-walkthrough.js"></script>
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Saltar al contenido</a>
+  <aside class="rail" aria-label="Espacio de trabajo">
+    <div class="brand"><span class="brand-mark" aria-hidden="true">R</span><span>RAG <small>Mesa de conocimiento</small></span></div>
+    <nav aria-label="Secciones">
+      <a href="#consulta" data-nav="consulta" aria-current="page">Consulta</a>
+      <a id="points-example-nav" href="/points-example" hidden>Puntos (ejemplo ficticio)</a>
+      <a id="operations-nav" href="/operations.html" hidden>Operaciones (ejemplo ficticio)</a>
+      <a href="/admin.html">Administración</a>
+      <a href="/resources.html">Recursos</a>
+      <a href="/reader.html">Preguntar (lector)</a>
+      <a href="/studio.html">Agentes y experiencias</a>
+      <a href="/flows.html">Flujos</a>
+      <a href="/setup.html">Alta de espacio</a>
+      <a href="/pilot.html">Piloto</a>
+      <a href="/invitations-admin.html">Invitaciones</a>
+      <a href="/invitation">Mis invitaciones</a>
+      <a id="knowledge-nav" href="#conocimiento" data-nav="conocimiento" hidden>Conocimiento</a>
+      <a href="#revision" data-nav="revision">Revisión</a>
+      <a href="#campanas" data-nav="campanas">Campañas</a>
+      <a href="#fuentes" data-nav="fuentes">Fuentes</a>
+      <a href="#mantenimientos" data-nav="mantenimientos">Mantenimientos</a>
+      <a href="#actividad" data-nav="actividad">Actividad</a>
+    </nav>
+    <div class="rail-footer"><span class="local-dot" aria-hidden="true"></span> <span id="workspace-kind">Espacio local</span></div>
+  </aside>
+  <main id="main" tabindex="-1">
+    <header class="topbar">
+      <span id="workspace-status" role="status">Conectando con el espacio…</span>
+      <span id="identity-status" class="compact muted">Identidad…</span>
+      <button id="reload" class="secondary" type="button">Actualizar</button>
+    </header>
+    <p id="workspace-error" class="alert" role="alert" hidden></p>
+    <section id="consulta" data-page>
+      <header class="page-intro">
+        <p class="eyebrow">Explorar el corpus</p>
+        <h1>Consulta documental</h1>
+        <p id="query-intro-description">Recibe una síntesis en el idioma de tu pregunta. Cada cita abre el respaldo en el idioma original de la fuente.</p>
+      </header>
+      <div class="query-grid">
+        <div>
+          <form id="query-form" class="panel query">
+            <label for="query">Pregunta o términos de búsqueda</label>
+            <textarea id="query" rows="3" maxlength="2048" placeholder="¿Qué documento explica este procedimiento?" aria-describedby="query-hint" required></textarea>
+            <p id="query-hint" class="muted compact">Usa hasta 16 términos distintos. Conserva los nombres o identificadores relevantes.</p>
+            <div class="controls">
+              <div><label for="mode">Modo</label><select id="mode" disabled></select></div>
+              <div id="scope-control"><label for="scope">Alcance</label><select id="scope" disabled></select></div>
+              <button type="submit" id="submit" disabled>Consultar</button>
+            </div>
+            <section id="federated-library-search" class="federated-library-search panel" aria-labelledby="federated-library-search-title" hidden>
+              <h2 id="federated-library-search-title">Bibliotecas para consultar</h2>
+              <p id="federated-library-search-description" class="muted compact">Selecciona únicamente bibliotecas habilitadas por este host. Cada biblioteca se consulta por separado; los rangos no se comparan entre fuentes y no se genera una respuesta.</p>
+              <label for="federated-library-search-list">Bibliotecas permitidas</label>
+              <select id="federated-library-search-list" multiple size="4" aria-describedby="federated-library-search-description federated-library-search-status" disabled></select>
+              <p id="federated-library-search-status" class="compact" role="status" aria-live="polite">Cargando bibliotecas disponibles.</p>
+              <button id="federated-query-cancel" class="secondary" type="button" hidden disabled>Cancelar consulta</button>
+            </section>
+            <p id="scope-detail" class="muted compact"></p>
+            <div id="docx-row-label" hidden><label>Términos distintos en pregunta (1–64) <input id="query-terms" type="number" min="1" max="64" value="16"></label><label class="check-label"><input type="checkbox" id="docx-row"> Incluir celdas de la misma fila DOCX</label>
+              <label>Fragmentos (1–16) <input id="docx-row-segments" type="number" min="1" max="16" value="3" disabled></label>
+              <label>Bytes UTF-8 (1–16384) <input id="docx-row-bytes" type="number" min="1" max="16384" value="6500" disabled></label>
+              <small>Presupuesto total del contexto, no por fila. Se conservan 3 recursos como máximo. Las omisiones y el límite del generador pueden dejar filas incompletas; consulta la traza.</small>
+            </div>
+            <label id="save-review-label" class="check-label" hidden><input type="checkbox" id="save-review"> Guardar respuesta y citas para revisión</label>
+            <a id="open-sources" href="#mantenimientos?tipo=documentos&amp;vista=publicar" hidden>Ir a Publicar en Mantenimientos</a>
+          </form>
+          <div id="query-status" class="results-status" role="status">Las citas aparecerán aquí después de la consulta.</div>
+          <div id="results"></div>
+        </div>
+        <aside id="evidence" class="panel evidence" aria-labelledby="evidence-title">
+          <p class="eyebrow">Procedencia</p>
+          <h2 id="evidence-title" tabindex="-1">Evidencia</h2>
+          <div id="evidence-body" role="status" class="muted">Abre una cita para ver el fragmento y comprobar su ubicación en el original.</div>
+        </aside>
+      </div>
+    </section>
+    <section id="conocimiento" data-page hidden>
+      <header class="page-intro">
+        <p class="eyebrow">Expedientes técnicos</p>
+        <h1 id="knowledge-title">Conocimiento documental</h1>
+        <p>Consulta propuestas registradas, sus relaciones y las citas que las respaldan.</p>
+      </header>
+      <nav id="knowledge-tools" class="maintenance-type-nav" aria-label="Herramientas de conocimiento documental" hidden>
+        <a href="#contexto-documental">Contexto recuperado</a>
+        <a href="#evaluaciones-documentales">Mediciones documentales</a>
+      </nav>
+      <div class="query-grid">
+        <div id="knowledge-body" class="review-results"></div>
+        <aside class="panel evidence" aria-labelledby="knowledge-evidence-title">
+          <h2 id="knowledge-evidence-title" tabindex="-1">Evidencia del expediente</h2>
+          <div id="knowledge-evidence-body" role="status">Selecciona una cita para verificar el original.</div>
+        </aside>
+      </div>
+    </section>
+    <section id="contexto-documental" data-page hidden>
+      <div id="context-surface" hidden>
+        <header class="page-intro">
+          <p class="eyebrow"><a href="#conocimiento">Conocimiento documental</a> / Recuperacion</p>
+          <h1>Contexto recuperado</h1>
+          <p>Consulta de solo lectura sobre expedientes vigentes. El ranking es lexico y declarativo; no interpreta semantica ni aprueba propuestas.</p>
+        </header>
+        <nav class="maintenance-type-nav" aria-label="Herramientas de conocimiento documental">
+          <a href="#conocimiento">Conocimiento</a>
+          <a href="#evaluaciones-documentales">Mediciones documentales</a>
+        </nav>
+        <p id="context-status" class="results-status" role="status"></p>
+        <div class="query-grid">
+          <div id="context-body" class="review-results"></div>
+          <aside class="panel evidence" aria-labelledby="context-evidence-title">
+            <h2 id="context-evidence-title" tabindex="-1">Cita y respaldo fisico</h2>
+            <div id="context-evidence-body" role="status">Abre una cita para comprobar el original.</div>
+          </aside>
+        </div>
+      </div>
+    </section>
+    <section id="evaluaciones-documentales" data-page hidden>
+      <div id="evaluations-surface" hidden>
+        <header class="page-intro">
+          <p class="eyebrow"><a href="#conocimiento">Conocimiento documental</a> / Registro de mediciones</p>
+          <h1>Mediciones documentales</h1>
+          <p>Consulta protocolos y mediciones ya registradas. Esta vista no ejecuta evaluaciones ni crea asociaciones.</p>
+        </header>
+        <nav class="maintenance-type-nav" aria-label="Herramientas de conocimiento documental">
+          <a href="#conocimiento">Conocimiento</a>
+          <a href="#contexto-documental">Contexto recuperado</a>
+        </nav>
+        <p id="evaluations-status" class="results-status" role="status"></p>
+        <div id="evaluations-body" class="review-results"></div>
+      </div>
+    </section>
+    <section id="revision" data-page hidden>
+      <header class="page-intro">
+        <p class="eyebrow">Historial local</p>
+        <h1>Revisión de respuestas</h1>
+        <p>Examina el respaldo de cada afirmación y compara las condiciones de dos ejecuciones.</p>
+      </header>
+      <form id="review-form" class="panel controls">
+        <div><label for="review-left">Ejecución</label><select id="review-left"></select></div>
+        <div><label for="review-right">Comparar con</label><select id="review-right"></select></div>
+        <button type="submit">Ver revisión</button>
+      </form>
+      <p id="review-status" role="status" class="results-status"></p>
+      <div class="query-grid">
+        <div id="review-results" class="review-results"></div>
+        <aside class="panel evidence" aria-labelledby="review-evidence-title">
+          <h2 id="review-evidence-title" tabindex="-1">Evidencia</h2>
+          <div id="review-evidence-body" role="status">Abre una cita para verificar el original.</div>
+        </aside>
+      </div>
+    </section>
+    <section id="campanas" data-page hidden>
+      <header class="page-intro">
+        <p class="eyebrow">Evaluación retrospectiva</p>
+        <h1>Campañas piloto</h1>
+        <p>Fija los casos y compara versiones del mismo ensayo.</p>
+      </header>
+      <p id="campaign-status" role="status"></p>
+      <div class="query-grid">
+        <div id="campaign-body" class="review-results"></div>
+        <aside class="panel evidence" aria-labelledby="campaign-evidence-title">
+          <h2 id="campaign-evidence-title" tabindex="-1">Evidencia</h2>
+          <div id="campaign-evidence-body" role="status">Abre una cita de una evaluación para verificar el original.</div>
+        </aside>
+      </div>
+    </section>
+    <section id="fuentes" data-page hidden>
+      <header class="page-intro">
+        <p class="eyebrow">Biblioteca documental</p>
+        <h1>Fuentes</h1>
+        <p>Revisa el inventario vigente, el estado de los documentos y las incidencias de cada fuente. Los cambios de configuración se realizan en Mantenimientos.</p>
+      </header>
+      <div id="counts" class="metrics" aria-label="Resumen del inventario"></div>
+      <section class="panel code-source source-access" aria-labelledby="source-code-title">
+        <div>
+          <p class="eyebrow">Inventario de código</p>
+          <h2 id="source-code-title">Código</h2>
+          <p>Consulta carpetas ABL autorizadas y snapshots de repositorios fijados a un commit. Cada referencia conserva el acceso a su evidencia.</p>
+        </div>
+        <a class="button" href="#codigo">Abrir inventario de Código</a>
+      </section>
+      <div id="sources" class="sources" aria-label="Inventario de fuentes"></div>
+      <section id="repository-code-sources" class="repository-history"
+        aria-label="Consulta e historial de repositorios GitHub y Bitbucket"></section>
+    </section>
+    <section id="mantenimientos" class="maintenance-page" data-page hidden>
+      <header id="maintenance-start" class="page-intro" tabindex="-1">
+        <p class="eyebrow">Administración local</p>
+        <h1 id="maintenance-title">Mantenimientos</h1>
+        <p>Administra la biblioteca documental, las fuentes ABL, los repositorios autorizados y la preparación local de bases remotas.</p>
+      </header>
+      <nav class="maintenance-type-nav" aria-label="Tipos de mantenimiento">
+        <a href="#mantenimientos?tipo=documentos" data-maintenance-nav="documentos" aria-current="page">Documentos</a>
+        <a href="#mantenimientos?tipo=codigo" data-maintenance-nav="codigo">Código</a>
+        <a href="#mantenimientos?tipo=repositorios" data-maintenance-nav="repositorios">Repositorios</a>
+        <a href="#mantenimientos?tipo=bases-remotas" data-maintenance-nav="bases-remotas">Bases remotas</a>
+        <a href="#mantenimientos?tipo=conectores" data-maintenance-nav="conectores">Conectores</a>
+        <a href="#mantenimientos?tipo=inferencia" data-maintenance-nav="inferencia">Inferencia</a>
+        <a href="#mantenimientos?tipo=auditoria" data-maintenance-nav="auditoria">Auditoría</a>
+        <a href="#mantenimientos?tipo=estado" data-maintenance-nav="estado">Estado</a>
+      </nav>
+      <section id="maintenance-document-section" class="maintenance-section"
+        data-maintenance-section="documentos" aria-label="Documentos">
+        <p id="library-feedback" class="compact" role="status" tabindex="-1"></p>
+        <section id="document-maintenance" class="maintenance-content"
+          aria-label="Mantenimiento documental" hidden></section>
+        <section id="maintenance-library-access" class="maintenance-content"
+          aria-label="Controles de acceso de documentos"></section>
+        <section id="library-controls" class="panel maintenance-tools"
+          aria-labelledby="library-control-title" hidden>
+          <h3 id="library-control-title">Sincronización</h3>
+          <p id="library-progress" class="muted"></p>
+          <button id="library-sync" type="button">Sincronizar y publicar</button>
+        </section>
+        <section id="snapshot-fixtures" class="maintenance-content maintenance-optional"
+          aria-label="Snapshots ficticios" hidden></section>
+      </section>
+      <section id="maintenance-code-section" class="maintenance-section"
+        data-maintenance-section="codigo" aria-labelledby="maintenance-code-title" hidden>
+        <header class="maintenance-section-heading">
+          <h2 id="maintenance-code-title">Código</h2>
+          <p>Configura fuentes ABL dentro del ámbito autorizado y revisa sus inventarios e historial.</p>
+        </header>
+        <section id="managed-code-sources" class="maintenance-content"
+          aria-label="Mantenimiento de fuentes de código"></section>
+      </section>
+      <section id="maintenance-repositories-section" class="maintenance-section"
+        data-maintenance-section="repositorios" aria-labelledby="maintenance-repositories-title" hidden>
+        <header class="maintenance-section-heading">
+          <h2 id="maintenance-repositories-title">Repositorios</h2>
+          <p>Administra las fuentes autorizadas y revisa snapshots fijados antes de incorporarlos al inventario.</p>
+        </header>
+        <section id="maintenance-repository-sources" class="maintenance-content"
+          aria-label="Administración de repositorios"></section>
+      </section>
+      <section id="maintenance-remote-db-section" class="maintenance-section"
+        data-maintenance-section="bases-remotas" aria-labelledby="maintenance-remote-db-title" hidden>
+        <header class="maintenance-section-heading">
+          <h2 id="maintenance-remote-db-title">Bases remotas</h2>
+          <p>Prepara perfiles de solo lectura y revisa por separado los requisitos de esquema y datos. Esta pantalla no abre conexiones.</p>
+        </header>
+        <section id="remote-database-maintenance" class="maintenance-content"
+          aria-label="Administración y preflight local de bases remotas"></section>
+      </section>
+      <section id="maintenance-connectors-section" class="maintenance-section"
+        data-maintenance-section="conectores" aria-labelledby="maintenance-connectors-title" hidden>
+        <header class="maintenance-section-heading">
+          <h2 id="maintenance-connectors-title">Conectores</h2>
+          <p>Configura, prueba y sincroniza fuentes externas (Confluence Cloud, sitios web) y administra los documentos que incorporan. Cada fuente publica su propia biblioteca; la consulta del inventario sigue en Fuentes.</p>
+        </header>
+        <section id="connectors-maintenance" class="maintenance-content"
+          aria-label="Administración de conectores externos"></section>
+      </section>
+      <section id="maintenance-inference-section" class="maintenance-section"
+        data-maintenance-section="inferencia" aria-labelledby="maintenance-inference-title" hidden>
+        <header class="maintenance-section-heading">
+          <h2 id="maintenance-inference-title">Inferencia</h2>
+          <p>Elige y prueba el servicio de embeddings y el de generación: OmniIk supervisado, cualquier servicio compatible con OpenAI (OmniIk o llama-server en marcha, vLLM, LM Studio, Ollama) u Ollama. Los cambios quedan registrados y se mantienen al reiniciar.</p>
+        </header>
+        <section id="inference-maintenance" class="maintenance-content"
+          aria-label="Configuración de proveedores de inferencia"></section>
+      </section>
+      <section id="operations-audit-section" class="maintenance-section"
+        data-maintenance-section="auditoria" aria-labelledby="operations-audit-title" hidden>
+        <header class="maintenance-section-heading">
+          <h2 id="operations-audit-title">Auditoría de operaciones</h2>
+          <p>Consulta los registros disponibles de operaciones de solo lectura, catálogo y contenido editorial.</p>
+        </header>
+        <section id="operations-audit-archive" class="panel operations-audit-archive" aria-labelledby="operations-audit-archive-title">
+          <div class="operations-audit-archive-heading">
+            <div>
+              <h3 id="operations-audit-archive-title">Archivo de lecturas remotas</h3>
+              <p class="compact">Archiva únicamente intentos terminados del diario de lecturas remotas. Los intentos pendientes permanecen activos. El catálogo y el contenido editorial no se incluyen. Los archivos sellados no se purgan desde esta vista.</p>
+            </div>
+            <button id="operations-audit-archive-refresh" class="secondary" type="button">Actualizar estado</button>
+          </div>
+          <p id="operations-audit-archive-status" class="results-status" role="status" aria-live="polite"></p>
+          <div id="operations-audit-archive-preview" class="operations-audit-archive-preview" hidden>
+            <h4>Vista previa del diario activo</h4>
+            <dl id="operations-audit-archive-preview-details" class="operations-audit-archive-details"></dl>
+            <p id="operations-audit-archive-preview-warning" class="compact"></p>
+            <div class="operations-audit-archive-actions">
+              <button id="operations-audit-archive-confirm" type="button" disabled>Confirmar archivo de intentos terminados</button>
+              <button id="operations-audit-archive-discard" class="secondary" type="button">Descartar vista previa</button>
+            </div>
+          </div>
+          <div class="operations-audit-archive-list-heading">
+            <div>
+              <h4>Archivos sellados</h4>
+              <p class="compact">Selecciona un archivo para consultar sus registros dentro de esta auditoría.</p>
+            </div>
+            <div class="operations-audit-archive-actions">
+              <button id="operations-audit-archives-reload" class="secondary" type="button">Recargar archivos</button>
+              <button id="operations-audit-archive-active" class="secondary" type="button">Ver diario activo</button>
+            </div>
+          </div>
+          <p id="operations-audit-archives-status" class="results-status" role="status" aria-live="polite"></p>
+          <div id="operations-audit-archives-list" class="operations-audit-archive-list" aria-live="polite"></div>
+          <nav id="operations-audit-archives-pagination" class="operations-audit-pagination" aria-label="Páginas de archivos de lecturas remotas" hidden>
+            <button id="operations-audit-archives-prev" class="secondary" type="button">Anterior</button>
+            <span id="operations-audit-archives-page" role="status"></span>
+            <button id="operations-audit-archives-next" class="secondary" type="button">Siguiente</button>
+          </nav>
+          <p id="operations-audit-archive-selection" class="operations-audit-archive-selection" role="status" aria-live="polite"></p>
+          <section class="operations-audit-recovery" aria-labelledby="operations-audit-recovery-title">
+            <div class="operations-audit-archive-list-heading">
+              <div>
+                <h4 id="operations-audit-recovery-title">Transacción interrumpida</h4>
+                <p class="compact">La vista previa solo permite reanudar una transacción que el servidor marque como válida. No adopta archivos pendientes heredados ni restaura archivos al diario activo.</p>
+              </div>
+              <button id="operations-audit-recovery-refresh" class="secondary" type="button">Actualizar vista previa</button>
+            </div>
+            <p id="operations-audit-recovery-status" class="results-status" role="status" aria-live="polite"></p>
+            <div id="operations-audit-recovery-details" class="operations-audit-recovery-details" hidden>
+              <dl id="operations-audit-recovery-fields" class="operations-audit-archive-details"></dl>
+              <p id="operations-audit-recovery-warning" class="compact"></p>
+              <button id="operations-audit-recovery-confirm" type="button" disabled>Confirmar recuperación de esta transacción</button>
+            </div>
+          </section>
+        </section>
+        <form id="operations-audit-filters" class="panel operations-audit-filters">
+          <div><label for="operations-audit-source">Origen</label><select id="operations-audit-source">
+            <option value="">Todos los orígenes</option><option value="remote-read">Lectura remota</option>
+            <option value="catalog">Catálogo</option><option value="editorial">Editorial</option>
+          </select></div>
+          <div><label for="operations-audit-outcome">Resultado</label><select id="operations-audit-outcome">
+            <option value="">Todos los resultados</option><option value="succeeded">Correcta</option>
+            <option value="rejected">Rechazada</option><option value="failed">Fallida</option>
+            <option value="pending">Pendiente</option><option value="published">Publicada</option>
+            <option value="retired">Retirada</option><option value="draft">Borrador</option>
+            <option value="reviewed">Revisada</option>
+            <option value="Current">Vigente al evaluar</option><option value="Affected">Evidencia afectada</option>
+            <option value="Indeterminate">Indeterminado</option><option value="held">Retenida para revisión</option>
+          </select></div>
+          <div><label for="operations-audit-from">Desde (UTC)</label><input id="operations-audit-from" type="datetime-local"></div>
+          <div><label for="operations-audit-to">Hasta (UTC)</label><input id="operations-audit-to" type="datetime-local"></div>
+          <button type="submit">Aplicar filtros</button>
+        </form>
+        <p id="operations-audit-status" class="results-status" role="status" aria-live="polite"></p>
+        <div id="operations-audit-results" class="operations-audit-list" aria-live="polite"></div>
+        <nav id="operations-audit-pagination" class="operations-audit-pagination" aria-label="Páginas de auditoría" hidden>
+          <button id="operations-audit-prev" class="secondary" type="button">Anterior</button>
+          <span id="operations-audit-page" role="status"></span>
+          <button id="operations-audit-next" class="secondary" type="button">Siguiente</button>
+        </nav>
+        <button id="operations-audit-reload" class="secondary" type="button" hidden>Recargar desde el inicio</button>
+      </section>
+      <section id="operations-status-section" class="maintenance-section"
+        data-maintenance-section="estado" aria-labelledby="operations-status-title" hidden>
+        <header class="maintenance-section-heading">
+          <h2 id="operations-status-title">Estado operativo local</h2>
+          <p>Consulta de solo lectura sobre el estado local. No comprueba conectividad, modelos, procesos externos o GPU, y no indica que RAG esté listo.</p>
+        </header>
+        <section class="panel operations-status-card" aria-labelledby="operations-status-card-title">
+          <div class="operations-status-toolbar">
+            <div>
+              <h3 id="operations-status-card-title">Diagnóstico local</h3>
+              <p class="compact muted">Sin sondeo automático. Actualiza cuando quieras consultar de nuevo.</p>
+            </div>
+            <button id="operations-status-refresh" class="secondary" type="button"
+              aria-controls="operations-status-checks">Actualizar estado</button>
+          </div>
+          <p id="operations-status-state" class="results-status" role="status" aria-live="polite" tabindex="-1">Aún no se ha consultado el estado operativo.</p>
+          <p id="operations-status-observed" class="compact muted" role="status" aria-live="polite"></p>
+          <div id="operations-status-checks" class="operations-status-checks" aria-busy="false"></div>
+          <section class="operations-status-limitations" aria-labelledby="operations-status-limits-title">
+            <h3 id="operations-status-limits-title">Alcance y limitaciones</h3>
+            <p class="compact muted">Las dependencias externas no se comprueban. Una lectura coherente de un almacén no garantiza un snapshot simultáneo de todos los almacenes.</p>
+            <ul id="operations-status-limitations"></ul>
+          </section>
+        </section>
+        <section class="panel" aria-labelledby="backup-verify-title">
+          <h3 id="backup-verify-title">Verificar un respaldo local</h3>
+          <p>Selecciona un paquete ZIP creado por RAG (máximo 64 MiB). Se comprueban manifiesto, archivos y huellas sin restaurar ni modificar el espacio actual. La copia temporal se elimina al terminar.</p>
+          <label for="backup-verify-file">Paquete de respaldo</label>
+          <input id="backup-verify-file" type="file" accept=".zip,application/zip">
+          <label><input id="backup-verify-drill" type="checkbox"> Ensayar extracción aislada y relectura de archivos (no inicia la aplicación ni restaura el espacio)</label>
+          <button id="backup-verify-run" type="button" class="secondary">Verificar paquete</button>
+          <button id="backup-verify-cancel" type="button" class="secondary" hidden>Cancelar verificación</button>
+          <p id="backup-verify-status" role="status" aria-live="polite">No se ha verificado ningún paquete.</p>
+          <div id="backup-verify-result"></div>
+        </section>
+      </section>
+    </section>
+    <section id="codigo" data-page hidden>
+      <header class="page-intro">
+        <p class="eyebrow"><a href="#fuentes">Fuentes</a> / Código</p>
+        <h1>Código ABL</h1>
+        <p>Inventario, referencias textuales y candidatos del análisis. La generación local, cuando se configura, requiere un protocolo y variante preregistrados; sus propuestas nunca se aceptan automáticamente.</p>
+      </header>
+      <p id="code-status" role="status"></p>
+      <button id="code-cancel" class="secondary" type="button" hidden>Detener operación</button>
+      <div id="code-exploration-grid" class="query-grid">
+        <div id="code-body" class="review-results"></div>
+        <aside class="panel evidence" aria-labelledby="code-evidence-title">
+          <h2 id="code-evidence-title" tabindex="-1">Evidencia de código</h2>
+          <div id="code-evidence-body" role="status">Abre una referencia para verificar su rango en el original.</div>
+        </aside>
+      </div>
+      <div id="code-evaluations-host" hidden></div>
+      <div id="code-abl-synthesis-host" hidden></div>
+    </section>
+    <section id="actividad" data-page hidden>
+      <header class="page-intro">
+        <p class="eyebrow">Seguimiento</p>
+        <h1>Actividad</h1>
+        <p>Consulta el estado efectivo de los trabajos, sus intentos y el motivo de los bloqueos.</p>
+      </header>
+      <div class="panel">
+        <div class="activity-filters">
+          <div><label for="filter-source">Fuente</label><select id="filter-source"></select></div>
+          <div><label for="filter-state">Estado</label><select id="filter-state"></select></div>
+        </div>
+        <p id="activity-count" class="muted compact" role="status"></p>
+        <div class="scroll-table" tabindex="0" role="region" aria-label="Trabajos recientes">
+          <table>
+            <thead><tr><th scope="col">Trabajo</th><th scope="col">Fuente</th><th scope="col">Estado</th><th id="job-effort" scope="col">Intentos</th><th scope="col">Último cambio</th></tr></thead>
+            <tbody id="jobs"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

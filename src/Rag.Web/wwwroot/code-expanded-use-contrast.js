@@ -1,0 +1,25 @@
+"use strict";
+function renderExpandedUseContrast(host,baseline,expanded,params,revision,signal,rich=false,autoRead=false){
+ const panel=element("details"),status=element("p","Consulta opcional: compara solo los usos fisicos ya presentes en /1; no descubre usos nuevos dentro de includes."),output=element("div");panel.append(element("summary","Contraste nominal de usos fisicos"));status.setAttribute("aria-live","polite");let busy=false,report=null,page=0,useCertified=false;
+ const read=codeButton("Contrastar usos con ambitos expandidos",()=>{if(!busy){useCertified=false;void run();}},false);
+ async function run(){if(busy||signal.aborted)return;busy=true;read.disabled=true;report=null;output.replaceChildren();try{
+  const r=await api(codeApiUrl("/revisions/"+encodeURIComponent(revision.id)+"/own-member-references/"+(useCertified?"certified-expanded-use-contrast":rich?"rich-expanded-use-contrast":"expanded-use-contrast"),params,{generation:baseline.generation,structureResultId:baseline.structureResultId,dataResultId:baseline.dataResultId,includeMapId:expanded.includeMapId,expectedExpandedId:expanded.id}),{signal});if(signal.aborted)return;
+  if(r.version!==(useCertified?"abl-expanded-own-member-contrast/3":rich?"abl-expanded-own-member-contrast/2":"abl-expanded-own-member-contrast/1")||r.provenanceReportId!==expanded.provenanceReportId||JSON.stringify(r.baseline)!==JSON.stringify(baseline)||JSON.stringify(r.expanded)!==JSON.stringify(expanded)||r.effectiveBindingVerified!==false||r.inheritanceSearched!==false||r.runtimeVerified!==false||!Array.isArray(r.references)||!Array.isArray(r.blockReasons)||r.comparisonComplete!==(r.blockReasons.length===0)||(r.comparisonComplete?r.references.length!==baseline.references.length:r.references.length!==0))throw new Error("Contraste ajeno o cobertura/certeza incompatible.");
+  report=r;page=0;draw();
+ }catch(e){if(!signal.aborted)status.textContent=e.message;}finally{busy=false;if(!signal.aborted)read.disabled=false;}}
+ const labels={TypedNameInteractionUnknown:"Interaccion con nombre tipado: sin seleccion",ExpandedLocalCandidate:"Candidato local en expansion",ExpandedOwnCandidate:"Candidato propio en expansion",Ambiguous:"Ambiguo: no se elige declaracion",NoOwnOrLocalCandidate:"Sin candidato propio/local; herencia no buscada",ContextUnknown:"Contexto desconocido: no se elige enlace"};
+ function draw(){output.replaceChildren();status.textContent=report.comparisonComplete?`${report.references.length} usos fisicos contrastados; /1 conserva sus estados. ${baseline.excludedAccesses} accesos excluidos desde /1. No cubre accesos introducidos por includes.`:"Contraste bloqueado; no se inventaron candidatos.";
+  output.append(element("p","NO verifica enlaces efectivos ni ejecucion. Candidatos bajo expansion declarada; no busca herencia ni reemplaza el grafo historico.","badge warning"));
+  if(!report.comparisonComplete){output.append(element("p",report.blockReasons.join(" · ")));return;}
+  const start=page*25;output.append(element("p",`${report.references.length?start+1:0}-${Math.min(start+25,report.references.length)} de ${report.references.length}`));
+  for(const ref of report.references.slice(start,start+25)){
+   const item=element("details");item.append(element("summary",`${ref.name}: ${labels[ref.status]??ref.status}`),element("p",`Estado /1 preservado: ${ref.baselineStatus}. Uso fisico ${ref.physicalLocation.byteOffset}+${ref.physicalLocation.byteLength}; virtual ${ref.virtualLocation?ref.virtualLocation.byteOffset+"+"+ref.virtualLocation.byteLength:"no determinado"}.`),ruleCandidateEvidenceButton(ref.accessEvidenceId,revision,params,signal,"Abrir uso fisico contrastado"));
+   if(ref.candidateDeclarationIds.length>20)item.append(element("p",`Vista limitada a 20 de ${ref.candidateDeclarationIds.length} declaraciones candidatas; ninguna elegida.`,"badge warning"));
+   for(const id of ref.candidateDeclarationIds.slice(0,20)){const d=report.expanded.declarations.find(d=>d.declaration.id===id);if(!d)continue;item.append(element("p",`Declaracion candidata ${d.declaration.name}, ambito ${d.scopeId}. No confirmada como enlace efectivo.`));const ids=[...new Set(d.origins.filter(o=>o.sourceUnitPath&&o.sourceEvidenceId).map(o=>o.sourceEvidenceId))];if(ids.length>5)item.append(element("p",`Se muestran 5 de ${ids.length} segmentos fuente de esta declaracion.`,"compact"));for(const source of ids.slice(0,5))item.append(ruleCandidateEvidenceButton(source,revision,params,signal,"Abrir origen de declaracion candidata"));}
+   item.append(element("p",ref.reasons.join(" · "),"compact muted"));output.append(item);
+  }
+  const prev=codeButton("Usos anteriores",()=>{if(!signal.aborted){page--;draw();}},false),next=codeButton("Usos siguientes",()=>{if(!signal.aborted){page++;draw();}},false);prev.disabled=page===0;next.disabled=start+25>=report.references.length;output.append(prev,next);
+ }
+ panel.append(read);if(rich)panel.append(codeButton("Contrastar formas certificadas /3",()=>{if(!busy){useCertified=true;void run();}},false));panel.append(status,output);host.append(panel);if(autoRead){panel.open=true;void run();}
+}
+

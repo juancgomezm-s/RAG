@@ -1,0 +1,135 @@
+namespace Rag.Core;
+
+internal sealed class AblDataBudgetException(string message) : Exception(message);
+internal static class AblDataGraphBuilder
+{
+    internal static AblDataGraph Build(WorkspaceState state, List<AblDataResult> units, AblSchemaMap schema, AblDataLimits limits,
+        CancellationToken cancellation = default) => BuildCore(state, units, schema, null, limits, false, cancellation);
+
+    internal static AblDataGraph BuildV3(WorkspaceState state, List<AblDataResult> units, AblSchemaMap schema, AblControlMap control,
+        AblDataLimits limits, CancellationToken cancellation = default) => BuildCore(state, units, schema, control, limits, true, cancellation);
+
+    private static AblDataGraph BuildCore(WorkspaceState state, List<AblDataResult> units, AblSchemaMap schema, AblControlMap? control,
+        AblDataLimits limits, bool splitContext, CancellationToken cancellation)
+    {
+        limits.Validate();
+        if (units.Sum(u => (long)u.Analysis.Statements.Count) > limits.MaxStatements || units.Sum(u => (long)u.Analysis.Accesses.Count) > limits.MaxAccesses)
+            throw new AblDataBudgetException("Presupuesto agregado de sentencias/accesos agotado.");
+        var tables = schema.Objects.Where(o => o.Definition.Kind == "Table").ToList();
+        var fields = schema.Objects.Where(o => o.Definition.Kind == "Field").ToList();
+        var tableNames = tables.SelectMany(o => new[] { o.Definition.Name, (o.Definition.Database is null ? "" : o.Definition.Database + ".") + o.Definition.Name }
+            .Distinct(StringComparer.OrdinalIgnoreCase).Select(name => (Name: name, Table: o))).ToLookup(p => p.Name, p => p.Table, StringComparer.OrdinalIgnoreCase);
+        var fieldNames = fields.ToLookup(o => o.Definition.ParentId + "|" + o.UnitResultId, StringComparer.Ordinal);
+        List<AblSchemaMapObject> Tables(string name) => tableNames[name].ToList();
+        var bindings = new List<AblDataBinding>(); var dependencies = new List<AblDataDependency>(); var used = 0;
+        foreach (var unit in units)
+        {
+            var structure = state.StructureUnits[unit.StructureResultId];
+            var statements = unit.Analysis.Statements.ToDictionary(s => s.Id, StringComparer.Ordinal);
+            var structureCodes = structure.Analysis.Diagnostics.Select(d => d.Code).ToHashSet(StringComparer.Ordinal);
+            var profileUnknown = state.Snapshots[unit.SnapshotId].Profile.Unknowns().Count > 0;
+            foreach (var access in unit.Analysis.Accesses)
+            {
+                cancellation.ThrowIfCancellationRequested(); var s = statements[access.StatementId]; var name = access.Name; var status = "Unknown";
+                var reasons = new List<string> { "RUNTIME_EFFECTS_ORDER_AND_BUFFER_STATE_UNKNOWN" }; var candidates = new List<AblSchemaMapObject>();
+                var unknown = unit.Analysis.ContextUnknown || s.FormUnknown || s.ScopeId is null;
+                var contextReasons = splitContext ? new SortedSet<string>(StringComparer.Ordinal) : null;
+                if (splitContext)
+                {
+                    if (profileUnknown) contextReasons!.Add("PROFILE_INCOMPLETE");
+                    if (!structure.Analysis.LocalBindingSafe) contextReasons!.Add("STRUCTURE_BINDING_OR_DISPATCH_UNRESOLVED");
+                    if (structureCodes.Contains("STRUCT_INCLUDE") || structureCodes.Contains("STRUCT_INCLUDE_UNCLOSED") || structureCodes.Contains("STRUCT_PREPROCESSOR"))
+                        contextReasons!.Add("INCLUDE_OR_PREPROCESSOR_SCOPE_UNEXPANDED");
+                    if (structureCodes.Contains("STRUCT_CLASS_DECLARED") || structureCodes.Contains("STRUCT_OBJECT_DISPATCH"))
+                        contextReasons!.Add("CLASS_INHERITANCE_OR_DISPATCH_UNRESOLVED");
+                    if (structureCodes.Contains("STRUCT_ANNOTATION") || structureCodes.Contains("STRUCT_USING"))
+                        contextReasons!.Add("ANNOTATION_OR_USING_UNRESOLVED");
+                    if (unit.Analysis.ContextUnknown && !profileUnknown && structure.Analysis.LocalBindingSafe && structureCodes.Count == 0)
+                        contextReasons!.Add("DATA_CONTEXT_UNCLASSIFIED");
+                    if (s.FormUnknown) contextReasons!.Add(s.Operation is "AssignTarget" or "FindTarget" ? "TARGET_ONLY_DYNAMIC_EXPRESSION" : "DATA_FORM_UNKNOWN");
+                    if (s.ScopeId is null) contextReasons!.Add("STATEMENT_SCOPE_UNKNOWN");
+                    var localRoutine = structure.Analysis.Routines.Where(r => r.Closed && r.Body is { } body
+                            && access.Location.ByteOffset >= body.ByteOffset && access.Location.ByteOffset < body.ByteOffset + body.ByteLength)
+                        .OrderBy(r => r.Body!.ByteLength).FirstOrDefault();
+                    if (localRoutine?.Body is { } routineBody && structure.Analysis.Diagnostics.Any(d =>
+                            (d.Code is "STRUCT_INCLUDE" or "STRUCT_INCLUDE_UNCLOSED" or "STRUCT_PREPROCESSOR")
+                            && d.Location is { } location && location.ByteOffset >= routineBody.ByteOffset
+                            && location.ByteOffset < routineBody.ByteOffset + routineBody.ByteLength
+                            && location.ByteOffset <= access.Location.ByteOffset))
+                    {
+                        unknown = true;
+                        contextReasons!.Add("LOCAL_INCLUDE_OR_PREPROCESSOR_SCOPE_UNEXPANDED");
+                    }
+                    if (control is not null && control.Nodes.Any(n => state.Controls.TryGetValue(n.UnitResultId, out var controlUnit)
+                            && controlUnit.UnitPath == unit.UnitPath && (n.Node.Kind is "Catch" or "Finally")
+                            && n.Node.Extent is { } extent && access.Location.ByteOffset >= extent.ByteOffset
+                            && access.Location.ByteOffset < extent.ByteOffset + extent.ByteLength))
+                    {
+                        unknown = true;
+                        contextReasons!.Add("CONTROL_HANDLER_SCOPE_UNKNOWN");
+                    }
+                }
+                if (access.Role == "Unknown" || name is null) reasons.Add("ACCESS_FORM_UNKNOWN");
+                else
+                {
+                    var parts = name.Split('.');
+                    var named = structure.Analysis.Declarations.Where(d => d.Name.Equals(parts[0], StringComparison.OrdinalIgnoreCase) && d.ScopeId == s.ScopeId).ToList();
+                    if (named.Count == 0 && s.ScopeId != AblStructureAnalyzer.MainScope) named = structure.Analysis.Declarations.Where(d => d.Name.Equals(parts[0], StringComparison.OrdinalIgnoreCase) && d.ScopeId == AblStructureAnalyzer.MainScope).ToList();
+                    if (named.Count > 0)
+                    {
+                        if (named.Count != 1 || !named[0].DetailsComplete || named[0].Location.ByteOffset >= access.Location.ByteOffset)
+                        { unknown = true; reasons.Add("DECLARATION_AMBIGUOUS_OR_NOT_PRIOR"); contextReasons?.Add("LOCAL_DECLARATION_AMBIGUOUS_OR_NOT_PRIOR"); }
+                        else if (named[0].Kind != AblDeclarationKind.Buffer)
+                        { status = parts.Length == 1 ? "LocalDeclaration" : "ContextUnknown"; reasons.Add("LOCAL_NAME_IS_NOT_DATABASE_OBJECT"); contextReasons?.Add("LOCAL_DECLARATION_NOT_DATABASE_OBJECT"); name = null; }
+                        else if (named[0].TargetName is { } target)
+                        {
+                            name = target + (parts.Length > 1 ? "." + string.Join('.', parts.Skip(1)) : "");
+                            if (splitContext && !structure.Analysis.LocalBindingSafe)
+                            {
+                                unknown = true;
+                                contextReasons?.Add("LOCAL_BUFFER_ALIAS_NOT_PROMOTED");
+                                reasons.Add("BUFFER_ALIAS_TARGET_NOT_CONFIRMED");
+                            }
+                        }
+                        else { unknown = true; name = null; reasons.Add("BUFFER_TARGET_UNKNOWN"); contextReasons?.Add("BUFFER_TARGET_UNKNOWN"); }
+                    }
+                    if (name is not null)
+                    {
+                        parts = name.Split('.');
+                        if (access.Role is "ReadRecord" or "CreateRecord" or "DeleteRecord") candidates = Tables(name);
+                        else if (parts.Length is 2 or 3)
+                        {
+                            var tableIds = Tables(string.Join('.', parts[..^1])).Select(o => o.LocalId + "|" + o.UnitResultId).ToHashSet(StringComparer.Ordinal);
+                            candidates = tableIds.SelectMany(tableId => fieldNames[tableId]).Where(o => o.Definition.Name.Equals(parts[^1], StringComparison.OrdinalIgnoreCase)).ToList();
+                        }
+                        else { status = "UnqualifiedUnknown"; reasons.Add("UNQUALIFIED_FIELD_NOT_RESOLVED"); contextReasons?.Add("UNQUALIFIED_ACCESS_NOT_SCHEMA_LINKED"); }
+                        if (status == "Unknown") status = candidates.Count switch { 0 => "MissingInSelection", 1 => "NominalCandidate", _ => "Ambiguous" };
+                    }
+                }
+                if (unknown) { status = "ContextUnknown"; reasons.Add("PROFILE_SCOPE_OR_SOURCE_CONTEXT_UNKNOWN"); }
+                if (splitContext && status == "ContextUnknown" && contextReasons!.Count == 0)
+                    contextReasons.Add("ACCESS_CONTEXT_UNRESOLVED");
+                if (status == "MissingInSelection") reasons.Add("OBJECT_NOT_IN_SELECTED_SCHEMA");
+                if (status == "Ambiguous") reasons.Add("MULTIPLE_SCHEMA_CANDIDATES");
+                used += 1 + candidates.Count; if (used > limits.MaxBindings) throw new AblDataBudgetException("Presupuesto agregado de relaciones/candidatos de datos agotado.");
+                var evidence = candidates.Select(o => o.EvidenceId).Distinct().Order(StringComparer.Ordinal).ToList();
+                var binding = new AblDataBinding(Wire.Id(unit.Id, access.Id), unit.Id, access.Id, s.Id, access.Role, access.Name, status,
+                    candidates.Select(o => o.Id).Distinct().Order(StringComparer.Ordinal).ToList(), reasons.Order(StringComparer.Ordinal).ToList(), unit.EvidenceByItem[access.Id],
+                    unit.EvidenceByItem[s.Id], unit.EvidenceByItem.GetValueOrDefault("predicate:" + s.Id), unit.EvidenceByItem.GetValueOrDefault("ordering:" + s.Id), evidence, "");
+                if (splitContext && contextReasons!.Count > 0) binding = binding with { ContextReasons = contextReasons.ToList() };
+                bindings.Add(binding);
+            }
+            foreach (var group in bindings.Where(b => b.UnitResultId == unit.Id).GroupBy(b => b.StatementId))
+            {
+                var statement = statements[group.Key]; if (statement.Operation != "Assign" || statement.FormUnknown) continue;
+                foreach (var target in group.Where(b => b.Role is "WriteField" or "WriteName")) foreach (var input in group.Where(b => b.Role is "ReadField" or "ReadName"))
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                    if (dependencies.Count >= limits.MaxDependencies) throw new AblDataBudgetException("Presupuesto de dependencias de expresión agotado.");
+                    dependencies.Add(new(Wire.Id(input.Id, target.Id, "ExpressionDependency"), input.Id, target.Id, "ExpressionDependency", ""));
+                }
+            }
+        }
+        return new(bindings, dependencies);
+    }
+}
