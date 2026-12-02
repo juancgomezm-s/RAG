@@ -2,6 +2,8 @@
 
 Plataforma local de conocimiento en C# y .NET 10. Combina recuperación documental y citas, ilustraciones opcionales de PDF, análisis de código e importación explícita de evidencia de ejecución. Conserva la distinción entre posibilidades estáticas y observaciones capturadas.
 
+Conector opt-in OpenEdge 11.7 con ODBC x86 desde la Web x64: [configuración y prueba contra Sports2000 real](tests/Rag.OpenEdge.Odbc.Tests/README.md). Mantiene TLS validado, catálogo SELECT del host y el flujo de revisión/auditoría de Bases remotas.
+
 Este árbol público contiene código de aplicación, adaptadores del worker PDF y pruebas sintéticas. Las bibliotecas, documentos, índices, estados guardados, credenciales, pesos de modelos, ejecutables nativos, capturas de laboratorio y corpus externos se suministran por separado. Los arneses históricos vinculados a esos insumos quedan excluidos.
 
 ## Compilación

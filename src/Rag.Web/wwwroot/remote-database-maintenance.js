@@ -328,7 +328,7 @@ function renderRemoteDatabaseAdministration(host, profiles, execution, catalogRe
   profileGrid.append(providerNotice);
   profileGrid.append(credentialReference.group, credentialHint, clearCredentialLabel);
 
-  const tlsNote = element("p", "TLS obligatorio; la validación del certificado no se puede desactivar. La coincidencia se verificará solo al integrar un proveedor real.", "muted compact");
+  const tlsNote = element("p", "TLS obligatorio; la validación del certificado no se puede desactivar. Un proveedor real debe comprobar el certificado y el nombre esperado al abrir la conexión.", "muted compact");
   const operationGrid = element("div", null, "remote-db-operations");
   const schema = remoteDbOperationCard("schemaRead", "Lectura de esquema", false, null);
   const data = remoteDbOperationCard("dataRead", "Lectura de datos", false, null);

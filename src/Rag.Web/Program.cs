@@ -36,6 +36,7 @@ if (args.Contains("--help", StringComparer.Ordinal))
     Console.WriteLine("Ensayo de repositorios: --repository-fixture g1|g2|connection|citations-g1|citations-g2|citations-cancel|gitlab|bitbucket-server --state DIR --port PUERTO");
     Console.WriteLine("Ensayo de lectura de bases: --remote-database-fixture schema|data|both --state DIR --port PUERTO (estado ficticio separado)");
     Console.WriteLine("Registro local de proveedores: --remote-database-fixture providers --state DIR --port PUERTO (SQLite + memoria controlada)");
+    Console.WriteLine("OpenEdge real: --openedge-odbc-host JSON (catalogo SELECT del host, ODBC x86 instalado, TLS validado y credenciales por referencia)");
     Console.WriteLine("Puntos ficticios con apoyo visual opt-in: --library ID --provider JSON --points-example-visual-links JSON (solo vínculos explícitos; sin datos reales)");
     Console.WriteLine("Ensayo editorial F3: --editorial-fixture editor|audience-a|audience-b --state DIR --port PUERTO");
     return 0;
@@ -86,7 +87,7 @@ try
                 or "--manage-library" or "--source" or "--python" or "--worker" or "--code-root" or "--managed-code-root" or "--code-workspace-root"
                 or "--snapshot-fixture" or "--snapshot-fixture-provider-port"
                 or "--repository-catalog" or "--enable-repository-sync" or "--repository-fixture"
-                or "--code-analysis-source" or "--code-analysis-state-copy" or "--remote-database-fixture" or "--editorial-fixture"
+                or "--code-analysis-source" or "--code-analysis-state-copy" or "--remote-database-fixture" or "--openedge-odbc-host" or "--editorial-fixture"
                 or "--connector-fixture" or "--enable-code-jobs" or "--points-example-visual-links" or "--code-runtime-observations" or "--code-query-observations" or "--code-analysis-mounts" or "--document-page-evidence" or "--identity" or "--access-policy" or "--business-operations-fixture" or "--business-scope" or "--business-source-age-minutes" or "--bind" or "--bind-port" or "--public-name" or "--allowed-clients" or "--https-certificate" or "--https-certificate-password-env" or "--activity-journal" or "--activity-retention-days" or "--business-package" or "--business-package-root"
             && !args[i + 1].StartsWith("--", StringComparison.Ordinal) && options.TryAdd(args[i], args[i + 1]),
             "Argumentos inválidos. Consulte --help.");
@@ -160,6 +161,12 @@ try
             && editorialMode is "editor" or "audience-a" or "audience-b",
             "El ensayo editorial requiere un rol del host, un estado ficticio y un puerto dedicado.");
         EditorialFixtureHosting.VerifyState(state);
+    }
+    if (options.TryGetValue("--openedge-odbc-host", out var odbcConfiguration))
+    {
+        Wire.Require(!options.ContainsKey("--remote-database-fixture") && !federatedMode,
+            "OpenEdge real no se combina con fixtures de bases ni modo federado.");
+        remoteDatabaseExecution = OpenEdgeOdbcHosting.Open(odbcConfiguration, profileStateDirectory!);
     }
     if (options.TryGetValue("--remote-database-fixture", out var databaseFixture))
     {
