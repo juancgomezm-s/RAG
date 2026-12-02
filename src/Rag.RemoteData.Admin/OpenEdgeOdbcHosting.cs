@@ -24,10 +24,11 @@ public static class OpenEdgeOdbcHosting
         if (config.Contract != "openedge-odbc-host/1" || config.Queries is not { Count: > 0 and <= 32 }
             || config.Queries.Any(x => x.Query.Timeout > TimeSpan.FromSeconds(60))
             || !SafeEnvironment(config.UserEnvironment) || !SafeEnvironment(config.PasswordEnvironment)
-            || config.UserEnvironment == config.PasswordEnvironment)
+            || string.Equals(config.UserEnvironment, config.PasswordEnvironment, StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("Invalid ODBC host contract.");
         var connector = new OpenEdgeOdbcProcessConnector(config.ProviderId, config.Bridge,
-            config.Queries.Select(x => new AdoNetCommandDefinition(x.Query.Id, x.Sql, x.Query.Parameters)));
+            config.Queries.Select(x => new AdoNetCommandDefinition(x.Query.Id, x.Sql, x.Query.Parameters)),
+            [config.UserEnvironment, config.PasswordEnvironment]);
         var catalogs = config.Queries.GroupBy(x => x.Query.Operation).Select(group =>
             new RemoteProviderCatalog(new(config.ProviderId, config.ProviderId + "." + group.Key, group.Key,
                 "Consultas SELECT aprobadas por el host", group.Select(x => x.Query), connector))).ToArray();

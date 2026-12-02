@@ -21,12 +21,19 @@ public sealed class OpenEdgeOdbcProcessConnector : IRemoteDataConnector, IRemote
     private readonly OpenEdgeOdbcOptions _options;
     private readonly IReadOnlyDictionary<string, AdoNetCommandDefinition> _catalog;
     private readonly AdoNetRemoteDataConnector _fingerprints;
+    private readonly string[] _credentialEnvironmentVariables;
     public string ProviderId { get; }
 
     public OpenEdgeOdbcProcessConnector(string providerId, OpenEdgeOdbcOptions options,
-        IEnumerable<AdoNetCommandDefinition> catalog)
+        IEnumerable<AdoNetCommandDefinition> catalog, IEnumerable<string> credentialEnvironmentVariables)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("The installed Windows x86 ODBC driver is required.");
+        ArgumentNullException.ThrowIfNull(credentialEnvironmentVariables);
+        _credentialEnvironmentVariables = credentialEnvironmentVariables.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        if (_credentialEnvironmentVariables.Length is < 1 or > 32
+            || _credentialEnvironmentVariables.Any(x => string.IsNullOrWhiteSpace(x) || x.Length > 128
+                || !x.All(c => char.IsAsciiLetterOrDigit(c) || c == '_')))
+            throw new ArgumentException("Explicit credential environment references must be excluded from the child.");
         _options = options;
         var items = catalog.ToArray();
         // This is an intentionally small read-only subset, not an SQL sanitizer or arbitrary SQL service.
@@ -89,7 +96,12 @@ public sealed class OpenEdgeOdbcProcessConnector : IRemoteDataConnector, IRemote
             };
             foreach (var arg in new[] { "-NoProfile", "-NonInteractive", "-File", Path.GetFullPath(owner._options.HelperScript) })
                 start.ArgumentList.Add(arg);
-            // Credentials travel only through the anonymous stdin pipe, never arguments, config, logs or errors.
+            // Keep the installed driver's ordinary environment, but never inherit the host credential bindings.
+            // Match Windows variable names case-insensitively, independently of the dictionary implementation.
+            foreach (var key in start.Environment.Keys.Where(key => owner._credentialEnvironmentVariables.Contains(key,
+                StringComparer.OrdinalIgnoreCase)).ToArray())
+                start.Environment.Remove(key);
+            // Referenced credentials travel only through the anonymous stdin pipe, not inherited environment or arguments.
             var payload = JsonSerializer.Serialize(new
             {
                 contract = "openedge-odbc-read/1", host = options.Destination.Host, port = options.Destination.Port,

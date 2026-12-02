@@ -4,6 +4,10 @@ El host .NET 10 sigue siendo x64. El conector ejecuta una instancia de Windows P
 
 El host registra destino, nombre TLS, truststore, consultas SELECT y presupuestos. La petición del navegador solo selecciona una consulta registrada y sus parámetros tipados. SQL, rutas, ejecutables y credenciales no se aceptan desde esa petición. Se conserva el dispatcher, vinculación opaca de credencial, publicación/versionado del catálogo, revisión previa, auditoría y control de revisiones existentes. Las contraseñas pasan al auxiliar por stdin, nunca por argumentos ni respuestas. Los errores nativos no se devuelven al cliente.
 
+El host pasa explícitamente las referencias `userEnvironment` y `passwordEnvironment` al ejecutor. Este elimina ambas del entorno del hijo antes de arrancarlo, con coincidencia de nombres sin distinción de mayúsculas. Conserva el resto del entorno ordinario que necesita el driver. Una prueba con un proceso x86 real verifica que los nombres y valores canario no se heredan, que stdin sí los recibe y que una variable ordinaria se conserva; no vuelca entornos ni valores en el reporte.
+
+**Requisito de despliegue:** el archivo de configuración del host, el helper, el truststore y sus directorios padre deben estar en rutas cuya escritura esté restringida al administrador del despliegue; la identidad de servicio solo necesita lectura. El SHA-256 del helper no sustituye esa protección, pues quien pueda modificar también la configuración podría cambiar la huella o el destino. Este cambio no modifica ACL ni pretende comprobarlas automáticamente. Revisarlas antes de habilitar el proveedor; no usar carpetas editables por usuarios de consulta para esos tres recursos.
+
 ## Prueba reproducible, únicamente laboratorio
 
 Requiere Windows, SDK .NET 10 y assets nativos fijados ya disponibles para compilar, PowerShell 7, Node con WebSocket incorporado y Edge instalados, y una instalación legítima OpenEdge 11.7 con el driver ODBC x86 y Sports2000 de ejemplo. El arnés falla si sus puertos dedicados están ocupados; no detiene procesos ajenos. No descarga componentes.
