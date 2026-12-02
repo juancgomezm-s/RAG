@@ -1,0 +1,27 @@
+using Rag.Core;
+using System.Text.Json;
+var checks=new List<object>();
+void Check(string n,bool p){checks.Add(new{name=n,pass=p});Console.WriteLine((p?"PASS ":"FAIL ")+n);}
+var report=Wire.Decode<PdfFigureReport>(File.ReadAllText(args[0]));
+var page=report.LayoutPages!.Single(p=>p.Page==2);var title=page.Blocks.Single();
+PdfCatalogSelection Select(PdfFigureReport r,string? q=null)=>PdfCatalogLayout.Select(r,2,q??title.Text,page.Text);
+PdfCatalogLayout.Validate(report);
+var selected=Select(report);
+Check("original-vertical-title-and-one-lateral-image",selected.State=="Ready"&&selected.Figures.Single().Region.SequenceEqual(new double[]{80,75,200,195}));
+var item=report.Figures.Single(f=>f.Page==2&&f.Region[2]-f.Region[0]>100);
+Check("repeated-logo-not-selected",selected.Figures.Count==1&&selected.Figures[0].Sha256==item.Sha256);
+var ambiguous=report with{Figures=[..report.Figures,item with{Id="other",Region=[50,80,70,190]}]};
+Check("two-lateral-images-abstain",Select(ambiguous).Figures.Count==0);
+var withExtraText=report with{LayoutPages=report.LayoutPages!.Select(p=>p.Page!=2?p:p with{Blocks=[..p.Blocks,title with{Id="other-text",Text="Otra ficha",Region=[220,200,235,290]}]}).ToList()};
+Check("extra-vertical-page-text-prevents-special-association",Select(withExtraText).Figures.Count==0);
+Check("short-name-does-not-invent-title",Select(report,"Prisma").Figures.Count==0);
+Check("unrelated-name-no-image",Select(report,"No existe").Figures.Count==0);
+var horizontal=report with{LayoutPages=report.LayoutPages!.Select(p=>p.Page!=2?p:p with{Blocks=[title with{Kind="heading",Region=[90,30,190,45]}]}).ToList()};
+Check("horizontal-heading-regression",Select(horizontal).State=="Ready"&&Select(horizontal).Figures.Single().Sha256==item.Sha256);
+var missing=report with{Figures=report.Figures.Where(f=>f.Id!=item.Id).ToList()};
+Check("missing-lateral-image-no-logo-fallback",Select(missing).Figures.Count==0);
+var v2=Wire.Decode<PdfFigureReport>(File.ReadAllText(args[1]));var p2=v2.LayoutPages!.Single(p=>p.Page==3);
+var blue=PdfCatalogLayout.Select(v2,3,p2.Text,p2.Text);
+Check("new-version-physical-page-three-own-image",blue.State=="Ready"&&blue.Figures.Single().Page==3&&blue.Figures.Single().Sha256!=item.Sha256);
+File.WriteAllText(args[2],JsonSerializer.Serialize(new{checks,passed=checks.Count(x=>JsonSerializer.SerializeToElement(x).GetProperty("pass").GetBoolean()),total=checks.Count},new JsonSerializerOptions{WriteIndented=true}));
+if(checks.Any(x=>!JsonSerializer.SerializeToElement(x).GetProperty("pass").GetBoolean()))Environment.ExitCode=1;
