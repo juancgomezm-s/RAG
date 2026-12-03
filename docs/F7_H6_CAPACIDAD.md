@@ -36,7 +36,7 @@ Cada biblioteca tiene un almacén **SQLite** propio: `Microsoft.Data.Sqlite`, un
 | --- | --- | --- |
 | **1. Motor** | `LibraryIndexStore` y la extracción aislada por versión (`Workspace.ExtractLibraryVersion`, sin `workspace.json` compartido). Pruebas de equivalencia con la búsqueda actual y prueba de escala. | Construida |
 | **2. Ciclo de vida** | Biblioteca con almacenamiento `sqlite-index/1`: alta, sincronización incremental y reanudable, publicación, consulta y respuesta, citas, revocación y audiencias desde el almacén. Migración de una biblioteca existente sin extraer ni vectorizar de nuevo. Comandos de CLI. | Construida |
-| **3. Operación** | Ingesta en segundo plano con progreso. Pantallas web que aún leen el *staging* legado (fichas y páginas PDF, catálogo de páginas, vistas previas PDF). Mantenimiento a gran escala (historial de 128 revisiones), importaciones e historial portados. Paginación en las pantallas, solo lectura federada y topes por archivo mayores. | Pendiente |
+| **3. Operación** | Pantallas PDF y vistas previas PDF sin *staging* legado, solo lectura (federación, MCP, lectores de revisión), importación de instantáneas, mantenimiento por lotes con historial móvil, revisiones sin releer cada archivo, publicación en segundo plano con avance y lista paginada en la pantalla Documentos. | Construida (ver límites) |
 
 ## Etapa 2: cómo funciona
 
@@ -56,6 +56,17 @@ Rag.Cli documents library register-indexed --library ID --root CARPETA --state E
 Rag.Cli documents library sync --library ID --root CARPETA --provider PERFIL.json --state ESTADO [--max-documents N]
 Rag.Cli documents library migrate-index --library ID --state ESTADO
 ```
+
+## Etapa 3: operación
+
+- **Pantallas PDF.** Las fichas de producto, el catálogo de páginas y el reanclaje de páginas de origen ya no abren `document-library/state`. Usan `Workspace.ReadPublishedLibraryResource`, que devuelve la extracción publicada de una versión con solo sus fragmentos publicados, en los dos almacenamientos. No autoriza por sí mismo: cada evidencia se sigue autorizando antes de mostrarse.
+- **Vistas previas PDF.** La sincronización indexada acepta las expectativas de vista previa: compara el resumen del informe PDF con lo que guarda el índice (versión ya extraída) o con la extracción nueva.
+- **Solo lectura.** Un `Workspace` de solo lectura abre el índice existente en modo `ReadOnly` de SQLite, sin crearlo ni cambiarlo, y comprueba el formato. Si el índice falta, lo dice. Dentro del proceso dueño, un lector de solo lectura comparte el almacén y la caché vectorial del dueño.
+- **Instantáneas.** La importación de instantáneas de fixtures, sobre una biblioteca indexada, extrae cada versión en un espacio de trabajo desechable, la guarda en el índice, vectoriza solo los textos nuevos, publica en el índice y poda lo que ya no se usa.
+- **Mantenimiento.** `AddDocumentMaintenanceBatch` registra hasta 4.096 archivos con un solo escaneo de la carpeta y una sola escritura de estado. Cada archivo tiene su evento y empieza oculto, como un alta suelta. Repetir el mismo lote no cambia nada. Una biblioteca indexada no tiene tope práctico de revisiones y guarda los 4.096 eventos más recientes; una operación reintentada más antigua que esa ventana falla igual, porque su revisión esperada ya no coincide. La legada conserva su tope de 128. El catálogo admite tantos documentos como la capacidad de la biblioteca.
+- **Visibilidad por lotes.** `SetPublishedDocumentLibraryAccessBatch` muestra u oculta muchos documentos en un solo cambio de estado.
+- **Revisiones.** En una biblioteca indexada, `ReadDocumentLibraryReviewScope` y los ámbitos históricos vuelven a calcular el hash de un archivo solo si cambió su tamaño o sus marcas de tiempo desde la última verificación correcta en el proceso. Un archivo que cambió mientras se verificaba no se recuerda.
+- **Pantalla Documentos.** En una biblioteca indexada, «Publicar» registra los archivos nuevos por lotes y publica en segundo plano. La pantalla consulta el avance (`GET /api/documents/publish/status`) y mientras tanto se sigue consultando la publicación anterior. Si el proceso se reinicia, volver a publicar retoma el trabajo guardado. La lista de publicados se pagina (200 por página) y se filtra por ruta. Las listas del plan muestran los primeros 20 nombres. La biblioteca legada mantiene el flujo anterior.
 
 ## Pruebas
 
@@ -79,6 +90,13 @@ Ciclo de vida (etapa 2), sobre una carpeta real con Markdown, CSV y texto:
 - **Reanudación y crecimiento.** Se sincroniza por tandas (3 documentos y luego el resto). Una resincronización sin cambios no pide vectores. Con 30 documentos y una edición, la legada se bloquea y la indexada publica, vectoriza solo lo nuevo y poda la versión reemplazada, cuya cita deja de resolverse.
 - **Reapertura** en otro objeto `Workspace`.
 - **Migración.** Sin extraer ni vectorizar: los 21 resultados y las citas son los mismos y el estado baja de 191 KB a 14 KB. Después se puede sincronizar con normalidad.
+
+Operación (etapa 3):
+
+- **Recurso publicado.** La misma extracción y los mismos fragmentos en la legada y en la indexada, y cada fragmento resuelve su cita. Una publicación obsoleta se rechaza.
+- **Solo lectura.** Un almacén de solo lectura, en un objeto nuevo, da la misma consulta híbrida, la misma cita y el mismo recurso publicado, y no cambia el índice. Sin índice, se rechaza sin crearlo.
+- **Revisiones.** El ámbito de revisión es estable y la segunda llamada usa la caché. Un archivo cambiado se detecta y, al restaurarlo, el ámbito vuelve.
+- **Mantenimiento.** 300 altas en un lote (0,1 s), repetición idempotente, rechazo con revisión obsoleta, publicación con todo oculto y visibilidad por lotes. Después, 4.096 altas más: 4.397 revisiones, ventana de 4.096 eventos, una operación suelta posterior y el estado se reabre válido.
 
 Las pruebas de corrección del almacén (etapa 1):
 
@@ -131,12 +149,14 @@ En la etapa 2 la carga en frío baja porque los vectores float32, que solo se us
 - **Tokenización.** FTS5 (`unicode61`, conservando los acentos) solo propone candidatos. Una palabra que contenga marcas combinantes sueltas, en texto no normalizado a NFC, podría no proponerse.
 - **Términos muy frecuentes.** La búsqueda por palabras verifica como máximo 200.000 candidatos por consulta. Si los supera, la búsqueda se marca como limitada.
 
-## Límites conocidos de la etapa 2
+## Límites conocidos (etapas 2 y 3)
 
-- **Pantallas web pendientes.** Las fichas y páginas de PDF, el catálogo de páginas y las vistas previas PDF leen el *staging* legado. En una biblioteca indexada no muestran nada, y la sincronización rechaza las vistas previas PDF. Por eso el servicio 5079, que las usa, **no se ha migrado**: la migración se probó sobre una copia de su estado.
-- **Mantenimiento.** El historial admite 128 revisiones, así que una fuente con mantenimiento no puede registrar miles de altas una a una.
-- **Importaciones y federación.** La importación de instantáneas sigue el camino legado y se rechaza en una biblioteca indexada. Las bibliotecas montadas en solo lectura (federadas) todavía no abren el índice.
-- **Revisiones.** `ReadDocumentLibraryReviewScope` y el historial de revisiones verifican los bytes de todos los documentos visibles en cada llamada. Con decenas de miles de documentos, esa verificación es lenta.
+- **PDF indexado, cobertura parcial.** El arnés heredado `PdfFiguresHarness`, con Docling real, se corrió sobre una biblioteca legada y sobre una indexada: ingesta del PDF, citas por página, figuras, PNG, revocación y versión congelada dan lo mismo (16 comprobaciones comunes). En las dos se detiene en el mismo paso, que lee un `figures.json` que el flujo actual ya no deja en el fixture: es un desfase del arnés. Las fichas de producto, el catálogo de páginas, el reanclaje de páginas de origen y las vistas previas PDF sobre una biblioteca **indexada** solo están compilados y revisados. Por eso el servicio 5079 sigue **sin migrar**.
+- **Importación de instantáneas indexada** sin prueba propia. El camino legado sigue cubierto por la regresión.
+- **Fichas y catálogo de páginas** preparan como máximo 8 PDF por publicación o consulta, igual que antes.
+- **Caché de verificación.** Se basa en tamaño y marcas de tiempo. Quien pueda escribir en la carpeta y restaurar esas marcas podría cambiar un archivo sin que la revisión lo note; la consulta y la cita siguen verificando bytes con su propio camino.
+- **Publicación en segundo plano.** Una sola a la vez por proceso Web. Su avance vive en memoria: tras un reinicio la pantalla no lo muestra hasta que se vuelve a publicar.
+- **Topes por archivo.** Sigue el de 1 MiB por documento.
 - **Conteo híbrido.** En modo híbrido, `TotalCandidates` es una cota inferior: el mayor de los dos conteos. En los modos léxico y vectorial es el conteo de siempre.
 - **Empates.** Dos fragmentos distintos con cosenos que difieren menos que la precisión de float32 pueden ordenarse distinto que en la biblioteca legada.
 - **Respuesta generada.** No tiene prueba propia. Recibe el mismo contexto que en la biblioteca legada, y ese contexto sí se compara.
@@ -152,3 +172,12 @@ Se corrieron 22 suites heredadas relacionadas con bibliotecas, de `OneDrive\Docu
   - el aviso de carpeta llena decía «8» en vez de «ocho», el texto que espera la prueba de producto.
 
 No es una regresión completa: quedan fuera las suites de código ABL, F2 y OmniIk, que no tocan bibliotecas.
+
+## Regresión heredada (etapa 3)
+
+Copia aislada con esta rama, `Run-FullRegression.ps1` con el Python de Docling. Quince suites: biblioteca, almacenamiento, historial de revisiones, federación, instantáneas, producto, revisión de producto, vista previa de PDF, estructura PDF en Web, presupuesto de ingesta, audiencias, exportación sellada, copia de seguridad, contexto híbrido y PDF.
+
+- **Todas correctas**, con una omisión de entorno en `workspace-backup` (sin permiso para crear un *reparse point*).
+- **Las 67 pruebas Node de interfaz, correctas.** Ninguna cubre `documents.js`; ese archivo solo pasó la comprobación de sintaxis y no se ha probado en un navegador.
+- **`PdfFiguresHarness` con Docling real**, legado e indexado: ver «PDF indexado, cobertura parcial».
+- **Pruebas propias:** 123 comprobaciones de corrección (sin las de escala).

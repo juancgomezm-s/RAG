@@ -115,9 +115,9 @@ public sealed partial class Workspace
             {
                 try
                 {
-                    ReadLibraryBytes(library.Root, item.Document, item.Document.Path, CancellationToken.None);
-                    ReadLibraryBytes(LibraryVersionRoot(item.Document), item.Document,
-                        Path.GetFileName(item.Document.Path), CancellationToken.None);
+                    VerifyLibraryDependency(library, library.Root, item.Document, item.Document.Path);
+                    VerifyLibraryDependency(library, LibraryVersionRoot(item.Document), item.Document,
+                        Path.GetFileName(item.Document.Path));
                 }
                 catch (LibrarySourceChangedException ex) { throw new InvalidOperationException(ex.Message, ex); }
             }

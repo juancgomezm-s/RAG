@@ -14,14 +14,37 @@
   const isAdmin = product.user.role === "administrator";
 
   function post(path, body) { return uxFetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}) }); }
+  // F7-H6: una biblioteca indexada puede tener decenas de miles de documentos: la lista se pagina y se filtra.
+  const view = { offset: 0, limit: 200, filter: "" };
+  let polling = null;
+  const names = (items, max = 20) => items.slice(0, max).map((x) => x.split("/").pop()).join(", ") + (items.length > max ? ` y ${items.length - max} más` : "");
+
+  // Publicación en segundo plano: consulta el avance hasta que termina y entonces vuelve a pintar la pantalla.
+  function watch(publishing) {
+    if (polling || !publishing || publishing.state !== "Running") return;
+    const show = (p) => { status.textContent = `Publicando en segundo plano: ${p.completed} documentos procesados, ${p.remaining} pendientes. Puedes seguir consultando la publicación anterior.`; };
+    show(publishing);
+    polling = setInterval(async () => {
+      const s = await uxFetch("/api/documents/publish/status");
+      if (s.outcome.kind !== "ok" || !s.value.publishing) return;
+      const p = s.value.publishing;
+      if (p.state === "Running") { show(p); return; }
+      clearInterval(polling); polling = null;
+      await render(p.state === "Done" ? p.result.message : `La publicación no terminó: ${p.error || p.blocked || "error desconocido"}. Vuelve a publicar para retomarla.`);
+    }, 2000);
+  }
 
   async function render(message) {
-    const r = await uxFetch("/api/documents");
+    const query = new URLSearchParams({ offset: view.offset, limit: view.limit });
+    if (view.filter) query.set("filter", view.filter);
+    const r = await uxFetch("/api/documents?" + query);
     root.replaceChildren(status);
     status.textContent = message ?? "";
     if (r.outcome.kind !== "ok") { root.append(el("p", { class: "product-notice warning", text: r.outcome.message })); return; }
     const data = r.value;
     if (!data.manageable) { root.append(el("p", { class: "product-notice warning", text: data.notice })); return; }
+    const running = data.publishing && data.publishing.state === "Running";
+    if (running) watch(data.publishing);
 
     // Subir archivos.
     const limits = data.limits;
@@ -63,6 +86,7 @@
     const planBox = el("section", { class: "doc-section panel doc-plan", "aria-labelledby": "doc-plan-title" }, el("h2", { id: "doc-plan-title", text: "Publicar" }));
     root.append(planBox);
     if (data.problem) planBox.append(el("p", { class: "product-notice warning", text: data.problem }));
+    else if (running) planBox.append(el("p", { class: "muted", text: "Hay una publicación en curso. La vista previa vuelve cuando termine." }));
     else {
       const p = await post("/api/documents/plan");
       if (p.outcome.kind !== "ok") planBox.append(el("p", { class: "product-notice warning", text: p.outcome.message }));
@@ -71,7 +95,7 @@
         const plan = p.value;
         planBox.append(el("p", { text: plan.summary }));
         const lists = [["Nuevos", plan.add], ["Actualizados", plan.update], ["Se retiran", plan.remove]];
-        for (const [label, items] of lists) if (items.length) planBox.append(el("p", { class: "compact" }, el("strong", { text: label + ": " }), items.map((x) => x.split("/").pop()).join(", ")));
+        for (const [label, items] of lists) if (items.length) planBox.append(el("p", { class: "compact" }, el("strong", { text: label + ": " }), names(items)));
         const visible = el("input", { type: "checkbox", id: "doc-visible", checked: isAdmin, disabled: !isAdmin });
         if (plan.add.length) planBox.append(el("label", { class: "settings-check", for: "doc-visible" }, visible, "Los documentos nuevos quedan visibles para los lectores al publicar"),
           isAdmin ? null : el("p", { class: "compact muted", text: "Un administrador decidirá cuándo hacerlos visibles." }));
@@ -82,6 +106,7 @@
           const res = await post("/api/documents/publish", { planId: plan.planId, visible: plan.add.length ? visible.checked : false });
           if (res.outcome.kind !== "ok") { status.textContent = res.outcome.message; publish.disabled = false; return; }
           await render(res.value.message);
+          if (res.value.background) { const s = await uxFetch("/api/documents/publish/status"); if (s.outcome.kind === "ok") watch(s.value.publishing); }
         });
       }
     }
@@ -106,7 +131,20 @@
     }
     if (!data.published.length) body.append(el("tr", {}, el("td", { colspan: isAdmin ? "4" : "3", class: "muted", text: "Aún no hay documentos publicados." })));
     table.append(body);
-    root.append(el("section", { class: "doc-section", "aria-labelledby": "doc-list-title" }, el("h2", { id: "doc-list-title", text: "Documentos publicados" }), table));
+    const page = data.page;
+    const filter = el("input", { type: "search", id: "doc-filter", placeholder: "Filtrar por nombre o carpeta", value: view.filter });
+    const apply = el("button", { type: "button", class: "secondary", text: "Filtrar" });
+    const prev = el("button", { type: "button", class: "secondary", text: "Anterior", disabled: page.offset === 0 });
+    const next = el("button", { type: "button", class: "secondary", text: "Siguiente", disabled: page.offset + page.limit >= page.total });
+    const shown = page.total === 0 ? "Sin coincidencias." : `${page.offset + 1}–${Math.min(page.offset + page.limit, page.total)} de ${page.total}` + (page.total !== page.all ? ` (de ${page.all} publicados)` : "");
+    apply.addEventListener("click", () => { view.filter = filter.value.trim(); view.offset = 0; render(); });
+    filter.addEventListener("keydown", (e) => { if (e.key === "Enter") apply.click(); });
+    prev.addEventListener("click", () => { view.offset = Math.max(0, view.offset - view.limit); render(); });
+    next.addEventListener("click", () => { view.offset += view.limit; render(); });
+    const tools = el("div", { class: "settings-actions" }, el("label", { for: "doc-filter", class: "compact", text: "Buscar: " }), filter, apply);
+    const pager = page.all > page.limit || view.filter ? el("div", { class: "settings-actions" }, prev, el("span", { class: "compact muted", text: shown }), next) : null;
+    root.append(el("section", { class: "doc-section", "aria-labelledby": "doc-list-title" }, el("h2", { id: "doc-list-title", text: "Documentos publicados" }),
+      page.all > page.limit || view.filter ? tools : null, table, pager));
   }
   await render();
 })();

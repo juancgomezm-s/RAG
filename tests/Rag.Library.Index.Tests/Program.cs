@@ -323,6 +323,128 @@ Check("migration-then-sync", afterMigrationSync.Outcome == LibrarySyncOutcome.Pu
     && (await migrated.SearchDocumentLibraryAsync(LibraryId, Spec("clavemigrada", DocumentHybridMode.Lexical), embeddings)).Context!.Search.Hits.Count == 1);
 Workspace.ReleaseLibraryIndexes();
 
+// ---- 7b. Etapa 3: pantallas PDF, solo lectura, mantenimiento a escala y revisiones.
+// Recurso publicado: la misma extracción y los mismos fragmentos publicados en ambos almacenamientos (doc-01 no cambió).
+indexedLibrary = new Workspace(indexedDir);
+legacyLibrary = new Workspace(legacyDir);
+PublishedLibraryResource PublishedOf(Workspace workspace, string path)
+{
+    var admin = workspace.GetDocumentLibraryAdministration(LibraryId)!;
+    var row = admin.Documents.Single(d => d.Document.Path == path);
+    return workspace.ReadPublishedLibraryResource(LibraryId, admin.Library.PublishedId!, row.Document.ResourceId, row.Document.Sha256);
+}
+var legacyResource = PublishedOf(legacyLibrary, "doc-01.md");
+var indexedResource = PublishedOf(indexedLibrary, "doc-01.md");
+Check("published-resource-equivalent", indexedResource.Complete && legacyResource.Complete && indexedResource.Segments.Count > 1
+    && indexedResource.Segments.Select(s => (s.Number, s.Sha256, s.Location)).SequenceEqual(legacyResource.Segments.Select(s => (s.Number, s.Sha256, s.Location)))
+    && indexedResource.Segments.All(s => indexedLibrary.ResolveDocumentLibraryCitation(LibraryId, s.EvidenceId).Segment.Id == s.Id),
+    $"{indexedResource.Segments.Count} fragmentos");
+Rejects(() => indexedLibrary.ReadPublishedLibraryResource(LibraryId, legacyResource.PublicationId, indexedResource.Resource.Id, indexedResource.Resource.SourceSha256),
+    "La publicación cambió", "published-resource-stale-publication");
+
+// Solo lectura: otro proceso (almacén de solo lectura) consulta y cita lo mismo sin crear ni cambiar el índice.
+var writableShape = Shape(await indexedLibrary.SearchDocumentLibraryAsync(LibraryId, Spec("conciliación mensual", DocumentHybridMode.Hybrid), embeddings), true);
+var indexFile = Path.Combine(indexedDir, "document-library", "index", LibraryId + ".sqlite");
+Workspace.ReleaseLibraryIndexes();
+var indexBytesBefore = new FileInfo(indexFile).Length;
+var readOnly = Workspace.OpenReadOnly(indexedDir);
+var readOnlyResult = await readOnly.SearchDocumentLibraryAsync(LibraryId, Spec("conciliación mensual", DocumentHybridMode.Hybrid), embeddings);
+Check("readonly-query", Shape(readOnlyResult, true) == writableShape);
+var readOnlyEvidence = readOnlyResult.Context!.Citations.First().Evidence.Id;
+Check("readonly-citation", readOnly.ResolveDocumentLibraryCitation(LibraryId, readOnlyEvidence).Segment.EvidenceId == readOnlyEvidence);
+Check("readonly-published-resource", PublishedOf(readOnly, "doc-01.md").Segments.Count == indexedResource.Segments.Count);
+Check("readonly-leaves-index", new FileInfo(indexFile).Length == indexBytesBefore);
+Workspace.ReleaseLibraryIndexes();
+var missingIndexDir = Path.Combine(life, "sin-indice");
+CopyDirectory(indexedDir, missingIndexDir);
+File.Delete(Path.Combine(missingIndexDir, "document-library", "index", LibraryId + ".sqlite"));
+foreach (var side in Directory.GetFiles(Path.Combine(missingIndexDir, "document-library", "index"))) File.Delete(side);
+var readOnlyMissing = Workspace.OpenReadOnly(missingIndexDir);
+try
+{
+    await readOnlyMissing.SearchDocumentLibraryAsync(LibraryId, Spec("conciliación mensual", DocumentHybridMode.Lexical), embeddings);
+    Check("readonly-missing-index", false, "se aceptó");
+}
+catch (InvalidOperationException ex)
+{
+    Check("readonly-missing-index", ex.Message.Contains("Falta el índice", StringComparison.Ordinal)
+        && !File.Exists(Path.Combine(missingIndexDir, "document-library", "index", LibraryId + ".sqlite")), ex.Message);
+}
+Workspace.ReleaseLibraryIndexes();
+
+// Revisiones: verificar dependencias no vuelve a leer archivos sin cambios, pero detecta un archivo cambiado.
+indexedLibrary = new Workspace(indexedDir);
+var scopeFirst = indexedLibrary.ReadDocumentLibraryReviewScope(LibraryId, scope => scope);
+var reviewWatch = Stopwatch.StartNew();
+var scopeSecond = indexedLibrary.ReadDocumentLibraryReviewScope(LibraryId, scope => scope);
+reviewWatch.Stop();
+Check("review-scope-stable", scopeFirst is not null && scopeFirst == scopeSecond, $"{reviewWatch.Elapsed.TotalMilliseconds:F1} ms con caché");
+var reviewTarget = Path.Combine(source, "doc-07.md");
+var reviewOriginal = File.ReadAllBytes(reviewTarget);
+File.WriteAllText(reviewTarget, LibraryText(7, "cambio no publicado"));
+try { indexedLibrary.ReadDocumentLibraryReviewScope(LibraryId, scope => scope); Check("review-scope-detects-change", false, "se aceptó"); }
+catch (InvalidOperationException ex) { Check("review-scope-detects-change", true, ex.Message); }
+File.WriteAllBytes(reviewTarget, reviewOriginal);
+Check("review-scope-after-restore", indexedLibrary.ReadDocumentLibraryReviewScope(LibraryId, scope => scope) == scopeFirst);
+
+// Mantenimiento a escala: alta por lotes de cientos de archivos, más de 128 revisiones, ventana de historial
+// y visibilidad por lotes. La legada conserva su límite de 128.
+const string MaintainedId = "mantenida";
+var maintainedRoot = Path.Combine(life, "fuente-mantenida");
+var maintainedDir = Path.Combine(life, "mantenida");
+Directory.CreateDirectory(maintainedRoot);
+for (var d = 0; d < 300; d++) File.WriteAllText(Path.Combine(maintainedRoot, $"m-{d:0000}.md"), $"# Ficha {d}\n\nclave{d} inventario sur y conciliación mensual.\n");
+var maintained = new Workspace(maintainedDir);
+maintained.RegisterIndexedDocumentLibrary(MaintainedId, maintainedRoot);
+var register = new LibraryMaintenanceChange(LibraryMaintenanceAction.Register, 0, Guid.NewGuid(), Title: "Fichas");
+maintained.ApplyDocumentMaintenance(MaintainedId, maintainedRoot, register,
+    maintained.PreviewDocumentMaintenance(MaintainedId, maintainedRoot, register).Id);
+var batchPaths = Enumerable.Range(0, 300).Select(d => $"m-{d:0000}.md").ToList();
+var batchId = Guid.NewGuid();
+var batchWatch = Stopwatch.StartNew();
+var batched = maintained.AddDocumentMaintenanceBatch(MaintainedId, maintainedRoot, 1, batchId, batchPaths);
+batchWatch.Stop();
+Check("maintenance-batch-add", batched.Maintenance!.Revision == 301 && batched.Maintenance.Documents.Count == 300
+    && batched.Maintenance.History.Count == 301, $"300 altas en {batchWatch.Elapsed.TotalSeconds:F1} s");
+Check("maintenance-batch-replay", maintained.AddDocumentMaintenanceBatch(MaintainedId, maintainedRoot, 1, batchId, batchPaths).Maintenance!.Revision == 301);
+Rejects(() => maintained.AddDocumentMaintenanceBatch(MaintainedId, maintainedRoot, 1, Guid.NewGuid(), ["m-0000.md"]),
+    "Cambió el mantenimiento", "maintenance-batch-stale-revision");
+var preview = maintained.PreviewLibraryRefresh(MaintainedId);
+var maintainedSync = await maintained.SyncDocumentLibraryAsync(MaintainedId, maintainedRoot, embeddings, maxDocuments: 50000, previewId: preview.Id);
+Check("maintenance-batch-publish-hidden", maintainedSync.Outcome == LibrarySyncOutcome.Published
+    && maintainedSync.Library.PublishedDocuments == 300 && maintainedSync.Library.AccessibleDocuments == 0,
+    $"{maintainedSync.Outcome} {maintainedSync.Library.Blocked} {maintainedSync.Library.PublishedDocuments}");
+var maintainedAdmin = maintained.GetDocumentLibraryAdministration(MaintainedId)!;
+var shownStatus = maintained.SetPublishedDocumentLibraryAccessBatch(MaintainedId, maintainedAdmin.Library.PublishedId!,
+    maintainedAdmin.Documents.Select(d => d.Document.ResourceId).ToList(), true);
+Check("visibility-batch", shownStatus.AccessibleDocuments == 300
+    && (await maintained.SearchDocumentLibraryAsync(MaintainedId, Spec("clave123", DocumentHybridMode.Lexical), embeddings)).Context!.Search.Hits.Count == 1);
+// Ventana de historial: 4096 altas más dejan 4397 revisiones y solo los 4096 eventos recientes; el estado se reabre válido.
+for (var d = 300; d < 300 + Workspace.MaintenanceBatchMaximumDocuments; d++)
+    File.WriteAllText(Path.Combine(maintainedRoot, $"m-{d:0000}.md"), $"# Ficha {d}\n\nclave{d}.\n");
+var windowPaths = Enumerable.Range(300, Workspace.MaintenanceBatchMaximumDocuments).Select(d => $"m-{d:0000}.md").ToList();
+var windowed = maintained.AddDocumentMaintenanceBatch(MaintainedId, maintainedRoot, 301, Guid.NewGuid(), windowPaths);
+var revisionAfterWindow = 301 + Workspace.MaintenanceBatchMaximumDocuments;
+Check("maintenance-history-window", windowed.Maintenance!.Revision == revisionAfterWindow
+    && windowed.Maintenance.History.Count == Workspace.MaintenanceBatchMaximumDocuments
+    && windowed.Maintenance.History[^1].Revision == revisionAfterWindow, $"{windowed.Maintenance.Revision} revisiones");
+var singleAdd = new LibraryMaintenanceChange(LibraryMaintenanceAction.Title, revisionAfterWindow, Guid.NewGuid(), Title: "Fichas ampliadas");
+var titled = maintained.ApplyDocumentMaintenance(MaintainedId, maintainedRoot, singleAdd,
+    maintained.PreviewDocumentMaintenance(MaintainedId, maintainedRoot, singleAdd).Id);
+Check("maintenance-past-128-single", titled.Maintenance!.Revision == revisionAfterWindow + 1
+    && titled.Maintenance.History.Count == Workspace.MaintenanceBatchMaximumDocuments);
+Check("maintenance-state-reopens", new Workspace(maintainedDir).DocumentMaintenance(MaintainedId, maintainedRoot).Maintenance!.Revision == revisionAfterWindow + 1);
+Workspace.ReleaseLibraryIndexes();
+
+static void CopyDirectory(string from, string to)
+{
+    foreach (var directory in Directory.GetDirectories(from, "*", SearchOption.AllDirectories))
+        Directory.CreateDirectory(directory.Replace(from, to));
+    Directory.CreateDirectory(to);
+    foreach (var file in Directory.GetFiles(from, "*", SearchOption.AllDirectories))
+        File.Copy(file, file.Replace(from, to), overwrite: true);
+}
+
 // Escala por el ciclo completo (carpeta → extracción → vectores → publicación → consulta → cita).
 // RAG_TEST_LIFECYCLE_DOCS fija el número de documentos (0 = omitir).
 var lifecycleDocuments = int.TryParse(Environment.GetEnvironmentVariable("RAG_TEST_LIFECYCLE_DOCS"), out var lifeRequested) ? lifeRequested : 0;

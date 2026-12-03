@@ -87,8 +87,8 @@ public sealed partial class Workspace
             foreach (var checkpoint in VisibleLibraryDocuments(library))
             {
                 var document = checkpoint.Document;
-                ReadLibraryBytes(library.Root, document, document.Path, default);
-                ReadLibraryBytes(LibraryVersionRoot(document), document, Path.GetFileName(document.Path), default);
+                VerifyLibraryDependency(library, library.Root, document, document.Path);
+                VerifyLibraryDependency(library, LibraryVersionRoot(document), document, Path.GetFileName(document.Path));
             }
         }
         catch (LibrarySourceChangedException) { return []; }

@@ -104,8 +104,13 @@ internal sealed partial class LocalWorkbench
     // F7-H6: an indexed library admits tens of thousands of documents; the legacy storage keeps eight.
     private int LibraryCapacity => _library is null ? Workspace.LibraryDocumentLimit : _workspace.DocumentLibraryCapacity(_library);
 
-    public object ProductDocuments(CancellationToken token)
+    private const int ProductDocumentsPageDefault = 200;
+    private const int ProductDocumentsPageMaximum = 1000;
+
+    public object ProductDocuments(CancellationToken token, int offset = 0, int limit = ProductDocumentsPageDefault, string? filter = null)
     {
+        offset = Math.Max(0, offset);
+        limit = Math.Clamp(limit, 1, ProductDocumentsPageMaximum);
         var limits = new
         {
             maxDocuments = LibraryCapacity,
@@ -116,11 +121,15 @@ internal sealed partial class LocalWorkbench
             return new { manageable = false, limits, notice = "Esta instalación no administra una carpeta de documentos." };
         var maintenance = _workspace.DocumentMaintenance(_library!, _librarySource);
         var admin = _workspace.GetDocumentLibraryAdministration(_library!);
-        var published = admin?.Documents.Select(d => new
+        // F7-H6: an indexed library can list tens of thousands of documents, so the screen pages and filters them.
+        var matching = (admin?.Documents ?? []).Where(d => string.IsNullOrWhiteSpace(filter)
+                || d.Document.Path.Contains(filter.Trim(), StringComparison.OrdinalIgnoreCase))
+            .OrderBy(d => d.Document.Path, StringComparer.Ordinal).ToList();
+        var published = admin is null ? null : matching.Skip(offset).Take(limit).Select(d => new
         {
             resourceId = d.Document.ResourceId, path = d.Document.Path, bytes = d.Document.Bytes,
             visible = d.Allowed, hiddenReason = d.Allowed ? null : d.Exclusion == "Revoked" ? "Oculto a los lectores" : "Fuera de la audiencia"
-        }).OrderBy(d => d.path, StringComparer.Ordinal).ToList();
+        }).ToList();
         string? problem = null;
         List<string> inFolder = [];
         try { inFolder = _workspace.PreviewDocumentSource(_library!, _librarySource, token).Select(d => d.Path).ToList(); }
@@ -132,6 +141,8 @@ internal sealed partial class LocalWorkbench
             registered = maintenance.Maintenance is not null,
             active = maintenance.Maintenance?.Active ?? true,
             published = published ?? [],
+            page = new { offset, limit, total = matching.Count, all = admin?.Documents.Count ?? 0, filter },
+            publishing = PublishJobView(),
             folderFiles = inFolder.Count,
             remaining = Math.Max(0, LibraryCapacity - inFolder.Count),
             plan,
@@ -233,6 +244,7 @@ internal sealed partial class LocalWorkbench
         var plan = Plan(token);
         Wire.Require(plan.PlanId == input.PlanId, "La carpeta o la biblioteca cambió desde la vista previa. Revísala de nuevo.");
         if (plan.Register) EnsureProductSourceRegistered(token);
+        if (_workspace.IsIndexedDocumentLibrary(_library!)) return StartIndexedPublish(plan, input.Visible == true, token);
         var added = new List<string>();
         foreach (var path in plan.Add)
         {
@@ -241,8 +253,15 @@ internal sealed partial class LocalWorkbench
             ApplyMaintenance(new LibraryMaintenanceChange(LibraryMaintenanceAction.Add, view.Maintenance.Revision, Guid.NewGuid(), Path: path), token);
             added.Add(path);
         }
+        return await FinishProductPublishAsync(plan, added, input.Visible == true, ProductSyncRounds, token);
+    }
+
+    private async Task<object> FinishProductPublishAsync(ProductPlan plan, List<string> added, bool makeVisible, int rounds,
+        CancellationToken token)
+    {
+        var indexed = _workspace.IsIndexedDocumentLibrary(_library!);
         DocumentLibrarySyncReport? report = null;
-        for (var round = 0; round < ProductSyncRounds; round++)
+        for (var round = 0; round < rounds; round++)
         {
             var refresh = _workspace.PreviewLibraryRefresh(_library!, token);
             report = await SyncAsync(new LibrarySyncInput(LibraryCapacity, refresh.Id), token);
@@ -251,10 +270,18 @@ internal sealed partial class LocalWorkbench
         Wire.Require(report is not null && report.Outcome is LibrarySyncOutcome.Published or LibrarySyncOutcome.Unchanged,
             report?.Library.Blocked is { } blocked ? "La publicación quedó bloqueada: " + blocked : "La publicación no terminó. Vuelve a intentarlo.");
         var shown = new List<string>();
-        if (input.Visible == true && report!.Library.PublishedId is { } publication)
+        if (makeVisible && report!.Library.PublishedId is { } publication)
         {
             var admin = _workspace.GetDocumentLibraryAdministration(_library!)!;
-            foreach (var doc in admin.Documents.Where(d => added.Contains(d.Document.Path, StringComparer.Ordinal) && !d.Allowed && d.Exclusion == "Revoked"))
+            var addedSet = added.ToHashSet(StringComparer.Ordinal);
+            var hiddenNew = admin.Documents.Where(d => addedSet.Contains(d.Document.Path) && !d.Allowed && d.Exclusion == "Revoked").ToList();
+            if (indexed && hiddenNew.Count > 0)
+            {
+                // One state change for the whole batch instead of one per document.
+                _workspace.SetPublishedDocumentLibraryAccessBatch(_library!, publication, hiddenNew.Select(d => d.Document.ResourceId).ToList(), true);
+                shown.AddRange(hiddenNew.Select(d => d.Document.Path));
+            }
+            else foreach (var doc in hiddenNew)
             {
                 _workspace.SetPublishedDocumentLibraryAccess(_library!, publication, doc.Document.ResourceId, false, true);
                 shown.Add(doc.Document.Path);
@@ -270,9 +297,90 @@ internal sealed partial class LocalWorkbench
             added, updated = plan.Update, removed = plan.Remove, visible = shown, pdfPreparation = figures,
             hidden = added.Except(shown, StringComparer.Ordinal).ToList(),
             library = new { documents = final.PublishedDocuments, accessible = final.AccessibleDocuments, publishedUtc = final.PublishedUtc },
-            message = input.Visible == true || added.Count == 0
+            message = makeVisible || added.Count == 0
                 ? "Publicado. Los documentos ya se pueden consultar."
                 : "Publicado. Los documentos nuevos quedan ocultos a los lectores hasta que los hagas visibles."
+        };
+    }
+
+    // ---- F7-H6: publicación en segundo plano de bibliotecas indexadas.
+
+    private sealed class ProductPublishJob
+    {
+        public required string Id { get; init; }
+        public required DateTimeOffset StartedUtc { get; init; }
+        public required int Planned { get; init; }
+        public volatile string State = "Running";
+        public object? Result;
+        public string? Error;
+        public DateTimeOffset? FinishedUtc;
+    }
+
+    private readonly object _publishJobGate = new();
+    private ProductPublishJob? _publishJob;
+
+    /// <summary>
+    /// Registra los archivos nuevos por lotes y publica en segundo plano: con decenas de miles de documentos la ingesta
+    /// dura más que una solicitud. La sincronización guarda su avance, así que un reinicio la retoma al volver a publicar.
+    /// Las consultas siguen usando la publicación anterior hasta que la nueva queda completa.
+    /// </summary>
+    private object StartIndexedPublish(ProductPlan plan, bool makeVisible, CancellationToken token)
+    {
+        lock (_publishJobGate)
+            Wire.Require(_publishJob?.State != "Running", "Ya hay una publicación en curso. Espera a que termine.");
+        var added = new List<string>();
+        var pending = new List<string>();
+        var maintained = _workspace.DocumentMaintenance(_library!, _librarySource).Maintenance!.Documents.Values
+            .Select(d => d.Path).ToHashSet(StringComparer.Ordinal);
+        foreach (var path in plan.Add)
+            (maintained.Contains(path) ? added : pending).Add(path);
+        foreach (var chunk in pending.Chunk(Workspace.MaintenanceBatchMaximumDocuments))
+        {
+            var revision = _workspace.DocumentMaintenance(_library!, _librarySource).Maintenance!.Revision;
+            _workspace.AddDocumentMaintenanceBatch(_library!, _librarySource, revision, Guid.NewGuid(), chunk, token);
+            added.AddRange(chunk);
+        }
+        var job = new ProductPublishJob { Id = Guid.NewGuid().ToString("N"), StartedUtc = DateTimeOffset.UtcNow, Planned = plan.Add.Count + plan.Update.Count };
+        lock (_publishJobGate)
+        {
+            Wire.Require(_publishJob?.State != "Running", "Ya hay una publicación en curso. Espera a que termine.");
+            _publishJob = job;
+        }
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                // Not tied to the request: closing the page must not stop the ingestion. Rounds continue while it advances.
+                job.Result = await FinishProductPublishAsync(plan, added, makeVisible, int.MaxValue, CancellationToken.None);
+                job.State = "Done";
+            }
+            catch (Exception ex)
+            {
+                job.Error = ex is InvalidOperationException or ArgumentException or IOException
+                    ? ex.Message : "La publicación se detuvo por un error inesperado. Vuelve a publicar para retomarla.";
+                job.State = "Failed";
+            }
+            finally { job.FinishedUtc = DateTimeOffset.UtcNow; }
+        });
+        return new
+        {
+            background = true, job = job.Id, added, updated = plan.Update, removed = plan.Remove,
+            message = "Publicando en segundo plano. Puedes seguir consultando la publicación anterior mientras tanto."
+        };
+    }
+
+    /// <summary>Avance de la publicación en segundo plano, o null si no hubo ninguna desde que arrancó la Web.</summary>
+    public object? PublishJobView()
+    {
+        ProductPublishJob? job;
+        lock (_publishJobGate) job = _publishJob;
+        if (job is null || _library is null) return null;
+        var status = _workspace.DocumentLibraries().SingleOrDefault(l => l.Id == _library);
+        return new
+        {
+            job = job.Id, state = job.State, startedUtc = job.StartedUtc, finishedUtc = job.FinishedUtc, planned = job.Planned,
+            completed = status?.Completed ?? 0, remaining = status?.Remaining ?? 0, blocked = status?.Blocked,
+            error = job.Error, result = job.State == "Done" ? job.Result : null
         };
     }
 

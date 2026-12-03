@@ -17,6 +17,8 @@ public sealed partial class Workspace
     private static readonly ConcurrentDictionary<string, Lazy<LibraryIndexStore>> LibraryIndexStores =
         new(StringComparer.OrdinalIgnoreCase);
 
+    private static readonly ConcurrentDictionary<string, VerifiedLibraryFile> VerifiedLibraryFiles = new(StringComparer.OrdinalIgnoreCase);
+    private sealed record VerifiedLibraryFile(long Length, DateTime WrittenUtc, DateTime CreatedUtc, string Sha256);
     private sealed record LibraryCitationSelection(LibraryDocument Document, DocumentSegment Segment, DocumentCorpusResult Result,
         DocumentResource Resource, DocumentCorpusPlan Plan, Snapshot Snapshot);
 
@@ -25,6 +27,27 @@ public sealed partial class Workspace
 
     /// <summary>Maximum number of documents of an indexed library.</summary>
     public static int IndexedLibraryDocumentLimit => LibraryIndexedMaximumDocuments;
+
+    /// <summary>Legacy maintenance keeps its whole history; an indexed library keeps a rolling window of recent events.</summary>
+    internal const int LegacyMaintenanceRevisionLimit = 128;
+    internal const int IndexedMaintenanceRevisionLimit = 100_000_000;
+    internal const int IndexedMaintenanceHistoryWindow = 4096;
+
+    internal static int MaintenanceRevisionLimit(DocumentLibraryState library) =>
+        IsIndexedLibrary(library) ? IndexedMaintenanceRevisionLimit : LegacyMaintenanceRevisionLimit;
+
+    internal static int MaintenanceHistoryCount(DocumentLibraryState library, int revision) =>
+        IsIndexedLibrary(library) ? Math.Min(revision, IndexedMaintenanceHistoryWindow) : revision;
+
+    /// <summary>
+    /// Drops the oldest events of an indexed library. A retried operation older than the window is no longer
+    /// recognized as a replay, but it still fails safely: its expected revision no longer matches.
+    /// </summary>
+    internal static void TrimMaintenanceHistory(DocumentLibraryState library, List<LibraryMaintenanceEvent> history)
+    {
+        if (IsIndexedLibrary(library) && history.Count > IndexedMaintenanceHistoryWindow)
+            history.RemoveRange(0, history.Count - IndexedMaintenanceHistoryWindow);
+    }
 
     internal static bool IsIndexedLibrary(DocumentLibraryState library) => library.Storage == LibraryIndexStorage;
 
@@ -46,8 +69,12 @@ public sealed partial class Workspace
 
     private LibraryIndexStore LibraryIndex(string libraryId)
     {
-        Wire.Require(!_store.IsReadOnly, "Las bibliotecas indexadas todavía no se pueden abrir desde un almacenamiento de solo lectura.");
         var path = Paths.Full(LibraryIndexPath(libraryId));
+        // A read-only reader in the owner's process (reviews, previews) shares the owner's store and vector cache.
+        if (_store.IsReadOnly && LibraryIndexStores.TryGetValue(path, out var owner) && owner.IsValueCreated) return owner.Value;
+        if (_store.IsReadOnly)
+            return LibraryIndexStores.GetOrAdd("ro|" + path, _ => new Lazy<LibraryIndexStore>(() => LibraryIndexStore.OpenReadOnly(path),
+                LazyThreadSafetyMode.PublicationOnly)).Value;
         return LibraryIndexStores.GetOrAdd(path, key => new Lazy<LibraryIndexStore>(() => LibraryIndexStore.Open(key),
             LazyThreadSafetyMode.PublicationOnly)).Value;
     }
@@ -89,7 +116,8 @@ public sealed partial class Workspace
     private async Task<DocumentLibraryState> StageIndexedLibraryDocumentsAsync(string libraryId, string root,
         List<LibraryDocument> documents, IDocumentEmbeddings embeddings, DocumentVectorSpace space,
         Func<string, string, CancellationToken, Task<DocumentPdfReport>>? extractPdfByExtractor,
-        LibraryPdfBytesExtractor? extractPdfFromVerifiedBytes, CancellationToken cancellation)
+        LibraryPdfBytesExtractor? extractPdfFromVerifiedBytes,
+        IReadOnlyDictionary<string, LibraryPdfPreviewExpectation>? expectedPdfPreviews, CancellationToken cancellation)
     {
         var store = LibraryIndex(libraryId);
         var library = _store.Read(state => RequireLibrary(state, libraryId));
@@ -126,7 +154,7 @@ public sealed partial class Workspace
         {
             cancellation.ThrowIfCancellationRequested();
             var step = await StageIndexedLibraryDocumentAsync(store, root, document, extractPdfByExtractor,
-                extractPdfFromVerifiedBytes, cancellation).ConfigureAwait(false);
+                extractPdfFromVerifiedBytes, expectedPdfPreviews, cancellation).ConfigureAwait(false);
             unembedded.Add(step);
             unembeddedSegments += CheckpointSegments(step);
             if (unembeddedSegments >= IndexedEmbeddingSegments) await EmbedAsync().ConfigureAwait(false);
@@ -143,12 +171,17 @@ public sealed partial class Workspace
 
     private async Task<LibraryCheckpoint> StageIndexedLibraryDocumentAsync(LibraryIndexStore store, string root,
         LibraryDocument document, Func<string, string, CancellationToken, Task<DocumentPdfReport>>? extractPdfByExtractor,
-        LibraryPdfBytesExtractor? extractPdfFromVerifiedBytes, CancellationToken cancellation)
+        LibraryPdfBytesExtractor? extractPdfFromVerifiedBytes,
+        IReadOnlyDictionary<string, LibraryPdfPreviewExpectation>? expectedPdfPreviews, CancellationToken cancellation)
     {
         if (store.VersionInfo(document.VersionId) is { } stored)
         {
             // Already extracted by an earlier, interrupted run: only the verified original copy is required.
             EnsureLibraryOriginal(root, document, cancellation);
+            if (expectedPdfPreviews?.GetValueOrDefault(document.ResourceId) is { } expected
+                && !string.Equals(IndexedPdfExtractionSha(store, document.VersionId, stored.ResultId, Path.GetFileName(document.Path)),
+                    expected.ReportSha256, StringComparison.Ordinal))
+                throw new LibraryPdfPreviewCheckpointConflictException();
             return new(document, stored.ResultId, []) { SegmentCount = stored.Segments };
         }
         var scratch = Path.Combine(LibraryStorage, "scratch", Guid.NewGuid().ToString("N"));
@@ -157,7 +190,7 @@ public sealed partial class Workspace
             // A throwaway workspace per version: nothing accumulates in a shared workspace.json.
             var staging = new Workspace(scratch, _clock);
             var step = await StageLibraryDocument(staging, root, document, extractPdfByExtractor, extractPdfFromVerifiedBytes,
-                null, cancellation).ConfigureAwait(false);
+                expectedPdfPreviews, cancellation).ConfigureAwait(false);
             store.PutVersion(staging.ReadLibraryVersionBundle(document.VersionId, step.ResultId), cancellation);
             return new(document, step.ResultId, []) { SegmentCount = step.SegmentIds.Count };
         }
@@ -384,11 +417,85 @@ public sealed partial class Workspace
         throw new InvalidOperationException("Cita ajena a la publicación accesible.");
     }
 
+    /// <summary>The PDF report digest of an indexed version, or null when the index lacks that extraction.</summary>
+    private static string? IndexedPdfExtractionSha(LibraryIndexStore store, string versionId, string resultId, string unitName)
+    {
+        if (store.VersionInfo(versionId) is not { } info || info.ResultId != resultId) return null;
+        var bundle = store.ReadVersions([versionId])[versionId];
+        return bundle.Result.Resources.SingleOrDefault(item => item.UnitPath == unitName)?.Pdf?.ExtractionSha256;
+    }
+
+    /// <summary>
+    /// The published extraction of one document version with only its published segments, for both storages.
+    /// Screens use it instead of opening the staging workspace, which an indexed library does not have.
+    /// It does not authorize: callers still authorize each evidence before showing it.
+    /// </summary>
+    public PublishedLibraryResource ReadPublishedLibraryResource(string libraryId, string publicationId, string resourceId,
+        string sourceSha256, CancellationToken cancellation = default)
+    {
+        Wire.Require(ValidLibraryId(libraryId) && LibraryDigest(publicationId) && LibraryDigest(sourceSha256),
+            "Identificador de biblioteca, publicación o versión inválido.");
+        using var access = OpenLibraryLock("access", sharedRead: true);
+        var library = _store.Read(state => RequireLibrary(state, libraryId));
+        var publication = RequireLibraryPublication(library);
+        Wire.Require(publication.Manifest.Id == publicationId, "La publicación cambió durante la lectura.");
+        var item = publication.Manifest.Completed.SingleOrDefault(x => x.Document.ResourceId == resourceId && x.Document.Sha256 == sourceSha256)
+            ?? throw new InvalidOperationException("El documento no pertenece a la publicación vigente.");
+        cancellation.ThrowIfCancellationRequested();
+        if (IsIndexedLibrary(library))
+        {
+            var bundle = LibraryIndex(libraryId).ReadVersions([item.Document.VersionId], cancellation)
+                .GetValueOrDefault(item.Document.VersionId) ?? throw new InvalidOperationException("Falta la versión en el índice de la biblioteca.");
+            Wire.Require(bundle.Result.Id == item.ResultId, "La versión indexada no coincide con la publicación.");
+            var resource = bundle.Result.Resources.Single(x => x.SourceSha256 == sourceSha256);
+            return new(publicationId, item.ResultId, bundle.Result.Complete, resource, resource.Segments.ToList());
+        }
+        return LibraryWorkspace()._store.Read(state =>
+        {
+            var result = RequireDocumentResult(state, item.ResultId);
+            var resource = result.Resources.Single(x => x.SourceSha256 == sourceSha256);
+            var published = item.SegmentIds.ToHashSet(StringComparer.Ordinal);
+            return new PublishedLibraryResource(publicationId, item.ResultId, result.Complete, resource,
+                resource.Segments.Where(x => published.Contains(x.Id)).ToList());
+        });
+    }
+
     private List<string> IndexedResourceEvidenceIds(string libraryId, LibraryCheckpoint item)
     {
         var bundle = LibraryIndex(libraryId).ReadVersions([item.Document.VersionId])[item.Document.VersionId];
         Wire.Require(bundle.Result.Id == item.ResultId, "La versión indexada no coincide con la publicación.");
         return bundle.Result.Resources.Single().Segments.Select(s => s.EvidenceId).ToList();
+    }
+
+    // ---------------------------------------------------------------- review dependencies
+
+    /// <summary>
+    /// Verifies a document a review depends on. Legacy libraries hash every file on every review. An indexed library
+    /// can hold tens of thousands, so a file is hashed again only when its size or timestamps differ from the last
+    /// successful verification in this process; a changed file is always hashed again before any review text is shown.
+    /// </summary>
+    private static void VerifyLibraryDependency(DocumentLibraryState library, string root, LibraryDocument document, string relative)
+    {
+        if (!IsIndexedLibrary(library))
+        {
+            ReadLibraryBytes(root, document, relative, CancellationToken.None);
+            return;
+        }
+        var path = Paths.Full(Path.Combine(root, relative));
+        var before = ObserveLibraryFile(path, document.Sha256);
+        if (before is not null && VerifiedLibraryFiles.TryGetValue(path, out var known) && known == before) return;
+        ReadLibraryBytes(root, document, relative, CancellationToken.None);
+        var after = ObserveLibraryFile(path, document.Sha256);
+        // Only a file that did not change while it was hashed is remembered.
+        if (before is not null && before == after) VerifiedLibraryFiles[path] = after;
+        else VerifiedLibraryFiles.TryRemove(path, out _);
+    }
+
+    private static VerifiedLibraryFile? ObserveLibraryFile(string path, string sha256)
+    {
+        var info = new FileInfo(path);
+        if (!info.Exists || info.Attributes.HasFlag(FileAttributes.ReparsePoint)) return null;
+        return new(info.Length, info.LastWriteTimeUtc, info.CreationTimeUtc, sha256);
     }
 
     // ---------------------------------------------------------------- migration

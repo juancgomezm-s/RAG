@@ -70,18 +70,15 @@ internal sealed partial class LocalWorkbench
             var admin=_workspace.GetDocumentLibraryAdministration(_library!)!;
             var published=_store.Read(s=>s.DocumentLibraries![_library!].Published!.Manifest);
             Wire.Require(published.Id==synced.Library.PublishedId&&admin.Library.PublishedId==published.Id,"La publicación cambió antes de preparar ilustraciones.");
-            var staged=Workspace.OpenReadOnly(Path.Combine(_store.DirectoryPath,"document-library/state"));
             foreach(var row in admin.Documents.Where(r=>Path.GetExtension(r.Document.Path).Equals(".pdf",StringComparison.OrdinalIgnoreCase)).Take(8)){
                 token.ThrowIfCancellationRequested();
                 if(!row.Allowed||!DocumentReaderScope.Allows(row.Audiences)){prepared.Add(new(row.Document.Path,"AccessRevoked",0,false));continue;}
                 try{
-                    var checkpoint=published.Completed.Single(c=>c.Document.ResourceId==row.Document.ResourceId);
-                    var extracted=staged.DocumentResults(all:true).Single(r=>r.Result.Id==checkpoint.ResultId).Result;
-                    Wire.Require(extracted.Complete,"La extracción publicada no está completa.");
                     // Published paths may include an inbox prefix; use the result's resource,
                     // not a guessed UnitPath or the current filesystem path.
-                    var resource=extracted.Resources.Single(r=>r.SourceSha256==row.Document.Sha256);
-                    var segment=resource.Segments.FirstOrDefault(s=>checkpoint.SegmentIds.Contains(s.Id));
+                    var extracted=_workspace.ReadPublishedLibraryResource(_library!,published.Id,row.Document.ResourceId,row.Document.Sha256,token);
+                    Wire.Require(extracted.Complete,"La extracción publicada no está completa.");
+                    var segment=extracted.Segments.FirstOrDefault();
                     if(segment is null){prepared.Add(new(row.Document.Path,"NoText",0,false));continue;}
                     var report=await PreparePublishedPdfFigures(new(published.Id,segment.EvidenceId),token);
                     prepared.Add(new(row.Document.Path,report.State,report.Count,report.Reused));

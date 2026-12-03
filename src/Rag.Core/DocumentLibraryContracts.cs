@@ -23,6 +23,9 @@ public sealed record LibraryCheckpoint(LibraryDocument Document, string ResultId
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public int? SegmentCount { get; init; }
 }
+/// <summary>F7-H6: a published document extraction with only its published segments.</summary>
+public sealed record PublishedLibraryResource(string PublicationId, string ResultId, bool Complete, DocumentResource Resource,
+    List<DocumentSegment> Segments);
 public sealed record LibrarySync(string Id, DocumentVectorSpace Space, List<LibraryDocument> Documents,
     List<LibraryCheckpoint> Completed)
 {

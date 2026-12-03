@@ -147,8 +147,6 @@ public sealed partial class Workspace
             registered ??= new(libraryId, root, null, null, [], null);
             var indexed = IsIndexedLibrary(registered);
             Wire.Require(maxDocuments <= LibraryCapacity(registered), "Presupuesto de sincronización superior a la capacidad de la biblioteca.");
-            if (indexed && expectedPdfPreviews is { Count: > 0 })
-                throw new InvalidOperationException("Las vistas previas PDF todavía no están disponibles en bibliotecas indexadas.");
             if (registered.Maintenance?.Active == false)
                 throw new LibrarySourceChangedException("La fuente está retirada. Reactívala antes de sincronizar.");
             var documents = EligibleLibraryDocuments(registered,
@@ -201,7 +199,7 @@ public sealed partial class Workspace
             {
                 library = await StageIndexedLibraryDocumentsAsync(libraryId, root,
                     documents.Where(x => !done.Contains(x.ResourceId)).Take(maxDocuments).ToList(), embeddings, selectedSpace,
-                    extractPdfByExtractor, extractPdfFromVerifiedBytes, cancellation).ConfigureAwait(false);
+                    extractPdfByExtractor, extractPdfFromVerifiedBytes, expectedPdfPreviews, cancellation).ConfigureAwait(false);
                 pending = library.Pending!;
                 if (pending.Completed.Count != pending.Documents.Count)
                     return new(LibrarySyncOutcome.Pending, LibraryStatus(library));

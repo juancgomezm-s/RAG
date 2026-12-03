@@ -24,8 +24,10 @@ public sealed partial class WorkspaceStore
                 "Audiencias de lectura de la biblioteca inválidas.");
             if (library.Maintenance is { } maintenance)
             {
-                Wire.Require(maintenance.History.Count == maintenance.Revision && maintenance.Revision is >= 1 and <= 128
-                    && maintenance.History.Select(item => item.OperationId).Distinct().Count() == maintenance.Revision
+                Wire.Require(maintenance.Revision >= 1 && maintenance.Revision <= Workspace.MaintenanceRevisionLimit(library)
+                    && maintenance.History.Count == Workspace.MaintenanceHistoryCount(library, maintenance.Revision)
+                    && maintenance.History.Select(item => item.OperationId).Distinct().Count() == maintenance.History.Count
+                    && maintenance.History[^1].Revision == maintenance.Revision
                     && maintenance.History.All(item => item.Archive is not { } archive || item.Action == LibraryMaintenanceAction.Add
                         && item.Document is not null && Workspace.LibraryDigest(archive.ArchiveSha256) && Workspace.LibraryDigest(archive.ContentSha256)
                         && archive.ArchivePath is { Length: > 0 and <= 1024 } && Paths.SafeRelative(archive.ArchivePath))

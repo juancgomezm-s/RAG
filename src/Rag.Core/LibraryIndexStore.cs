@@ -42,16 +42,38 @@ internal sealed class LibraryIndexStore : IDisposable
     private readonly object _cacheGate = new();
     private VectorCache? _cache;
 
-    private LibraryIndexStore(string path)
+    private LibraryIndexStore(string path, bool readOnly)
     {
         _path = path;
+        IsReadOnly = readOnly;
         _connectionString = new SqliteConnectionStringBuilder
         {
-            DataSource = path, Mode = SqliteOpenMode.ReadWriteCreate, Cache = SqliteCacheMode.Private, Pooling = true
+            DataSource = path, Mode = readOnly ? SqliteOpenMode.ReadOnly : SqliteOpenMode.ReadWriteCreate,
+            Cache = SqliteCacheMode.Private, Pooling = true
         }.ToString();
     }
 
     internal string FilePath => _path;
+    internal bool IsReadOnly { get; }
+
+    /// <summary>
+    /// Opens an existing index without creating or changing it, for read-only workspaces (MCP hosts, review readers).
+    /// The writer may be running at the same time: WAL lets this reader see only committed publications.
+    /// </summary>
+    internal static LibraryIndexStore OpenReadOnly(string path)
+    {
+        path = Paths.Full(path);
+        Paths.NoLinks(Path.GetDirectoryName(path)!);
+        if (!File.Exists(path)) throw new InvalidOperationException("Falta el índice de la biblioteca.");
+        if (File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint))
+            throw new IOException("El índice de biblioteca no puede ser un enlace.");
+        var store = new LibraryIndexStore(path, readOnly: true);
+        using var connection = store.Connect();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT value FROM meta WHERE key='format'";
+        Wire.Require(command.ExecuteScalar() as string == Format, "Formato de índice de biblioteca no admitido.");
+        return store;
+    }
 
     internal static LibraryIndexStore Open(string path)
     {
@@ -61,7 +83,7 @@ internal sealed class LibraryIndexStore : IDisposable
         Directory.CreateDirectory(folder);
         if (File.Exists(path) && File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint))
             throw new IOException("El índice de biblioteca no puede ser un enlace.");
-        var store = new LibraryIndexStore(path);
+        var store = new LibraryIndexStore(path, readOnly: false);
         store.Initialize();
         return store;
     }
