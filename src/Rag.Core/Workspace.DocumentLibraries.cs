@@ -129,7 +129,7 @@ public sealed partial class Workspace
         LibraryPdfBytesExtractor? extractPdfFromVerifiedBytes = null,
         IReadOnlyDictionary<string, LibraryPdfPreviewExpectation>? expectedPdfPreviews = null)
     {
-        Wire.Require(ValidLibraryId(libraryId) && embeddings is not null && maxDocuments is >= 1 and <= LibraryMaximumDocuments,
+        Wire.Require(ValidLibraryId(libraryId) && embeddings is not null && maxDocuments is >= 1 and <= LibraryIndexedMaximumDocuments,
             "Identificador, proveedor o presupuesto de sincronización inválido.");
         root = Paths.Full(root);
         Paths.Separate(root, _store.DirectoryPath);
@@ -145,9 +145,12 @@ public sealed partial class Workspace
             if (registered is not null) Wire.Require(registered.Root == root, "La biblioteca ya está vinculada a otra carpeta.");
             if (!alreadyRegistered && expectedPdfPreviews is { Count: > 0 }) throw new LibraryPdfPreviewStaleException();
             registered ??= new(libraryId, root, null, null, [], null);
+            var indexed = IsIndexedLibrary(registered);
+            Wire.Require(maxDocuments <= (indexed ? LibraryIndexedMaximumDocuments : LibraryMaximumDocuments), "Presupuesto de sincronización superior a la capacidad de la biblioteca.");
             if (registered.Maintenance?.Active == false)
                 throw new LibrarySourceChangedException("La fuente está retirada. Reactívala antes de sincronizar.");
-            var documents = EligibleLibraryDocuments(registered, ScanLibrary(libraryId, root, cancellation, structuredPdf, LibraryCapacity(registered)), structuredPdf);
+            var documents = EligibleLibraryDocuments(registered,
+                ScanLibrary(libraryId, root, cancellation, structuredPdf, LibraryCapacity(registered)), structuredPdf);
             RequirePendingPdfMode(registered, documents, structuredPdf);
             var refreshId = registered.Maintenance is { Active: true } ? RefreshId(registered, documents) : null;
             var contentBudget = StoredContentIngestionBudget(IngestionBudgetFor(registered));
@@ -175,18 +178,19 @@ public sealed partial class Workspace
                 {
                     Wire.Require(!alreadyRegistered && registered.Maintenance is null && registered.Published is null && registered.Pending is null,
                         "El estado de la biblioteca cambió durante el preflight; revisa un nuevo diff.");
-                    state.DocumentLibraries.Add(libraryId, new(libraryId, root, null, null, [], null));
+                    state.DocumentLibraries.Add(libraryId, new(libraryId, root, null, null, [], null) { Storage = registered.Storage });
                 }
                 return true;
             });
+            var encodedDocuments = documents.Select(document => Wire.Encode(document)).ToHashSet(StringComparer.Ordinal);
             var library = ChangeLibrary(libraryId, current => current with
             {
                 Blocked = null,
                 Pending = current.Published?.Manifest.Id == id ? null
                     : current.Pending?.Id == id ? current.Pending : new LibrarySync(id, selectedSpace, documents,
                         current.Pending is { } previous && previous.Documents.SequenceEqual(documents) ? previous.Completed
-                            : current.Published?.Manifest.Completed.Where(step => documents.Any(document =>
-                                Wire.Encode(document) == Wire.Encode(step.Document))).ToList() ?? [])
+                            : current.Published?.Manifest.Completed.Where(step =>
+                                encodedDocuments.Contains(Wire.Encode(step.Document))).ToList() ?? [])
                         { IngestionBudget = contentBudget }
             });
             if (library.Pending is not { } pending)
@@ -194,8 +198,18 @@ public sealed partial class Workspace
                 if (library.Storage == ExternalLibraryStorage) ReadLibraryIndex(library.Published);
                 return new(LibrarySyncOutcome.Unchanged, LibraryStatus(library));
             }
-            var staging = LibraryWorkspace();
             var done = pending.Completed.Select(x => x.Document.ResourceId).ToHashSet(StringComparer.Ordinal);
+            if (indexed)
+            {
+                library = await StageIndexedLibraryDocumentsAsync(libraryId, root,
+                    documents.Where(x => !done.Contains(x.ResourceId)).Take(maxDocuments).ToList(), embeddings, selectedSpace,
+                    extractPdfByExtractor, extractPdfFromVerifiedBytes, expectedPdfPreviews, cancellation).ConfigureAwait(false);
+                pending = library.Pending!;
+                if (pending.Completed.Count != pending.Documents.Count)
+                    return new(LibrarySyncOutcome.Pending, LibraryStatus(library));
+                return PublishIndexedLibrary(libraryId, root, registered, id, pending, documents, contentBudget, structuredPdf, cancellation);
+            }
+            var staging = LibraryWorkspace();
             foreach (var document in documents.Where(x => !done.Contains(x.ResourceId)).Take(maxDocuments))
             {
                 cancellation.ThrowIfCancellationRequested();
@@ -251,9 +265,17 @@ public sealed partial class Workspace
         bool structuredPdf = false)
     {
         var ingestionBudget = StoredContentIngestionBudget(IngestionBudgetFor(state));
+        // Keyed lookups keep the scan linear for large (indexed) libraries; first match wins as before.
+        static Dictionary<(string, string), LibraryDocument> Keyed(List<LibraryDocument>? documents)
+        {
+            var keyed = new Dictionary<(string, string), LibraryDocument>();
+            foreach (var item in documents ?? []) keyed.TryAdd((item.ResourceId, item.Sha256), item);
+            return keyed;
+        }
+        var pendingDocuments = Keyed(state.Pending?.Documents);
+        var publishedDocuments = Keyed(state.Published?.Manifest.Documents);
         LibraryDocument? Previous(string resourceId, string hash) =>
-            state.Pending?.Documents.FirstOrDefault(item => item.ResourceId == resourceId && item.Sha256 == hash)
-            ?? state.Published?.Manifest.Documents.FirstOrDefault(item => item.ResourceId == resourceId && item.Sha256 == hash);
+            pendingDocuments.GetValueOrDefault((resourceId, hash)) ?? publishedDocuments.GetValueOrDefault((resourceId, hash));
 
         bool SameIngestionBudget(LibraryDocument? document) => document is not null
             && EffectiveIngestionBudget(document.IngestionBudget).Id == EffectiveIngestionBudget(ingestionBudget).Id;
@@ -300,7 +322,8 @@ public sealed partial class Workspace
         return eligible;
     }
 
-    private List<LibraryDocument> ScanLibrary(string id, string root, CancellationToken cancellation, bool structuredPdf = false, int capacity = LibraryMaximumDocuments)
+    private List<LibraryDocument> ScanLibrary(string id, string root, CancellationToken cancellation, bool structuredPdf = false,
+        int capacity = LibraryMaximumDocuments)
     {
         Snapshot snapshot;
         try { snapshot = new InventoryScanner(_clock).Scan(root, id, LibraryProfile, LibraryExtensions, cancellation); }
@@ -312,7 +335,9 @@ public sealed partial class Workspace
             throw new LibrarySourceChangedException("La enumeración documental quedó incompleta o contiene enlaces.");
         var units = snapshot.Entries.Where(x => x.State == EntryState.Incluida).OrderBy(x => x.Path, StringComparer.Ordinal).ToList();
         if (units.Count > capacity || units.Any(x => x.Bytes > LibraryMaximumBytes))
-            throw new LibrarySourceChangedException($"La carpeta excede el límite de {capacity} documentos o 1 MiB por archivo.");
+            throw new LibrarySourceChangedException(capacity == LibraryMaximumDocuments
+                ? "La carpeta excede el límite de ocho documentos o 1 MiB por archivo."
+                : $"La carpeta excede el límite de {capacity} documentos o 1 MiB por archivo.");
         return units.Select(unit =>
         {
             var resource = LibraryResourceId(id, unit.Path);

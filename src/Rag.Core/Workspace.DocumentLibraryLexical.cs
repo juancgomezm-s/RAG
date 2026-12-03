@@ -25,8 +25,9 @@ public sealed partial class Workspace
         using var access = OpenLibraryLock("access", sharedRead: true);
         var library = _store.Read(state => RequireLibrary(state, libraryId));
         var publication = RequireLibraryPublication(library);
-        var visible = VisibleLibraryDocuments(library).Where(x => x.SegmentIds.Count > 0).ToList();
+        var visible = VisibleLibraryDocuments(library).Where(x => CheckpointSegments(x) > 0).ToList();
         if (visible.Count == 0) return new(publication.Manifest.Id, null);
+        if (IsIndexedLibrary(library)) return SearchIndexedLibraryLexical(libraryId, publication, visible, spec, cancellation);
 
         var allowedSegments = visible.SelectMany(x => x.SegmentIds).ToHashSet(StringComparer.Ordinal);
         var index = ReadLibraryIndex(publication)

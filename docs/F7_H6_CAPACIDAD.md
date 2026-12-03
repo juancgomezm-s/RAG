@@ -1,0 +1,191 @@
+# F7-H6 · Capacidad de biblioteca
+
+**Objetivo:** que una biblioteca admita decenas de miles de documentos. Hoy admite unos 8.
+
+## Por qué el límite actual no es un número que se pueda subir
+
+| Restricción | Dónde | Efecto |
+| --- | --- | --- |
+| Todo el estado vive en un único `workspace.json` | `WorkspaceStore` | Tope de 128 MB. El archivo se reescribe entero en cada cambio, y la sincronización lo hace una vez por documento. |
+| Índice vectorial dentro del estado | `DocumentHybridIndex` | Los vectores se guardan en JSON como `double`. Límite de 1.024 fragmentos y 262.144 componentes: con bge-m3 (1.024 dimensiones) caben **256 fragmentos**. |
+| Selección de 1 a 8 corpus | `CollectHybridScope`, `DocumentContextProjection.Validate` | Cada documento de la biblioteca es un corpus. |
+| Validación en cada pregunta | `QueryDocumentLibrary` | Cada pregunta reconstruye y revalida el índice completo y relee los originales de todos los documentos visibles. El coste crece con el tamaño de la biblioteca. |
+| Topes por archivo | extractores | 1 MiB por documento. |
+
+## Diseño
+
+Cada biblioteca tiene un almacén **SQLite** propio: `Microsoft.Data.Sqlite`, una dependencia que el proyecto ya tenía. No hace falta ningún servicio nuevo.
+
+- **Versiones inmutables.** Cada versión documental se guarda una sola vez como paquete. El paquete contiene la extracción, el plan, el inventario y las evidencias, es decir, lo mismo que antes guardaba el `workspace.json` de *staging*. Además, cada fragmento ocupa una fila.
+  - Si se vuelve a guardar la misma versión, el contenido tiene que ser idéntico.
+  - Las publicaciones comparten las filas: una publicación es solo una lista de versiones.
+- **Búsqueda por palabras.** FTS5 propone los candidatos con una consulta por término. Después, el tokenizador actual decide qué términos coinciden exactamente, y el orden es el mismo de siempre:
+  1. términos coincidentes;
+  2. fuente;
+  3. ruta;
+  4. número de fragmento.
+- **Búsqueda vectorial.** Los vectores unitarios se guardan en float32 y, además, cuantizados a int8. La búsqueda recorre en memoria la copia int8 con instrucciones SIMD. Después reordena los mejores candidatos con el coseno exacto calculado sobre el float32.
+  - Con 1 millón de fragmentos de 1.024 dimensiones, el recorrido ocupa unos 1 GB.
+- **Consulta acotada.** El ranking sale del almacén. Para construir el contexto se cargan solo las versiones de los fragmentos ancla. Con esas versiones se arma un estado mínimo en memoria y se usa la proyección de contexto existente, que añade vecinos, filas DOCX y citas.
+- **Visibilidad.** Las versiones revocadas, retiradas o fuera de audiencia se excluyen antes de contar, y antes de llenar cualquier ventana.
+- **Poda.** Al retirar una publicación se borran las versiones, fragmentos y vectores que ninguna otra publicación usa.
+
+## Etapas
+
+| Etapa | Contenido | Estado |
+| --- | --- | --- |
+| **1. Motor** | `LibraryIndexStore` y la extracción aislada por versión (`Workspace.ExtractLibraryVersion`, sin `workspace.json` compartido). Pruebas de equivalencia con la búsqueda actual y prueba de escala. | Construida |
+| **2. Ciclo de vida** | Biblioteca con almacenamiento `sqlite-index/1`: alta, sincronización incremental y reanudable, publicación, consulta y respuesta, citas, revocación y audiencias desde el almacén. Migración de una biblioteca existente sin extraer ni vectorizar de nuevo. Comandos de CLI. | Construida |
+| **3. Operación** | Pantallas PDF y vistas previas PDF sin *staging* legado, solo lectura (federación, MCP, lectores de revisión), importación de instantáneas, mantenimiento por lotes con historial móvil, revisiones sin releer cada archivo, publicación en segundo plano con avance y lista paginada en la pantalla Documentos. | Construida (ver límites) |
+
+## Etapa 2: cómo funciona
+
+- **Alta.** `RegisterIndexedDocumentLibrary` crea la biblioteca con `Storage = "sqlite-index/1"` antes de su primera sincronización. Una biblioteca existente se pasa con `MigrateDocumentLibraryToIndex`. Las bibliotecas sin ese campo siguen exactamente igual que antes (8 documentos).
+- **Capacidad.** `LibraryCapacity` vale 50.000 documentos para una biblioteca indexada y 8 para la legada. La aplican el escaneo de la carpeta, la validación del estado, las subidas y la pantalla Documentos (`DocumentLibraryCapacity`). El tope de 1 MiB por archivo no cambia.
+- **Sincronización.** Cada documento se extrae en un espacio de trabajo desechable y su paquete se guarda en el índice. Los vectores se piden por lotes de 64 textos y solo para huellas que aún no tienen vector. Un paso se anota en el estado después de guardar sus vectores, y el estado se reescribe como mucho cada 30 segundos. Si el proceso se corta, la siguiente sincronización reutiliza lo que ya está en el índice. `--max-documents` limita cuántos documentos procesa una llamada.
+- **Publicación.** El identificador de la publicación es el mismo que tendría en la biblioteca legada. Antes de cambiar el estado se vuelve a escanear la carpeta y se verifican las copias de los originales. Con el bloqueo de acceso tomado, la publicación anterior se poda del índice. La caché vectorial se carga al publicar.
+- **Estado.** El `workspace.json` conserva el manifiesto (documentos, accesos y audiencias) y, por documento, el resultado y el número de fragmentos (`SegmentCount`). No guarda identificadores de fragmentos ni vectores: unos 1,2 KB por documento.
+- **Consulta.** El almacén ordena los fragmentos visibles. Después se cargan solo las versiones de los aciertos y se construye el contexto con la proyección de siempre: vecinos, filas DOCX y citas. `Corpora` lista solo las versiones de los aciertos, no la biblioteca entera.
+- **Citas.** La evidencia se busca por su columna en el índice. Después se aplican las mismas comprobaciones que en la biblioteca legada: versión visible, bytes del original, y reextracción CSV o DOCX.
+- **Comprobantes de publicación.** Se comparan por número de fragmentos en vez de por la lista de identificadores, que se deriva del resultado. El tope de su archivo sube a 64 MiB.
+
+CLI:
+
+```powershell
+Rag.Cli documents library register-indexed --library ID --root CARPETA --state ESTADO
+Rag.Cli documents library sync --library ID --root CARPETA --provider PERFIL.json --state ESTADO [--max-documents N]
+Rag.Cli documents library migrate-index --library ID --state ESTADO
+```
+
+## Etapa 3: operación
+
+- **Pantallas PDF.** Las fichas de producto, el catálogo de páginas y el reanclaje de páginas de origen ya no abren `document-library/state`. Usan `Workspace.ReadPublishedLibraryResource`, que devuelve la extracción publicada de una versión con solo sus fragmentos publicados, en los dos almacenamientos. No autoriza por sí mismo: cada evidencia se sigue autorizando antes de mostrarse.
+- **Vistas previas PDF.** La sincronización indexada acepta las expectativas de vista previa: compara el resumen del informe PDF con lo que guarda el índice (versión ya extraída) o con la extracción nueva.
+- **Solo lectura.** Un `Workspace` de solo lectura abre el índice existente en modo `ReadOnly` de SQLite, sin crearlo ni cambiarlo, y comprueba el formato. Si el índice falta, lo dice. Dentro del proceso dueño, un lector de solo lectura comparte el almacén y la caché vectorial del dueño.
+- **Instantáneas.** La importación de instantáneas de fixtures, sobre una biblioteca indexada, extrae cada versión en un espacio de trabajo desechable, la guarda en el índice, vectoriza solo los textos nuevos, publica en el índice y poda lo que ya no se usa.
+- **Mantenimiento.** `AddDocumentMaintenanceBatch` registra hasta 4.096 archivos con un solo escaneo de la carpeta y una sola escritura de estado. Cada archivo tiene su evento y empieza oculto, como un alta suelta. Repetir el mismo lote no cambia nada. Una biblioteca indexada no tiene tope práctico de revisiones y guarda los 4.096 eventos más recientes; una operación reintentada más antigua que esa ventana falla igual, porque su revisión esperada ya no coincide. La legada conserva su tope de 128. El catálogo admite tantos documentos como la capacidad de la biblioteca.
+- **Visibilidad por lotes.** `SetPublishedDocumentLibraryAccessBatch` muestra u oculta muchos documentos en un solo cambio de estado.
+- **Revisiones.** En una biblioteca indexada, `ReadDocumentLibraryReviewScope` y los ámbitos históricos vuelven a calcular el hash de un archivo solo si cambió su tamaño o sus marcas de tiempo desde la última verificación correcta en el proceso. Un archivo que cambió mientras se verificaba no se recuerda.
+- **Pantalla Documentos.** En una biblioteca indexada, «Publicar» registra los archivos nuevos por lotes y publica en segundo plano. La pantalla consulta el avance (`GET /api/documents/publish/status`) y mientras tanto se sigue consultando la publicación anterior. Si el proceso se reinicia, volver a publicar retoma el trabajo guardado. La lista de publicados se pagina (200 por página) y se filtra por ruta. Las listas del plan muestran los primeros 20 nombres. La biblioteca legada mantiene el flujo anterior.
+
+## Pruebas
+
+`tests/Rag.Library.Index.Tests`. Se ejecutan en local, sin red ni modelos:
+
+```powershell
+dotnet build tests/Rag.Library.Index.Tests/Rag.Library.Index.Tests.csproj -c Release -p:IncludeBundledOmniIkRuntime=false
+$env:RAG_TEST_INDEX_DOCS = '0'      # solo corrección
+dotnet artifacts/bin/Rag.Library.Index.Tests/Release/net10.0/Rag.IntegrationTests.dll artifacts/library-index-qa
+$env:RAG_TEST_INDEX_DOCS = '20000'  # escala del almacén: 20.000 documentos, 200.000 fragmentos
+$env:RAG_TEST_LIFECYCLE_DOCS = '5000'  # escala del ciclo completo desde una carpeta
+dotnet artifacts/bin/Rag.Library.Index.Tests/Release/net10.0/Rag.IntegrationTests.dll artifacts/library-index-scale
+```
+
+Los embeddings de prueba son una proyección determinista de la bolsa de palabras, con un pequeño componente por texto. Ese componente evita empates exactos entre textos distintos, que float32 y double ordenarían de forma distinta.
+
+Ciclo de vida (etapa 2), sobre una carpeta real con Markdown, CSV y texto:
+
+- **Equivalencia.** La misma carpeta se publica como biblioteca legada y como indexada. Tienen el mismo identificador de publicación y dan el mismo resultado en 7 consultas × 3 modos (léxico, vectorial e híbrido): aciertos, rangos, puntuación de fusión, fragmentos del contexto, número de citas y marca de limitación. También coincide la búsqueda léxica de la API.
+- **Revocación.** Con un documento revocado en ambas, los 21 resultados siguen coincidiendo, el documento no aparece y sus citas se rechazan.
+- **Reanudación y crecimiento.** Se sincroniza por tandas (3 documentos y luego el resto). Una resincronización sin cambios no pide vectores. Con 30 documentos y una edición, la legada se bloquea y la indexada publica, vectoriza solo lo nuevo y poda la versión reemplazada, cuya cita deja de resolverse.
+- **Reapertura** en otro objeto `Workspace`.
+- **Migración.** Sin extraer ni vectorizar: los 21 resultados y las citas son los mismos y el estado baja de 191 KB a 14 KB. Después se puede sincronizar con normalidad.
+
+Operación (etapa 3):
+
+- **Recurso publicado.** La misma extracción y los mismos fragmentos en la legada y en la indexada, y cada fragmento resuelve su cita. Una publicación obsoleta se rechaza.
+- **Solo lectura.** Un almacén de solo lectura, en un objeto nuevo, da la misma consulta híbrida, la misma cita y el mismo recurso publicado, y no cambia el índice. Sin índice, se rechaza sin crearlo.
+- **Revisiones.** El ámbito de revisión es estable y la segunda llamada usa la caché. Un archivo cambiado se detecta y, al restaurarlo, el ámbito vuelve.
+- **Mantenimiento.** 300 altas en un lote (0,1 s), repetición idempotente, rechazo con revisión obsoleta, publicación con todo oculto y visibilidad por lotes. Después, 4.096 altas más: 4.397 revisiones, ventana de 4.096 eventos, una operación suelta posterior y el estado se reabre válido.
+
+Las pruebas de corrección del almacén (etapa 1):
+
+- Extraen 12 documentos con el pipeline real.
+- Comparan la búsqueda por palabras con la actual, en los modos `any` y `all`: conteo y orden de la ventana.
+- Comparan la búsqueda vectorial con el coseno exacto: orden y puntuación.
+- Comprueban la exclusión de versiones, la reconstrucción de la versión, la poda y los rechazos:
+  - contenido distinto bajo la misma versión;
+  - fragmento sin evidencia;
+  - publicación con fragmentos sin vector.
+
+## Mediciones
+
+Equipo local, sin red ni modelos.
+
+**Almacén** (20.000 documentos sintéticos con 10 fragmentos cada uno, es decir 200.000 fragmentos, y vectores de 384 dimensiones):
+
+| Medida | Etapa 1 | Etapa 2 (formato 3) |
+| --- | --- | --- |
+| Ingesta en el almacén | 169 s | 200 s |
+| Publicación | 17 s | 3,4 s |
+| Tamaño del almacén | 1,35 GB | 1,55 GB |
+| Búsqueda por palabras, término raro | 41 ms | 31 ms |
+| Búsqueda por palabras, término muy frecuente | 385 ms | 334 ms |
+| Búsqueda vectorial | 30 ms | 24 ms |
+| Búsqueda híbrida | 193 ms | 166 ms |
+| Búsqueda híbrida con un 10 % de versiones excluidas | 44 ms | 36 ms |
+| Primera consulta, con carga de la caché vectorial | 17,6 s | 3,8 s |
+
+En la etapa 2 la carga en frío baja porque los vectores float32, que solo se usan para reordenar, viven en su propia tabla (`vectors_exact`). Así el recorrido que llena la caché lee solo filas int8 compactas. El almacén crece porque las dos tablas repiten la clave.
+
+**Ciclo completo** (5.000 expedientes Markdown en una carpeta, extraídos con el pipeline real, vectores de 384 dimensiones, todo en una sola llamada de sincronización):
+
+| Medida | Resultado |
+| --- | --- |
+| Sincronización y publicación | 203 s, unos 41 ms por documento |
+| `workspace.json` | 6,2 MB |
+| Índice SQLite | 99 MB |
+| Consulta híbrida, término raro | 81 ms |
+| Consulta híbrida, términos frecuentes | 363 ms |
+| Consulta léxica | 316 ms |
+| Resolución de una cita | 84 ms |
+| Primera consulta tras reabrir el proceso | 507 ms |
+
+**Migración de una copia del estado real de 5079** (8 documentos, entre ellos un PDF de 520 KB): tardó menos de un segundo. El `workspace.json` bajó de 1,88 MB a 23 KB, las cinco búsquedas léxicas de control dieron el mismo resultado y las citas, también las del PDF, se resolvieron con sus bytes verificados. El estado real no se tocó.
+
+## Límites conocidos de la etapa 1
+
+- **Conteo vectorial aproximado.** El número de fragmentos sobre el umbral de coseno se calcula sobre la copia int8. El orden y la puntuación de la ventana son exactos.
+- **Tokenización.** FTS5 (`unicode61`, conservando los acentos) solo propone candidatos. Una palabra que contenga marcas combinantes sueltas, en texto no normalizado a NFC, podría no proponerse.
+- **Términos muy frecuentes.** La búsqueda por palabras verifica como máximo 200.000 candidatos por consulta. Si los supera, la búsqueda se marca como limitada.
+
+## Límites conocidos (etapas 2 y 3)
+
+- **PDF indexado, cobertura parcial.** El arnés heredado `PdfFiguresHarness`, con Docling real, se corrió sobre una biblioteca legada y sobre una indexada: ingesta del PDF, citas por página, figuras, PNG, revocación y versión congelada dan lo mismo (16 comprobaciones comunes). En las dos se detiene en el mismo paso, que lee un `figures.json` que el flujo actual ya no deja en el fixture: es un desfase del arnés. Las fichas de producto, el catálogo de páginas, el reanclaje de páginas de origen y las vistas previas PDF sobre una biblioteca **indexada** solo están compilados y revisados. Por eso el servicio 5079 sigue **sin migrar**.
+- **Importación de instantáneas indexada** sin prueba propia. El camino legado sigue cubierto por la regresión.
+- **Fichas y catálogo de páginas** preparan como máximo 8 PDF por publicación o consulta, igual que antes.
+- **Caché de verificación.** Se basa en tamaño y marcas de tiempo. Quien pueda escribir en la carpeta y restaurar esas marcas podría cambiar un archivo sin que la revisión lo note; la consulta y la cita siguen verificando bytes con su propio camino.
+- **Publicación en segundo plano.** Una sola a la vez por proceso Web. Su avance vive en memoria: tras un reinicio la pantalla no lo muestra hasta que se vuelve a publicar.
+- **Topes por archivo.** Sigue el de 1 MiB por documento.
+- **Conteo híbrido.** En modo híbrido, `TotalCandidates` es una cota inferior: el mayor de los dos conteos. En los modos léxico y vectorial es el conteo de siempre.
+- **Empates.** Dos fragmentos distintos con cosenos que difieren menos que la precisión de float32 pueden ordenarse distinto que en la biblioteca legada.
+- **Respuesta generada.** No tiene prueba propia. Recibe el mismo contexto que en la biblioteca legada, y ese contexto sí se compara.
+
+## Regresión heredada (etapa 2)
+
+Se corrieron 22 suites heredadas relacionadas con bibliotecas, de `OneDrive\Documentos\RAG\tests` (`Run-FullRegression.ps1`, con el Python de Docling), en dos copias aisladas: la base `c6d0a37` y esta rama. Las suites fueron biblioteca, historial, almacenamiento, presupuesto, federación, CSV, DOCX, audiencias, esquema y catálogo de recursos, producto, instantáneas, exportación sellada, híbrida, contexto, respuesta, PDF y copia de seguridad. También corrieron las 63 pruebas Node de interfaz.
+
+- **Resultado igual en las dos copias:** 20 suites correctas y todas las pruebas Node correctas.
+- **Fallan en ambas por entorno:** `csv-ingestion-web` y `docx-ingestion-web`. Las dos necesitan `Rag.Mcp.LocalReadOnly`, que en la copia aislada no compila.
+- **Defectos que la regresión encontró en la rama, ya corregidos:**
+  - la CLI consultaba la capacidad antes de que existiera el estado;
+  - el aviso de carpeta llena decía «8» en vez de «ocho», el texto que espera la prueba de producto.
+
+No es una regresión completa: quedan fuera las suites de código ABL, F2 y OmniIk, que no tocan bibliotecas.
+
+## Regresión heredada (etapa 3)
+
+Copia aislada con esta rama, `Run-FullRegression.ps1` con el Python de Docling. Quince suites: biblioteca, almacenamiento, historial de revisiones, federación, instantáneas, producto, revisión de producto, vista previa de PDF, estructura PDF en Web, presupuesto de ingesta, audiencias, exportación sellada, copia de seguridad, contexto híbrido y PDF.
+
+- **Todas correctas**, con una omisión de entorno en `workspace-backup` (sin permiso para crear un *reparse point*).
+- **Las 67 pruebas Node de interfaz, correctas.** Ninguna cubre `documents.js`; ese archivo solo pasó la comprobación de sintaxis y no se ha probado en un navegador.
+- **`PdfFiguresHarness` con Docling real**, legado e indexado: ver «PDF indexado, cobertura parcial».
+- **Pruebas propias:** 123 comprobaciones de corrección (sin las de escala).
+
+## Conciliación con Main
+
+La integración conserva `external-index/1` (32 documentos, solo estado nuevo) junto con el formato legado y `sqlite-index/1`. No cambia automáticamente el almacenamiento al arrancar: el alta indexada y `migrate-index` son acciones explícitas del operador. La migración también puede leer el índice externo existente y conserva sus identificadores de publicación y citas; al cambiar de formato elimina su referencia del manifiesto, sin borrar el archivo de origen.
+
+Antes de migrar una biblioteca de trabajo, ensayar sobre una copia consistente y conservar aplicación, configuración y estado de origen completos. La vuelta atrás de este corte consiste en restaurar esa copia al mismo destino y con la aplicación compatible, sin borrar el índice nuevo. Si hubo escrituras posteriores a la migración, conservarlas y conciliarlas antes de volver: restaurar únicamente el puntero no garantiza preservar esos cambios. La poda de versiones SQLite reemplazadas puede hacer que una cita anterior deje de estar disponible; nunca debe sustituirse por una revisión distinta.
+
+La entrega de origen reportó `PrepareCurrentPdfCardsAsync` fallido y `figure extraction failed` en el extractor aislado. Esta integración no declara ese diagnóstico resuelto ni certifica las fichas PDF de todas las bibliotecas indexadas. La regresión del flujo existente usa PDF sintético con Docling instalado, imagen y cita; los embeddings son sintéticos. No activa inferencia, modelos ni migración en el servicio vigente.

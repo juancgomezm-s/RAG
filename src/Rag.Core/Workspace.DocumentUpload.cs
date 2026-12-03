@@ -39,7 +39,7 @@ public sealed partial class Workspace
         }
 
         var observed = ReadMaintenanceSource(library, cancellation);
-        Wire.Require(observed.Count + files.Count <= LibraryCapacity(library), $"La carpeta admite hasta {LibraryCapacity(library)} documentos en total.");
+        Wire.Require(observed.Count + files.Count <= LibraryCapacity(library), LibraryFolderLimitMessage(library));
         StoreUploadFolder(library.Root, target, files, manifest, content, cancellation);
         foreach (var item in receipts)
             VerifyUploaded(item);

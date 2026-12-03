@@ -115,9 +115,9 @@ public sealed partial class Workspace
             {
                 try
                 {
-                    ReadLibraryBytes(library.Root, item.Document, item.Document.Path, CancellationToken.None);
-                    ReadLibraryBytes(LibraryVersionRoot(item.Document), item.Document,
-                        Path.GetFileName(item.Document.Path), CancellationToken.None);
+                    VerifyLibraryDependency(library, library.Root, item.Document, item.Document.Path);
+                    VerifyLibraryDependency(library, LibraryVersionRoot(item.Document), item.Document,
+                        Path.GetFileName(item.Document.Path));
                 }
                 catch (LibrarySourceChangedException ex) { throw new InvalidOperationException(ex.Message, ex); }
             }
@@ -140,10 +140,13 @@ public sealed partial class Workspace
         using var access = OpenLibraryLock("access", sharedRead: true);
         var library = _store.Read(state => RequireLibrary(state, libraryId));
         var publication = RequireLibraryPublication(library);
-        var visible = VisibleLibraryDocuments(library).Where(x => x.SegmentIds.Count > 0).ToList();
+        var visible = VisibleLibraryDocuments(library).Where(x => CheckpointSegments(x) > 0).ToList();
         var scope = generator is null ? null : ReviewScope(library, publication);
         if (visible.Count == 0) return new(publication.Manifest.Id, null, null)
             { ReviewScope = scope, EmbeddingSpace = publication.Manifest.Space };
+        if (IsIndexedLibrary(library))
+            return await QueryIndexedLibraryAsync(libraryId, library, publication, visible, spec, embeddings, generator, scope,
+                cancellation).ConfigureAwait(false);
         var allowedSegments = visible.SelectMany(x => x.SegmentIds).ToHashSet(StringComparer.Ordinal);
         var staging = LibraryWorkspace();
         var storedIndex = ReadLibraryIndex(publication) ?? throw new InvalidOperationException("La publicación no tiene índice.");
@@ -202,9 +205,10 @@ public sealed partial class Workspace
                 "La cita pertenece a una publicación anterior sin un original equivalente verificable.");
             generation = publicationId;
         }
-        var visible = VisibleLibraryDocuments(library).Where(x => x.SegmentIds.Count > 0).ToList();
+        var visible = VisibleLibraryDocuments(library).Where(x => CheckpointSegments(x) > 0).ToList();
         Wire.Require(visible.Count > 0, "Cita ajena a la publicación accesible.");
-        var selection = LibraryWorkspace()._store.Read(state =>
+        var selection = IsIndexedLibrary(library) ? SelectIndexedCitation(libraryId, visible, evidenceId)
+            : LibraryWorkspace()._store.Read(state =>
         {
             foreach (var item in visible)
             {
@@ -218,7 +222,7 @@ public sealed partial class Workspace
                 {
                     var plan = state.DocumentCorpusPlans[result.PlanId];
                     var snapshot = state.Snapshots[plan.SnapshotId];
-                    return (item.Document, Segment: segment, Result: result, Resource: resource, Plan: plan, Snapshot: snapshot);
+                    return new LibraryCitationSelection(item.Document, segment, result, resource, plan, snapshot);
                 }
             }
             throw new InvalidOperationException("Cita ajena a la publicación accesible.");

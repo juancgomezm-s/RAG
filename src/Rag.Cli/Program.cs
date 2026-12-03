@@ -135,6 +135,8 @@ public static partial class Program
                 case "documents library search":
                 case "documents library answer":
                 case "documents library cite":
+                case "documents library register-indexed":
+                case "documents library migrate-index":
                     result = RunDocumentLibrary(command, parsed, workspace, createEmbeddingProvider, createGenerationProvider, cancellation);
                     break;
                 case "provenance register":
@@ -1040,6 +1042,8 @@ public static partial class Program
     documents library search --library ID --spec JSON --provider JSON [--state DIR]
     documents library answer --library ID --spec JSON --provider JSON --generator JSON [--state DIR]
     documents library cite --library ID --evidence ID [--state DIR]
+    documents library register-indexed --library ID --root DIR [--state DIR]
+    documents library migrate-index --library ID [--state DIR]
     documents export pack --spec JSON --output PAQUETE
     documents export validate --package PAQUETE --sha256 SHA --registration JSON
     documents export preview --package PAQUETE --sha256 SHA --registration JSON --library ID --state DIR

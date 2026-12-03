@@ -187,6 +187,16 @@ public sealed partial class Workspace
     {
         var pending = library.Pending?.Completed.SingleOrDefault(item => item.Document.ResourceId == document.ResourceId
             && item.Document.VersionId == document.VersionId && item.Document.Sha256 == document.Sha256);
+        if (IsIndexedLibrary(library))
+        {
+            // The index is the only extraction store of an indexed library; a version it lacks is extracted on apply.
+            var store = LibraryIndex(library.Id);
+            if (store.VersionInfo(document.VersionId) is not { } stored) return;
+            var indexedSha = IndexedPdfExtractionSha(store, document.VersionId, stored.ResultId, Path.GetFileName(document.Path));
+            if (!string.Equals(indexedSha, expectedReportSha256, StringComparison.Ordinal))
+                throw new LibraryPdfPreviewCheckpointConflictException();
+            return;
+        }
         if (pending is not null)
         {
             var completedSha = ReadStagedPdfExtractionSha(pending.ResultId, Path.GetFileName(document.Path));
@@ -322,6 +332,7 @@ public sealed partial class Workspace
             var maintenance = plan.Maintenance;
             maintenance.History.Add(new(maintenance.Revision, change.OperationId, Wire.Hash(Wire.Encode(change)), previewId, Now,
                 change.Action, maintenance.Title, maintenance.Active, plan.Preview.From, plan.Preview.Document));
+            TrimMaintenanceHistory(library, maintenance.History);
             var updated = library with { Maintenance = maintenance };
             if (change.Action == LibraryMaintenanceAction.Add)
                 updated = UpdateLibraryAccess(updated, plan.Preview.Document!.ResourceId, allowed: false);
@@ -354,7 +365,7 @@ public sealed partial class Workspace
     {
         var existing = library.Maintenance;
         Wire.Require(change.OperationId != Guid.Empty && change.ExpectedRevision == (existing?.Revision ?? 0)
-            && change.ExpectedRevision < 128 && (existing is null) == (change.Action == LibraryMaintenanceAction.Register),
+            && change.ExpectedRevision < MaintenanceRevisionLimit(library) && (existing is null) == (change.Action == LibraryMaintenanceAction.Register),
             "Cambió el mantenimiento o se agotó su historial. Recarga la fuente.");
         var title = existing?.Title ?? "";
         var active = existing?.Active ?? true;
@@ -401,7 +412,7 @@ public sealed partial class Workspace
                 var binding = paths.FirstOrDefault(item => string.Equals(item.Key, path, StringComparison.OrdinalIgnoreCase)).Value;
                 if (change.Action == LibraryMaintenanceAction.Add)
                 {
-                    Wire.Require(binding is null && documents.Count < 64, "La ruta ya pertenece a un documento histórico o se agotó el catálogo.");
+                    Wire.Require(binding is null && documents.Count < Math.Max(64, LibraryCapacity(library)), "La ruta ya pertenece a un documento histórico o se agotó el catálogo.");
                     ValidatePresentation(change.Presentation);
                     document = new(observed.ResourceId, path, path, false, false, change.Presentation);
                 }

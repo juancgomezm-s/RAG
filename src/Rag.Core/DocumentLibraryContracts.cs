@@ -17,7 +17,15 @@ public sealed record LibraryDocument(string ResourceId, string VersionId, string
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? CsvExtractor { get; init; }
 }
-public sealed record LibraryCheckpoint(LibraryDocument Document, string ResultId, List<string> SegmentIds);
+public sealed record LibraryCheckpoint(LibraryDocument Document, string ResultId, List<string> SegmentIds)
+{
+    /// <summary>F7-H6: in an indexed library the segment IDs live in the index; only their count stays here.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? SegmentCount { get; init; }
+}
+/// <summary>F7-H6: a published document extraction with only its published segments.</summary>
+public sealed record PublishedLibraryResource(string PublicationId, string ResultId, bool Complete, DocumentResource Resource,
+    List<DocumentSegment> Segments);
 public sealed record LibrarySync(string Id, DocumentVectorSpace Space, List<LibraryDocument> Documents,
     List<LibraryCheckpoint> Completed)
 {
@@ -34,8 +42,6 @@ public sealed record DocumentLibraryState(string Id, string Root, LibrarySync? P
     List<string> Revoked, string? Blocked)
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    public string? Storage { get; init; }
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public LibraryIngestionBudgetConfiguration? IngestionBudget { get; init; }
 
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -44,6 +50,10 @@ public sealed record DocumentLibraryState(string Id, string Root, LibrarySync? P
     /// <summary>Audiencias que pueden leer cada recurso (SEG-010). Ausente o vacío: legible por cualquier lector.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public SortedDictionary<string, List<string>>? ReadAudiences { get; init; }
+
+    /// <summary>F7-H6: null keeps versions and the index in workspace.json (up to eight documents); the index format otherwise.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Storage { get; init; }
 }
 
 public enum LibraryMaintenanceAction { Register = 1, Title, Add, Move, Edit, Retire, Restore, Disable, Enable }

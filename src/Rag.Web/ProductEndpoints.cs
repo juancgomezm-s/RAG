@@ -163,8 +163,11 @@ internal static class ProductEndpoints
         });
 
         // ---- H2: documentos.
-        app.MapGet("/api/documents", (HttpContext http, CancellationToken token) =>
-            ctx.CanContribute(http) ? Results.Ok(workbench.ProductDocuments(token)) : Forbidden("Solo quien aporta documentos ve esta pantalla."));
+        app.MapGet("/api/documents", (HttpContext http, CancellationToken token, int? offset, int? limit, string? filter) =>
+            ctx.CanContribute(http) ? Results.Ok(workbench.ProductDocuments(token, offset ?? 0, limit ?? 200, filter?.Length > 240 ? filter[..240] : filter))
+                : Forbidden("Solo quien aporta documentos ve esta pantalla."));
+        app.MapGet("/api/documents/publish/status", (HttpContext http) =>
+            ctx.CanContribute(http) ? Results.Ok(new { publishing = workbench.PublishJobView() }) : Forbidden("Solo quien aporta documentos ve esta pantalla."));
         app.MapPost("/api/documents/plan", async (HttpContext http) =>
         {
             if (!SameOrigin(http)) return Results.StatusCode(StatusCodes.Status403Forbidden);

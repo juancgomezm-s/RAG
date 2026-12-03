@@ -10,12 +10,10 @@ internal sealed partial class LocalWorkbench
         var admin=_workspace.GetDocumentLibraryAdministration(_library);if(admin?.Library.PublishedId is not {} publication)return named;
         var manifest=_store.Read(s=>s.DocumentLibraries![_library!].Published!.Manifest);
         Wire.Require(manifest.Id==publication,"La publicación cambió durante la consulta por título.");
-        var staged=Workspace.OpenReadOnly(Path.Combine(_store.DirectoryPath,"document-library/state"));
         foreach(var row in admin.Documents.Where(d=>d.Allowed&&DocumentReaderScope.Allows(d.Audiences)&&DocumentQueryPrefilter.Allows(d.Document.ResourceId)&&Path.GetExtension(d.Document.Path).Equals(".pdf",StringComparison.OrdinalIgnoreCase)).Take(8)){
             token.ThrowIfCancellationRequested();
-            var checkpoint=manifest.Completed.Single(c=>c.Document.ResourceId==row.Document.ResourceId);
-            var resource=staged.DocumentResults(all:true).Single(r=>r.Result.Id==checkpoint.ResultId).Result.Resources.Single(r=>r.SourceSha256==row.Document.Sha256);
-            var segments=resource.Segments.Where(s=>checkpoint.SegmentIds.Contains(s.Id)&&s.Location.PdfPage.HasValue).ToList();
+            var published=_workspace.ReadPublishedLibraryResource(_library,publication,row.Document.ResourceId,row.Document.Sha256,token);
+            var segments=published.Segments.Where(s=>s.Location.PdfPage.HasValue).ToList();
             if(segments.Count==0)continue;
             // Current document authorization precedes reading even its prepared title metadata.
             var authorized=Evidence(publication,segments[0].EvidenceId,token).View;var report=CurrentFigures(authorized);

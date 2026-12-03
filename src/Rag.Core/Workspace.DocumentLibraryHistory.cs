@@ -3,6 +3,8 @@ namespace Rag.Core;
 public sealed partial class Workspace
 {
     private sealed record LibraryPublicationProof(string LibraryId, LibrarySync Manifest, string AccessSha256);
+    // An indexed manifest takes about 500 bytes per document (F7-H6).
+    private const long LibraryProofMaximumBytes = 64L * 1024 * 1024;
 
     private string LibraryPublicationProofPath(string publicationId) =>
         Path.Combine(LibraryStorage, "publication-proofs", publicationId + ".json");
@@ -10,7 +12,13 @@ public sealed partial class Workspace
     private static bool SameLibraryContent(LibrarySync first, LibrarySync second) =>
         first.Documents.SequenceEqual(second.Documents)
         && first.IngestionBudget?.Id == second.IngestionBudget?.Id
-        && Wire.Encode(first.Completed) == Wire.Encode(second.Completed);
+        && CompletedContent(first.Completed) == CompletedContent(second.Completed);
+
+    // Segment IDs derive from the result; an indexed library keeps only their count (F7-H6), so compare by count.
+    private static string CompletedContent(List<LibraryCheckpoint> completed) => Wire.Encode(completed.Select(item =>
+        new LibraryCheckpoint(item.Document, item.ResultId, []) { SegmentCount = CheckpointSegments(item) }).ToList());
+
+    internal static int CheckpointSegments(LibraryCheckpoint checkpoint) => checkpoint.SegmentCount ?? checkpoint.SegmentIds.Count;
 
     private void PreserveLibraryPublication(DocumentLibraryState library, CancellationToken cancellation)
     {
@@ -79,8 +87,8 @@ public sealed partial class Workspace
             foreach (var checkpoint in VisibleLibraryDocuments(library))
             {
                 var document = checkpoint.Document;
-                ReadLibraryBytes(library.Root, document, document.Path, default);
-                ReadLibraryBytes(LibraryVersionRoot(document), document, Path.GetFileName(document.Path), default);
+                VerifyLibraryDependency(library, library.Root, document, document.Path);
+                VerifyLibraryDependency(library, LibraryVersionRoot(document), document, Path.GetFileName(document.Path));
             }
         }
         catch (LibrarySourceChangedException) { return []; }
@@ -99,7 +107,7 @@ public sealed partial class Workspace
         Wire.Require(!File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint),
             "El comprobante de publicación debe ser un archivo local.");
         using var stream = File.OpenRead(path);
-        Wire.Require(stream.Length <= 1024 * 1024, "El comprobante de publicación excede el tamaño permitido.");
+        Wire.Require(stream.Length <= LibraryProofMaximumBytes, "El comprobante de publicación excede el tamaño permitido.");
         try
         {
             var proof = System.Text.Json.JsonSerializer.Deserialize<LibraryPublicationProof>(stream, Wire.Json);
@@ -118,7 +126,9 @@ public sealed partial class Workspace
                 && proof.Manifest.Completed.All(item => item is not null && LibraryDigest(item.ResultId)
                     && item.Document is not null && item.SegmentIds is not null && item.SegmentIds.All(LibraryDigest)
                     && item.SegmentIds.Count <= MaxSegmentsFor(item.Document)
-                    && item.SegmentIds.Distinct(StringComparer.Ordinal).Count() == item.SegmentIds.Count)
+                    && item.SegmentIds.Distinct(StringComparer.Ordinal).Count() == item.SegmentIds.Count
+                    && (item.SegmentCount is null || item.SegmentIds.Count == 0 && item.SegmentCount >= 0
+                        && item.SegmentCount <= MaxSegmentsFor(item.Document)))
                 && proof.Manifest.Documents.SequenceEqual(proof.Manifest.Completed.Select(item => item.Document)),
                 "El comprobante no acredita esa publicación.");
             return proof;

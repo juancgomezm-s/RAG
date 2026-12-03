@@ -81,10 +81,8 @@ internal sealed partial class LocalWorkbench
         Wire.Require(document is not null,"La sección revisada cambió o no tiene acceso vigente.");
         var manifest=_store.Read(s=>s.DocumentLibraries![_library!].Published!.Manifest);
         Wire.Require(manifest.Id==admin.Library.PublishedId,"La publicación cambió durante el reanclaje de la cita.");
-        var checkpoint=manifest.Completed.Single(c=>c.Document.ResourceId==document!.ResourceId&&c.Document.Sha256==bound.SectionSha256);
-        var staged=Workspace.OpenReadOnly(Path.Combine(_store.DirectoryPath,"document-library/state"));
-        var resource=staged.DocumentResults(all:true).Single(r=>r.Result.Id==checkpoint.ResultId).Result.Resources.Single(r=>r.SourceSha256==bound.SectionSha256);
-        var segment=resource.Segments.First(s=>checkpoint.SegmentIds.Contains(s.Id)&&s.Location.ByteOffset<bound.Offset+bound.Length&&s.Location.ByteOffset+s.Location.ByteLength>bound.Offset);
+        var resource=_workspace.ReadPublishedLibraryResource(_library!,manifest.Id,document!.ResourceId,bound.SectionSha256,token);
+        var segment=resource.Segments.First(s=>s.Location.ByteOffset<bound.Offset+bound.Length&&s.Location.ByteOffset+s.Location.ByteLength>bound.Offset);
         _=Evidence(manifest.Id,segment.EvidenceId,token);
         return bound with{PublicationId=manifest.Id,EvidenceId=segment.EvidenceId};
     }

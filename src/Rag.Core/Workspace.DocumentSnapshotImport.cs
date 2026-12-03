@@ -71,7 +71,10 @@ public sealed partial class Workspace
         Paths.Separate(root, _store.DirectoryPath);
         Paths.NoLinks(root);
         Directory.CreateDirectory(root);
-        var staging = LibraryWorkspace();
+        // F7-H6: an indexed library extracts each version in a throwaway workspace and keeps it in its index.
+        var indexed = initial is not null && IsIndexedLibrary(initial);
+        var store = indexed ? LibraryIndex(libraryId) : null;
+        var staging = indexed ? null : LibraryWorkspace();
         var completed = new List<LibraryCheckpoint>();
         var documents = new List<LibraryDocument>();
         foreach (var (item, document) in candidates)
@@ -79,8 +82,11 @@ public sealed partial class Workspace
             cancellation.ThrowIfCancellationRequested();
             MaterializeSnapshotItem(root, document.Path, item);
             // Reuse the same bytes-verifying, corpus extraction and citation pipeline as local library sync.
-            var staged = await StageLibraryDocument(staging, root, document, LegacyPdfCallback(extractPdf),
-                extractPdfFromVerifiedBytes: null, expectedPdfPreviews: null, cancellation: cancellation).ConfigureAwait(false);
+            var staged = indexed
+                ? await StageIndexedLibraryDocumentAsync(store!, root, document, LegacyPdfCallback(extractPdf),
+                    extractPdfFromVerifiedBytes: null, expectedPdfPreviews: null, cancellation).ConfigureAwait(false)
+                : await StageLibraryDocument(staging!, root, document, LegacyPdfCallback(extractPdf),
+                    extractPdfFromVerifiedBytes: null, expectedPdfPreviews: null, cancellation: cancellation).ConfigureAwait(false);
             documents.Add(document);
             completed.Add(staged);
         }
@@ -90,9 +96,19 @@ public sealed partial class Workspace
         var selected = completed.Where(x => x.SegmentIds.Count > 0).Select(x => x.ResultId).Order(StringComparer.Ordinal).ToList();
         var expectedSpace = embeddings is IRoutedDocumentEmbeddings ? initial?.Published?.Manifest.Space : null;
         var selectedSpace = await DocumentEmbeddingRouting.SelectSpaceAsync(embeddings, expectedSpace, cancellation).ConfigureAwait(false);
-        ValidateLibraryIndexBudget(completed, selectedSpace);
-        var index = selected.Count == 0 ? null
-            : await staging.BuildDocumentEmbeddingIndexAsync(new(selected), embeddings, expectedSpace, cancellation).ConfigureAwait(false);
+        DocumentHybridIndex? index = null;
+        if (indexed)
+        {
+            // Vectors are content-addressed in the index: segments already embedded in this space are not embedded again.
+            await EmbedIndexedVersionsAsync(store!, completed.Select(x => x.Document.VersionId).ToList(), embeddings, selectedSpace,
+                cancellation).ConfigureAwait(false);
+        }
+        else
+        {
+            ValidateLibraryIndexBudget(completed, selectedSpace);
+            index = selected.Count == 0 ? null
+                : await staging!.BuildDocumentEmbeddingIndexAsync(new(selected), embeddings, expectedSpace, cancellation).ConfigureAwait(false);
+        }
         var actualSpace = index?.Spec.Space ?? selectedSpace;
         cancellation.ThrowIfCancellationRequested();
         foreach (var document in documents)
@@ -101,6 +117,11 @@ public sealed partial class Workspace
 
         var manifest = new LibrarySync(LibraryManifestId(libraryId, actualSpace, documents, ingestionBudget), actualSpace,
             documents, completed) { IngestionBudget = ingestionBudget };
+        if (indexed && completed.Count > 0)
+        {
+            var published = store!.Publish(manifest.Id, actualSpace, completed.Select(x => x.Document.VersionId).ToList(), Now, cancellation);
+            if (published.Segments > 0) store!.Warm(manifest.Id, cancellation);
+        }
         using var access = OpenLibraryLock("access");
         cancellation.ThrowIfCancellationRequested();
         var committed = _store.Update(state =>
@@ -112,7 +133,8 @@ public sealed partial class Workspace
                 && (current?.Revoked ?? []).ToHashSet(StringComparer.Ordinal).SetEquals(initialRevoked)
                 && current?.Maintenance?.Revision == initialMaintenanceRevision
                 && (current?.IngestionBudget?.Revision ?? 0) == initialBudgetRevision
-                && current?.Maintenance is null,
+                && current?.Maintenance is null
+                && (current is not null && IsIndexedLibrary(current)) == indexed,
                 "La biblioteca, sus revocaciones o su mantenimiento cambiaron durante la importación; no se publica el candidato.");
             if (current is not null && current.Published?.Manifest.Id == manifest.Id && current.Root == root)
                 return LibraryStatus(current);
@@ -125,6 +147,8 @@ public sealed partial class Workspace
             (state.DocumentLibraries ??= new(StringComparer.Ordinal))[libraryId] = next;
             return LibraryStatus(next);
         });
+        // Readers hold the shared access lock, so nothing reads the previous publication while it is removed.
+        if (indexed) store!.Prune([manifest.Id], cancellation);
 
         return new(proposal.Id, proposal.Validation, libraryId, committed, accepted.Count,
             denied.Order(StringComparer.Ordinal).ToList(), tombstones.Select(x => x.ExternalId).ToList(), true,

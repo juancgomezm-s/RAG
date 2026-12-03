@@ -9,7 +9,7 @@ public sealed partial class Workspace
         int expectedRevision, byte[] bytes, string archiveSha256, IReadOnlyList<string> paths, string language,
         bool allowPdf, CancellationToken cancellation = default)
     {
-        Wire.Require(batch != Guid.Empty && expectedRevision is >= 1 and <= 128, "Indica un lote y una revisión de mantenimiento válidos.");
+        Wire.Require(batch != Guid.Empty && expectedRevision >= 1, "Indica un lote y una revisión de mantenimiento válidos.");
         var selected = DocumentArchivePreview.ExtractSelection(bytes, archiveSha256, paths, allowPdf, cancellation)
             .OrderBy(item => item.ArchivePath, StringComparer.Ordinal).ToList();
         archiveSha256 = archiveSha256.ToLowerInvariant();
@@ -46,7 +46,9 @@ public sealed partial class Workspace
 
         Wire.Require(maintenance.Active && maintenance.Revision == expectedRevision,
             "Cambió el mantenimiento. Recarga la fuente y revisa una nueva selección.");
-        Wire.Require(maintenance.Revision + receipts.Count <= 128 && maintenance.Documents.Count + receipts.Count <= 64,
+        Wire.Require(receipts.Count <= IndexedMaintenanceHistoryWindow
+            && maintenance.Revision + receipts.Count <= MaintenanceRevisionLimit(library)
+            && maintenance.Documents.Count + receipts.Count <= Math.Max(64, LibraryCapacity(library)),
             "El lote excede la capacidad del historial o del catálogo.");
         var knownPaths = maintenance.KnownPaths.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
         Wire.Require(receipts.All(item => !knownPaths.Contains(item.Path) && !maintenance.Documents.ContainsKey(item.ResourceId)),
@@ -58,7 +60,7 @@ public sealed partial class Workspace
         {
             Wire.Require(!File.Exists(target), "El destino del lote ya está ocupado.");
             var observed = ReadMaintenanceSource(library, cancellation);
-            Wire.Require(observed.Count + receipts.Count <= LibraryCapacity(library), $"La carpeta admite hasta {LibraryCapacity(library)} documentos en total.");
+            Wire.Require(observed.Count + receipts.Count <= LibraryCapacity(library), LibraryFolderLimitMessage(library));
             StoreUploadFolder(library.Root, target, files, ArchiveImportMarker, manifest, cancellation);
         }
 
@@ -90,6 +92,7 @@ public sealed partial class Workspace
                     Archive = new(archiveSha256, item.ArchivePath, item.Sha256)
                 });
             }
+            TrimMaintenanceHistory(current, history);
             state.DocumentLibraries![id] = current with
             {
                 Maintenance = saved with { Revision = revision, Documents = documents, KnownPaths = bindings, History = history },

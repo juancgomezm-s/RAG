@@ -13,8 +13,8 @@ public sealed partial class Workspace
 
     internal static int LibraryCapacity(DocumentLibraryState? library)
     {
-        Wire.Require(library?.Storage is null or ExternalLibraryStorage, "Formato de almacenamiento documental no admitido.");
-        return library?.Storage == ExternalLibraryStorage ? ExternalLibraryDocumentLimit : LibraryMaximumDocuments;
+        Wire.Require(library?.Storage is null or ExternalLibraryStorage or LibraryIndexStorage, "Formato de almacenamiento documental no admitido.");
+        return library?.Storage switch { ExternalLibraryStorage => ExternalLibraryDocumentLimit, LibraryIndexStorage => LibraryIndexedMaximumDocuments, _ => LibraryMaximumDocuments };
     }
 
     public int DocumentLibraryDocumentLimit(string id) => _store.Read(state => LibraryCapacity(state.DocumentLibraries?.GetValueOrDefault(id)));
