@@ -133,7 +133,32 @@
     if (view.answer) body.append(el("div", { class: "ask-answer", text: view.answer }));
     const sources = citationList({ ...view, question: turn.question });
     if (sources) body.append(sources);
+    const web = webList(view.web);
+    if (web) body.append(web);
+    else if (product.web?.enabled && turn.state === "Completed" && !view.answer && turn.requestId) {
+      const again = el("button", { type: "button", class: "secondary", text: "Buscar también en la web" });
+      again.addEventListener("click", () => { if (!sending) void ask(newRequestId(), turn.question, true); });
+      body.append(el("p", { class: "compact" }, again));
+    }
     box.append(body);
+    return box;
+  }
+
+  // F8-W: resultados web aparte de los documentos, con enlace y aviso; nunca como respuesta.
+  function webList(web) {
+    if (!web) return null;
+    const box = el("section", { class: "ask-web", "aria-label": "Resultados de la web" });
+    box.append(el("h3", { text: "De la web · " + web.provider }));
+    if (!web.results.length) { box.append(el("p", { class: web.status === "failed" ? "product-notice warning" : "compact muted", text: web.message })); return box; }
+    box.append(el("p", { class: "compact muted", text: "No proceden de tus documentos. Comprueba la fuente antes de usarlos" + (web.retrieved ? ` (consultado ${web.retrieved}).` : ".") }));
+    const ol = el("ol", { class: "ask-web-results" });
+    for (const r of web.results) {
+      ol.append(el("li", {},
+        el("p", { class: "ask-source-place" }, el("a", { href: r.url, target: "_blank", rel: "noopener noreferrer nofollow", text: r.title })),
+        el("p", { class: "compact muted", text: r.host + (r.published ? " · " + r.published : "") }),
+        r.snippet ? el("blockquote", { text: r.snippet }) : null));
+    }
+    box.append(ol);
     return box;
   }
 
@@ -178,19 +203,19 @@
     current = r.value; renderSession();
   }
 
-  async function ask(requestId, text) {
+  async function ask(requestId, text, web) {
     if (sending) return;
-    const job = { kind: "document", requestId, text, sessionId: current && !current.retiredUtc ? current.id : null,
+    const job = { kind: "document", requestId, text, web: web === true, sessionId: current && !current.retiredUtc ? current.id : null,
       navigation: ++navigation, controller: new AbortController(), stopping: false, askStarted: false };
     sending = job; lock(true); // Reserve before the first await, including conversation creation.
     try {
       if (!(await ensureSession(job))) return;
       if (job.stopping) { phase.textContent = "Conversación creada; no se envió la pregunta. El borrador se conserva."; return; }
-      phase.textContent = "Buscando en los documentos…";
+      phase.textContent = job.web ? "Buscando en los documentos y en la web…" : "Buscando en los documentos…";
       thread.prepend(renderTurn({ question: text, state: "Running", citations: [] }));
       job.askStarted = true;
       const base = "/api/sessions/" + encodeURIComponent(job.sessionId);
-      const r = await post(base + "/ask", { requestId: job.requestId, question: job.text }, job.controller.signal);
+      const r = await post(base + "/ask", { requestId: job.requestId, question: job.text, web: job.web }, job.controller.signal);
       if (sending !== job) return;
       if (job.stopping || r.outcome.kind === "aborted") {
         const check = await uxFetch(base + "/turns/" + encodeURIComponent(job.requestId));

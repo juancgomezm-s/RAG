@@ -82,6 +82,8 @@
   <script defer src="/remote-database-maintenance.js"></script>
   <script defer src="/connectors-maintenance.js"></script>
   <script defer src="/inference-maintenance.js"></script>
+  <script defer src="/web-search-maintenance-view.js"></script>
+  <script defer src="/web-search-maintenance.js"></script>
   <script defer src="/operations-audit.js"></script>
 <script defer src="/operations-status.js"></script>
 <script defer src="/workspace-backup.js"></script>
@@ -314,6 +316,7 @@
         <a href="#mantenimientos?tipo=bases-remotas" data-maintenance-nav="bases-remotas">Bases remotas</a>
         <a href="#mantenimientos?tipo=conectores" data-maintenance-nav="conectores">Conectores</a>
         <a href="#mantenimientos?tipo=inferencia" data-maintenance-nav="inferencia">Inferencia</a>
+        <a href="#mantenimientos?tipo=busqueda-web" data-maintenance-nav="busqueda-web">Búsqueda web</a>
         <a href="#mantenimientos?tipo=auditoria" data-maintenance-nav="auditoria">Auditoría</a>
         <a href="#mantenimientos?tipo=estado" data-maintenance-nav="estado">Estado</a>
       </nav>
@@ -377,6 +380,15 @@
         </header>
         <section id="inference-maintenance" class="maintenance-content"
           aria-label="Configuración de proveedores de inferencia"></section>
+      </section>
+      <section id="maintenance-web-search-section" class="maintenance-section"
+        data-maintenance-section="busqueda-web" aria-labelledby="maintenance-web-search-title" hidden>
+        <header class="maintenance-section-heading">
+          <h2 id="maintenance-web-search-title">Búsqueda web</h2>
+          <p>Cuando tus documentos no tienen la respuesta, el RAG puede buscar en la web con SearXNG (interno), Brave o Google. Aquí ves el estado, compruebas la clave y haces una búsqueda de prueba.</p>
+        </header>
+        <section id="web-search-maintenance" class="maintenance-content"
+          aria-label="Estado, guía y prueba de la búsqueda web"></section>
       </section>
       <section id="operations-audit-section" class="maintenance-section"
         data-maintenance-section="auditoria" aria-labelledby="operations-audit-title" hidden>

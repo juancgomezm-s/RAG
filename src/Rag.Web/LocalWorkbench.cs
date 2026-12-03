@@ -58,6 +58,9 @@ internal sealed record SearchResult(string Mode, string Status, string Message, 
     public ReviewCapture? Capture { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public DocumentSynthesisTrace? SynthesisTrace { get; init; }
+    /// <summary>F8-W: resultados web de respaldo, separados de las citas documentales.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public WebSearchOutcome? Web { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public SourcePageAnswer? SourcePage { get; init; }
 }

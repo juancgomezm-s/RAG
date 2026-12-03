@@ -81,6 +81,35 @@
   const mcpOn = check("mcp-on", "Permitir clientes MCP (Claude Code, Codex…)", s.mcp?.enabled ?? data.effective.mcp);
   form.append(group("mcp", "Clientes MCP", "Solo lectura. La conexión se prepara en «Conectar un cliente MCP».", mcpOn.node));
 
+  // Búsqueda web (F8-W)
+  const web = s.web || {};
+  const webOn = check("web-on", "Buscar en la web cuando tus documentos no tengan la respuesta", web.enabled ?? Boolean(data.effective.web));
+  const webProvider = el("select", { id: "web-provider" },
+    el("option", { value: "searxng", text: "SearXNG interno (en la red de la organización, sin clave)" }),
+    el("option", { value: "brave", text: "Brave Search (externo, con clave)" }),
+    el("option", { value: "google", text: "Google Programmable Search (externo, con clave e identificador de motor)" }));
+  webProvider.value = web.provider || "searxng";
+  const webProviderNode = el("div", { class: "settings-field" }, el("label", { for: "web-provider", text: "Proveedor" }), webProvider);
+  const webEndpoint = field("web-endpoint", "Dirección del servidor", web.endpoint, { placeholder: "http://searxng.miempresa.local:8080" },
+    "Obligatoria para SearXNG, que debe tener activado el formato json. En Brave y Google déjala vacía para usar la dirección oficial.");
+  const webKey = field("web-key", "Variable de entorno con la clave del proveedor", web.keyEnv, { placeholder: "RAG_WEB_SEARCH_KEY" }, "Se guarda el nombre de la variable, nunca la clave.");
+  const webEngine = field("web-engine", "Variable de entorno con el identificador del motor (cx) de Google", web.engineEnv, { placeholder: "RAG_WEB_SEARCH_CX" });
+  const webAllowed = field("web-allowed", "Solo estos dominios (opcional, separados por comas)", web.allowedDomains, { placeholder: "learn.microsoft.com, docs.progress.com" });
+  const webExcluded = field("web-excluded", "Excluir estos dominios (opcional)", web.excludedDomains, { placeholder: "ejemplo-no-fiable.com" });
+  const webFresh = el("select", { id: "web-fresh" }, el("option", { value: "", text: "Cualquier fecha" }), el("option", { value: "day", text: "Último día" }),
+    el("option", { value: "week", text: "Última semana" }), el("option", { value: "month", text: "Último mes" }), el("option", { value: "year", text: "Último año" }));
+  webFresh.value = web.freshness || "";
+  const webFreshNode = el("div", { class: "settings-field" }, el("label", { for: "web-fresh", text: "Antigüedad de los resultados" }), webFresh);
+  const webMax = field("web-max", "Número de resultados (1 a 10)", web.maxResults ?? 5, { inputmode: "numeric" });
+  const webNotice = el("p", { class: "product-notice warning", hidden: true, text: "Con un proveedor externo, la pregunta de la persona sale de la organización hacia ese servicio." });
+  function syncWeb() {
+    const p = webProvider.value;
+    webKey.node.hidden = p === "searxng"; webEngine.node.hidden = p !== "google"; webNotice.hidden = !webOn.input.checked || p === "searxng";
+  }
+  webProvider.addEventListener("change", syncWeb); webOn.input.addEventListener("change", syncWeb); syncWeb();
+  form.append(group("web", "Búsqueda web", "Solo se consulta cuando tus documentos no tienen coincidencias o no alcanzan para responder, o cuando la persona lo pide. Los resultados se muestran aparte, con su enlace.",
+    webOn.node, webProviderNode, webEndpoint.node, webKey.node, webEngine.node, webAllowed.node, webExcluded.node, webFreshNode, webMax.node, webNotice));
+
   const previewButton = el("button", { type: "button", text: "Revisar cambios" });
   const save = el("button", { type: "button", text: "Guardar", hidden: true });
   const result = el("div", { class: "settings-changes" });
@@ -97,6 +126,9 @@
     if (origin.activity !== "arranque") doc.activity = { enabled: actOn.input.checked, retentionDays: num(actDays.input.value) };
     if (origin.business !== "arranque") doc.business = { fixture: busOn.input.checked, scopePolicy: busScope.input.value, sourceAgeMinutes: null };
     if (origin.mcp !== "arranque") doc.mcp = { enabled: mcpOn.input.checked };
+    if (origin.web !== "arranque") doc.web = { enabled: webOn.input.checked, provider: webProvider.value, endpoint: webEndpoint.input.value,
+      keyEnv: webKey.input.value, engineEnv: webEngine.input.value, allowedDomains: webAllowed.input.value, excludedDomains: webExcluded.input.value,
+      freshness: webFresh.value || null, maxResults: num(String(webMax.input.value)) };
     return doc;
   }
   let reviewed = null;

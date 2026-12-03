@@ -6,7 +6,8 @@ namespace Rag.Web;
 
 // F7: superficie de producto. Una consulta para personas sin parámetros técnicos (H1), alta de documentos revisada una vez (H2),
 // configuración en pantalla (H3) e información para conectar clientes MCP (H4). Todo pasa por los mismos permisos que el resto.
-internal sealed record ProductAskInput(string? Question);
+internal sealed record ProductAskInput(string? Question, bool? Web = null);
+internal sealed record WebSearchTestInput(string? Question);
 internal sealed record ProductVisibilityInput(bool? Visible);
 
 internal sealed class ProductContext
@@ -43,8 +44,11 @@ internal static class ProductAnswer
         }).ToList();
         var hasAnswer = !string.IsNullOrWhiteSpace(result.Answer);
         var state = hasAnswer ? result.Status == "Partial" ? "partial" : "answer" : citations.Count > 0 ? "passages" : "none";
+        var web = result.Web;
+        if (state == "none" && web is { Status: "results" }) state = "web";
         var title = state switch
         {
+            "web" => "No encontré esto en tus documentos. Esto es lo que encontré en la web:",
             "answer" => "Respuesta",
             "partial" => "Respuesta parcial: los documentos solo cubren parte de la pregunta.",
             "passages" when result.Status == NoAnswerStatus => "No hay evidencia suficiente para redactar una respuesta segura. Estos son los pasajes más cercanos.",
@@ -52,8 +56,16 @@ internal static class ProductAnswer
             "passages" => "Pasajes encontrados en los documentos.",
             _ => "No encontré información sobre esto en los documentos que puedes consultar."
         };
-        return new { state, title, answer = hasAnswer ? result.Answer : null, citations };
+        return new { state, title, answer = hasAnswer ? result.Answer : null, citations, web = web is null ? null : WebView(web) };
     }
+
+    /// <summary>F8-W: resultados web aparte de las citas documentales, numerados W1, W2…</summary>
+    public static object WebView(WebSearchOutcome web) => new
+    {
+        provider = web.Provider, providerLabel = web.ProviderLabel, status = web.Status, message = web.Message,
+        retrievedUtc = web.RetrievedUtc, trigger = web.Trigger,
+        results = web.Results.Select(r => new { n = r.N, title = r.Title, url = r.Url, host = r.Host, snippet = r.Snippet, published = r.Published }).ToList()
+    };
 
     public static string Text(SearchResult result, bool generation)
     {
@@ -70,6 +82,7 @@ internal static class ProductAnswer
                 lines.Add($"[{c.GetProperty("n").GetInt32()}] {c.GetProperty("document").GetString()}{page} (cita {c.GetProperty("resultId").GetString()}/{c.GetProperty("citationId").GetString()}): «{c.GetProperty("quote").GetString()}»");
             }
         }
+        if (result.Web is { } web) lines.AddRange(WebSearchClient.TextLines(web));
         return string.Join("\n\n", lines);
     }
 }
@@ -131,6 +144,9 @@ internal static class ProductEndpoints
                     }
                 },
                 library = workbench.ProductLibrary(),
+                web = workbench.WebSearch is { } webSearch
+                    ? new { enabled = true, provider = webSearch.Provider, label = webSearch.Label, external = webSearch.External, description = admin ? webSearch.Describe() : null }
+                    : (object)new { enabled = false },
                 can = new { ask = workbench.HasLibrary, documents = contribute && workbench.ManagesLibrary, configure = admin, connect = admin && ctx.McpEnabled, advanced = admin },
                 settings = new { pendingRestart = ctx.Settings.Applies && current != ctx.Settings.LoadedSha256, issues = admin ? ctx.Settings.StartupIssues : [] }
             });
@@ -143,7 +159,7 @@ internal static class ProductEndpoints
             var question = input!.Question?.Trim();
             if (question is not { Length: >= 1 and <= 2048 }) return Results.BadRequest(new { error = "Escribe una pregunta de entre 1 y 2048 caracteres." });
             return await Exclusive(http, async token =>
-                Results.Ok(ProductAnswer.From(await workbench.ProductSearchAsync(question, token), workbench.HasGeneration)));
+                Results.Ok(ProductAnswer.From(await workbench.ProductSearchAsync(question, token, input.Web == true), workbench.HasGeneration)));
         });
 
         // ---- H2: documentos.
@@ -207,6 +223,36 @@ internal static class ProductEndpoints
         });
 
         // ---- H3: configuración.
+        // ---- F8-W: mantenimiento de la búsqueda web. Estado efectivo, si las variables de la clave existen (nunca su valor) y prueba real.
+        app.MapGet("/api/web-search", (HttpContext http, string? variable) =>
+        {
+            if (!ctx.IsAdmin(http)) return Forbidden("Solo un administrador ve la búsqueda web.");
+            var probe = variable?.Trim();
+            if (!string.IsNullOrEmpty(probe) && !WebSearchConfiguration.IsVariableName(probe))
+                return Results.BadRequest(new { error = "Escribe solo el NOMBRE de la variable (letras, dígitos y _), nunca la clave." });
+            static object? Variable(string? name) => string.IsNullOrEmpty(name) ? null
+                : new { name, defined = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable(name)) };
+            var web = workbench.WebSearch;
+            return Results.Ok(new
+            {
+                enabled = web is not null, provider = web?.Provider, label = web?.Label, external = web?.External ?? false,
+                host = web?.Endpoint.Host, description = web?.Describe(), key = Variable(web?.KeyEnv), engine = Variable(web?.EngineEnv),
+                probe = Variable(probe)
+            });
+        });
+        app.MapPost("/api/web-search/test", async (HttpContext http) =>
+        {
+            if (!ctx.IsAdmin(http)) return Forbidden("Solo un administrador prueba la búsqueda web.");
+            var (input, problem) = await Read<WebSearchTestInput>(http);
+            if (problem is not null) return problem;
+            if (workbench.WebSearch is null)
+                return Results.Conflict(new { error = "La búsqueda web está desactivada. Actívala en Configuración › Búsqueda web y reinicia el RAG." });
+            var question = input!.Question?.Trim();
+            if (question is not { Length: >= 1 and <= WebSearchClient.MaxQuestionChars })
+                return Results.BadRequest(new { error = $"Escribe una búsqueda de prueba de entre 1 y {WebSearchClient.MaxQuestionChars} caracteres." });
+            return Results.Ok(ProductAnswer.WebView(await workbench.TestWebSearchAsync(question, http.RequestAborted)));
+        });
+
         app.MapGet("/api/settings", (HttpContext http) =>
         {
             if (!ctx.IsAdmin(http)) return Forbidden("Solo un administrador ve la configuración.");
@@ -222,7 +268,7 @@ internal static class ProductEndpoints
                 effective = new
                 {
                     ui = ctx.Ui, identity = ctx.IdentityEnabled ? "windows" : "local", network = ctx.NetworkAuthority,
-                    activity = ctx.ActivityJournal, business = ctx.BusinessExample, mcp = ctx.McpEnabled
+                    activity = ctx.ActivityJournal, business = ctx.BusinessExample, mcp = ctx.McpEnabled, web = workbench.WebSearch?.Describe()
                 },
                 issues = ctx.Settings.StartupIssues,
                 windows = OperatingSystem.IsWindows()

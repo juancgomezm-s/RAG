@@ -19,6 +19,9 @@ internal sealed record QueryTurn(string RequestId, string Question, string? Mode
     public string? Experience { get; init; }
     /// <summary>F6-H2 (SEG-022): la respuesta guardada citaba un documento revocado y no se devuelve.</summary>
     public bool Withheld { get; init; }
+    /// <summary>F8-W: resultados web del turno (enlace, título, extracto y fecha de consulta), guardados aunque la página cambie.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public WebSearchOutcome? Web { get; init; }
 }
 internal sealed record QuerySession(string Id, string Owner, string Title, DateTimeOffset CreatedUtc, DateTimeOffset UpdatedUtc, long Revision,
     DateTimeOffset? RetiredUtc, List<QueryTurn> Turns);
@@ -27,7 +30,7 @@ internal sealed record QuerySessionSummary(string Id, string Owner, string Title
 internal sealed record QuerySessionPage(int Total, int Page, int PageSize, List<QuerySessionSummary> Items);
 internal sealed record QuerySessionCreate(string? Title);
 internal sealed record QuerySessionChange(long? ExpectedRevision, string? Title);
-internal sealed record QuerySessionAsk(string? RequestId, string? Question, string? Mode);
+internal sealed record QuerySessionAsk(string? RequestId, string? Question, string? Mode, bool? Web = null);
 
 internal sealed class QuerySessionStore(string directory)
 {
@@ -213,7 +216,7 @@ internal sealed class QuerySessionStore(string directory)
                 var answer = result?.Answer is { Length: > MaxAnswer } full ? full[..MaxAnswer] : result?.Answer;
                 return finished = t with
                 {
-                    State = state, FinishedUtc = DateTimeOffset.UtcNow, Status = result?.Status, Message = result?.Message, Answer = answer, Error = error,
+                    State = state, FinishedUtc = DateTimeOffset.UtcNow, Status = result?.Status, Message = result?.Message, Answer = answer, Error = error, Web = result?.Web,
                     Citations = result?.Citations.Take(MaxCitations).Select(c => new QueryTurnCitation(c.ResultId, c.Id, c.UnitPath, c.Page,
                         c.Text.Length > 600 ? c.Text[..600] : c.Text)).ToList() ?? []
                 };
@@ -289,7 +292,7 @@ internal static class QuerySessionEndpoints
             {
                 // F7-H1: sin modo o con «auto», el servidor usa el mejor modo disponible y, si no hay respuesta, los pasajes más cercanos.
                 var result = turn.Mode is null or "auto"
-                    ? await workbench.ProductSearchAsync(turn.Question, http.RequestAborted)
+                    ? await workbench.ProductSearchAsync(turn.Question, http.RequestAborted, input.Web == true)
                     : await workbench.SearchWithSourcePagesAsync(new SearchInput(turn.Question, turn.Mode, null), http.RequestAborted);
                 var finished = store.FinishTurn(id, turn.RequestId, "Completed", result, null);
                 return Results.Ok(new { turn = finished, replayed = false, result });

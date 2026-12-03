@@ -1133,3 +1133,15 @@ td { overflow-wrap: anywhere; }
 .code-menu-business .code-actions > label { min-width:0; }
 .code-menu-business select,.code-menu-business textarea { max-width:100%;min-width:0; }
 @media (max-width: 480px) { .product-facts { grid-template-columns: 1fr; gap: .25rem; } .product-facts dd { margin-bottom: .6rem; } }
+
+/* F8-W: Mantenimientos › Búsqueda web */
+.web-search-maintenance { display: grid; gap: 1rem; }
+.web-search-state-title { font-weight: 600; margin: 0.25rem 0; }
+.web-search-maintenance .ok { color: #1f7a3a; }
+.web-search-maintenance .warn { color: #a15c00; }
+.web-search-test form, .web-search-variable { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 0.5rem 0; }
+.web-search-test input[type="search"] { flex: 1 1 18rem; }
+.web-search-steps { padding-left: 1.25rem; display: grid; gap: 0.9rem; }
+.web-search-steps li.done > strong { color: #1f7a3a; }
+.web-search-command { overflow-x: auto; padding: 0.5rem 0.75rem; background: rgba(127, 127, 127, 0.12); border-radius: 6px; margin: 0.4rem 0; }
+.web-search-results { padding-left: 1.25rem; }

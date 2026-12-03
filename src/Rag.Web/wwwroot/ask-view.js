@@ -6,6 +6,34 @@ function describeTurn(turn, options) {
   const citations = (turn.citations || []).map((c, i) => ({
     n: i + 1, document: c.unitPath, page: c.page ?? null, quote: c.text || "", resultId: c.resultId, id: c.id, withheld: Boolean(c.withheld)
   }));
+  const done = describeDocuments(turn, generation, citations);
+  done.web = describeWeb(turn.web);
+  if (done.state === "none" && done.web && done.web.results.length) {
+    done.state = "web";
+    done.title = "No encontré esto en tus documentos. Esto es lo que encontré en la web:";
+  }
+  return done;
+}
+
+/** F8-W: resultados web del turno, siempre aparte de las fuentes documentales. Nunca se presentan como respuesta. */
+function describeWeb(web) {
+  if (!web) return null;
+  const results = (web.results || []).map((r) => ({
+    n: r.n, title: r.title || r.host || r.url, url: safeUrl(r.url), host: r.host || "", snippet: r.snippet || "", published: r.published || null
+  })).filter((r) => r.url);
+  const when = web.retrievedUtc ? new Date(web.retrievedUtc) : null;
+  return {
+    provider: web.providerLabel || web.provider || "la web", status: web.status, message: web.message || "",
+    requested: web.trigger === "requested", retrieved: when && !isNaN(when) ? when.toISOString().slice(0, 16).replace("T", " ") + " UTC" : null, results
+  };
+}
+
+/** Solo enlaces http(s): un resultado web no puede convertirse en javascript: ni data:. */
+function safeUrl(url) {
+  try { const u = new URL(String(url)); return u.protocol === "http:" || u.protocol === "https:" ? u.href : null; } catch { return null; }
+}
+
+function describeDocuments(turn, generation, citations) {
   if (turn.state === "Running") return { state: "running", title: "Buscando en los documentos…", answer: null, citations: [] };
   if (turn.state === "Cancelled") return { state: "cancelled", title: "Pregunta detenida antes de terminar.", answer: null, citations: [] };
   if (turn.state === "Failed") return { state: "failed", title: "No se pudo responder: " + (turn.error || "error del servidor."), answer: null, citations: [] };
@@ -27,4 +55,4 @@ function citationPlace(citation) {
   return citation.page ? `${name}, página ${citation.page}` : name;
 }
 
-if (typeof module !== "undefined") module.exports = { describeTurn, citationPlace };
+if (typeof module !== "undefined") module.exports = { describeTurn, describeWeb, safeUrl, citationPlace };

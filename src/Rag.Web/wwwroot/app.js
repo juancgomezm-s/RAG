@@ -149,7 +149,7 @@ function navigationRoute() {
 
 function maintenanceType(params) {
   const requested = params.get("tipo");
-  return ["documentos", "codigo", "repositorios", "bases-remotas", "conectores", "inferencia", "auditoria", "estado"].includes(requested) ? requested : "documentos";
+  return ["documentos", "codigo", "repositorios", "bases-remotas", "conectores", "inferencia", "busqueda-web", "auditoria", "estado"].includes(requested) ? requested : "documentos";
 }
 
 function isMaintenanceDocumentView(view) {
@@ -208,6 +208,7 @@ function loadRouteModules(page, params) {
 
   if (!(page === "mantenimientos" && maintenanceType(params) === "conectores")) clearConnectorsMaintenance();
   if (!(page === "mantenimientos" && maintenanceType(params) === "inferencia")) clearInferenceMaintenance();
+  if (!(page === "mantenimientos" && maintenanceType(params) === "busqueda-web")) clearWebSearchMaintenance();
   if (page === "mantenimientos") {
     const type = maintenanceType(params);
     for (const link of maintenanceNavigation) {
@@ -249,6 +250,13 @@ function loadRouteModules(page, params) {
       clearSnapshotFixtures();
       clearRepositorySources();
       void loadInferenceMaintenance();
+    } else if (type === "busqueda-web") {
+      clearRemoteDatabaseMaintenance();
+      clearManagedSources();
+      clearDocumentMaintenance();
+      clearSnapshotFixtures();
+      clearRepositorySources();
+      void loadWebSearchMaintenance();
     } else if (type === "auditoria") {
       clearRemoteDatabaseMaintenance();
       clearManagedSources();

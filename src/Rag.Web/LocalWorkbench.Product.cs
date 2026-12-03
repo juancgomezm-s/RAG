@@ -32,7 +32,16 @@ internal sealed partial class LocalWorkbench
     /// Consulta de producto: el mejor modo disponible. Si la síntesis no encuentra respaldo suficiente, devuelve los pasajes
     /// más cercanos marcados como «sin respuesta», en lugar de dejar a la persona sin nada que revisar.
     /// </summary>
-    public async Task<SearchResult> ProductSearchAsync(string question, CancellationToken token)
+    public async Task<SearchResult> ProductSearchAsync(string question, CancellationToken token, bool web = false)
+    {
+        var result = await ProductDocumentSearchAsync(question, token);
+        // F8-W: la web solo entra cuando los documentos no tienen coincidencias o no sostienen una respuesta, o si la persona la pide.
+        if (_web is null) return result;
+        var trigger = web ? "requested" : NeedsWeb(result) ? "fallback" : null;
+        return trigger is null ? result : result with { Web = await _web.SearchAsync(question, trigger, token) };
+    }
+
+    private async Task<SearchResult> ProductDocumentSearchAsync(string question, CancellationToken token)
     {
         if (Rag.RemoteData.Admin.PointsNameQuestion.Parse(question) is not null)
             throw new InvalidOperationException("La consulta de fidelización usa su fuente de datos en Preguntar; no se envía a inferencia documental.");
@@ -42,6 +51,22 @@ internal sealed partial class LocalWorkbench
         var passages = await SearchWithSourcePagesAsync(new SearchInput(question, "hybrid", null), token);
         return passages with { Status = passages.Citations.Count > 0 ? ProductAnswer.NoAnswerStatus : passages.Status, Message = result.Message };
     }
+
+    /// <summary>
+    /// Sin respuesta redactada y, además, sin pasajes, con pasajes que no bastan para responder, o con pasajes que solo son
+    /// «parecidos»: la búsqueda semántica siempre devuelve lo más cercano, así que sin ninguna coincidencia por palabras no hay
+    /// coincidencia real en los documentos.
+    /// </summary>
+    internal static bool NeedsWeb(SearchResult result) =>
+        string.IsNullOrWhiteSpace(result.Answer) && (result.Citations.Count == 0 || result.Status == ProductAnswer.NoAnswerStatus
+            || result.RetrievalTrace?.Hybrid is { LexicalMatches: 0 });
+
+    private WebSearchClient? _web;
+    public void UseWebSearch(WebSearchClient client) => _web = client;
+    public WebSearchConfiguration? WebSearch => _web?.Configuration;
+    /// <summary>F8-W: prueba del proveedor desde Mantenimientos; no toca los documentos ni las conversaciones.</summary>
+    public Task<WebSearchOutcome> TestWebSearchAsync(string question, CancellationToken token) =>
+        (_web ?? throw new InvalidOperationException("La búsqueda web está desactivada.")).SearchAsync(question, "requested", token);
 
     /// <summary>Documentos publicados que la persona de esta petición puede leer.</summary>
     public List<object> ProductReadableDocuments()

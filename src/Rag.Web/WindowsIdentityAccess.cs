@@ -168,6 +168,8 @@ internal static class AccessRouteClassifier
     [
         // F7: visibilidad de documentos, configuración en pantalla y conexión de clientes MCP.
         "/api/documents/{resourceId}/visibility", "/api/settings", "/api/settings/preview", "/api/settings/apply", "/api/connect",
+        // F8-W: mantenimiento de la búsqueda web (estado y prueba real del proveedor).
+        "/api/web-search", "/api/web-search/test",
         "/api/library/access", "/api/library/read-audiences", "/api/library/tag-sets/define", "/api/library/schema/preview", "/api/library/schema/apply", "/api/connectors", "/api/connectors/{id}", "/api/connectors/{id}/state", "/api/connectors/{id}/documents/access",
         "/api/inference", "/api/inference/apply", "/api/inference/reset", "/api/workspace-backup/{operation}", "/api/managed-code/change",
         "/api/repository-code/registration/preview", "/api/repository-code/registration/confirm", "/api/operations-audit",

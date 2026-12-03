@@ -80,6 +80,7 @@ RemoteDatabaseFixture.RemoteDatabaseCancellationFixture? remoteDatabaseCancellat
 var omniIkLifetime = new OmniIkRuntimeLifetime();
 ProductSettings? productSettings = null;
 string productUi = "workbench";
+WebSearchConfiguration? webSearch = null;
 bool mcpEnabled = true;
 try
 {
@@ -92,6 +93,7 @@ try
                 or "--repository-catalog" or "--enable-repository-sync" or "--repository-fixture"
                 or "--code-analysis-source" or "--code-analysis-state-copy" or "--remote-database-fixture" or "--openedge-odbc-host" or "--editorial-fixture"
                 or "--connector-fixture" or "--enable-code-jobs" or "--points-example-visual-links" or "--code-runtime-observations" or "--code-query-observations" or "--code-analysis-mounts" or "--document-page-evidence" or "--identity" or "--access-policy" or "--business-operations-fixture" or "--business-scope" or "--business-source-age-minutes" or "--bind" or "--bind-port" or "--public-name" or "--allowed-clients" or "--https-certificate" or "--https-certificate-password-env" or "--activity-journal" or "--activity-retention-days" or "--business-package" or "--business-package-root" or "--ui" or "--mcp"
+                or "--web-search" or "--web-search-endpoint" or "--web-search-key-env" or "--web-search-engine-env" or "--web-search-allowed-domains" or "--web-search-excluded-domains" or "--web-search-freshness" or "--web-search-max-results"
             && !args[i + 1].StartsWith("--", StringComparison.Ordinal) && options.TryAdd(args[i], args[i + 1]),
             "Argumentos inválidos. Consulte --help.");
     }
@@ -103,6 +105,8 @@ try
     Wire.Require(productUi is "product" or "workbench", "--ui admite product o workbench.");
     Wire.Require(options.GetValueOrDefault("--mcp", "true") is "true" or "false", "--mcp admite true o false.");
     mcpEnabled = options.GetValueOrDefault("--mcp", "true") == "true";
+    // F8-W: búsqueda web de respaldo (desactivada por defecto). Un valor inválido o una clave ausente impide arrancar con ella.
+    webSearch = WebSearchConfiguration.FromOptions(options);
     if (options.TryGetValue("--identity", out var identityMode))
     {
         var policyFile = options.GetValueOrDefault("--access-policy");
@@ -286,6 +290,7 @@ try
         options.GetValueOrDefault("--source"), options.GetValueOrDefault("--python"), options.GetValueOrDefault("--worker"), snapshotFixtures,
         providers: inferenceProviders);
     if(options.TryGetValue("--document-page-evidence",out var sourcePageEvidence))workbench.ConfigureSourcePages(sourcePageEvidence);
+    if (webSearch is not null) workbench.UseWebSearch(new WebSearchClient(webSearch));
     knowledgeWorkspace = new Workspace(state);
     if(options.TryGetValue("--points-example-visual-links",out var pointsLinks))
     {

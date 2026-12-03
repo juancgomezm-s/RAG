@@ -59,3 +59,9 @@
 }
 
 .product-figure { display: block; max-width: 100%; max-height: 360px; object-fit: contain; }
+/* F8-W: resultados web, siempre aparte de las fuentes documentales. */
+.ask-web { margin-top: 1rem; padding: .6rem .8rem; border: 1px dashed var(--accent-border); border-radius: .4rem; }
+.ask-web h3 { margin: 0 0 .3rem; }
+.ask-web-results { padding-left: 1.4rem; margin: .4rem 0 0; display: grid; gap: .7rem; }
+.ask-web-results a { overflow-wrap: anywhere; }
+.ask-web-results blockquote { margin: .2rem 0; padding: .3rem .6rem; border-left: .2rem solid var(--accent-border); color: var(--muted); overflow-wrap: anywhere; }

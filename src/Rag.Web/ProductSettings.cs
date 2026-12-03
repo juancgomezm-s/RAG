@@ -19,8 +19,11 @@ internal sealed record ProductNetworkSettings(bool Enabled, string? Bind, int? P
 internal sealed record ProductActivitySettings(bool Enabled, int? RetentionDays);
 internal sealed record ProductBusinessSettings(bool Fixture, string? ScopePolicy, int? SourceAgeMinutes);
 internal sealed record ProductMcpSettings(bool Enabled);
+/// <summary>F8-W: búsqueda web de respaldo. Las claves se guardan por NOMBRE de variable de entorno, nunca su valor.</summary>
+internal sealed record ProductWebSettings(bool Enabled, string? Provider, string? Endpoint, string? KeyEnv, string? EngineEnv,
+    string? AllowedDomains, string? ExcludedDomains, string? Freshness, int? MaxResults);
 internal sealed record ProductSettingsDocument(string? Version, string? Ui, ProductIdentitySettings? Identity, ProductNetworkSettings? Network,
-    ProductActivitySettings? Activity, ProductBusinessSettings? Business, ProductMcpSettings? Mcp);
+    ProductActivitySettings? Activity, ProductBusinessSettings? Business, ProductMcpSettings? Mcp, ProductWebSettings? Web = null);
 internal sealed record ProductSettingsChangeInput(ProductSettingsDocument? Settings, string? PreviewId);
 internal sealed record ProductSettingsIssue(string Group, string Message);
 
@@ -43,7 +46,8 @@ internal sealed class ProductSettings
         ("network", "Acceso desde la red", ["--bind", "--bind-port", "--public-name", "--allowed-clients", "--https-certificate", "--https-certificate-password-env"]),
         ("activity", "Diario de actividad", ["--activity-journal", "--activity-retention-days"]),
         ("business", "Fuente de negocio", ["--business-operations-fixture", "--business-scope", "--business-source-age-minutes"]),
-        ("mcp", "Clientes MCP", ["--mcp"])
+        ("mcp", "Clientes MCP", ["--mcp"]),
+        ("web", "Búsqueda web", WebSearchConfiguration.OptionNames)
     ];
 
     // Modos de ensayo o especiales que tienen opciones fijas: el archivo no se aplica en ellos.
@@ -117,6 +121,12 @@ internal sealed class ProductSettings
             Apply("business", [("--business-operations-fixture", "true"), ("--business-scope", business.ScopePolicy),
                 ("--business-source-age-minutes", business.SourceAgeMinutes?.ToString(System.Globalization.CultureInfo.InvariantCulture))]);
         if (document.Mcp is { } mcp) Apply("mcp", [("--mcp", mcp.Enabled ? "true" : "false")]);
+        if (document.Web is { Enabled: true } web)
+            Apply("web", [("--web-search", web.Provider), ("--web-search-endpoint", web.Endpoint), ("--web-search-key-env", web.KeyEnv),
+                ("--web-search-engine-env", web.EngineEnv), ("--web-search-allowed-domains", web.AllowedDomains),
+                ("--web-search-excluded-domains", web.ExcludedDomains), ("--web-search-freshness", web.Freshness),
+                ("--web-search-max-results", web.MaxResults?.ToString(System.Globalization.CultureInfo.InvariantCulture))]);
+        else if (document.Web is { Enabled: false } && Origins["web"] != "arranque") Origins["web"] = "archivo";
     }
 
     /// <summary>Normaliza el documento: rellena la versión y quita lo que no aplica a un grupo desactivado.</summary>
@@ -130,7 +140,12 @@ internal sealed class ProductSettings
             : new(false, null, null, null, null, null, null),
         input.Activity is null ? null : input.Activity.Enabled ? input.Activity : new(false, null),
         input.Business is null ? null : input.Business.Fixture ? input.Business with { ScopePolicy = Trim(input.Business.ScopePolicy) } : new(false, null, null),
-        input.Mcp);
+        input.Mcp,
+        input.Web is null ? null : input.Web.Enabled
+            ? new(true, Trim(input.Web.Provider), Trim(input.Web.Endpoint), input.Web.Provider == "searxng" ? null : Trim(input.Web.KeyEnv),
+                input.Web.Provider == "google" ? Trim(input.Web.EngineEnv) : null, Trim(input.Web.AllowedDomains), Trim(input.Web.ExcludedDomains),
+                Trim(input.Web.Freshness), input.Web.MaxResults)
+            : new(false, null, null, null, null, null, null, null, null));
 
     private static string? Trim(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
@@ -208,6 +223,15 @@ internal sealed class ProductSettings
                 Fail("business", "La fuente de ejemplo necesita la ruta absoluta de una política business-scope/1 existente.");
             if (business.SourceAgeMinutes is not null and not (>= 0 and <= 10080)) Fail("business", "La antigüedad simulada debe estar entre 0 y 10080 minutos.");
         }
+        if (document.Web is { Enabled: true } web)
+        {
+            try
+            {
+                WebSearchConfiguration.Create(web.Provider, web.Endpoint, web.KeyEnv, web.EngineEnv, web.AllowedDomains, web.ExcludedDomains,
+                    web.Freshness, web.MaxResults);
+            }
+            catch (ArgumentException ex) { Fail("web", ex.Message); }
+        }
         return issues;
     }
 
@@ -261,6 +285,14 @@ internal sealed class ProductSettings
         if (Bus(before?.Business) != Bus(after.Business)) changes.Add($"Fuente de negocio: {Bus(before?.Business)} → {Bus(after.Business)}");
         string Mcp(ProductMcpSettings? v) => v is { Enabled: false } ? "desactivado" : "activo";
         if (Mcp(before?.Mcp) != Mcp(after.Mcp)) changes.Add($"Clientes MCP: {Mcp(before?.Mcp)} → {Mcp(after.Mcp)}");
+        static string Web(ProductWebSettings? v)
+        {
+            if (v is not { Enabled: true }) return "desactivada";
+            try { var c = WebSearchConfiguration.Create(v.Provider, v.Endpoint, v.KeyEnv, v.EngineEnv, v.AllowedDomains, v.ExcludedDomains, v.Freshness, v.MaxResults, requireSecrets: false);
+                  return c.Describe() + (c.External ? " (la pregunta sale a " + c.Endpoint.Host + ")" : ""); }
+            catch (ArgumentException) { return "activa (" + v.Provider + ")"; }
+        }
+        if (Web(before?.Web) != Web(after.Web)) changes.Add($"Búsqueda web: {Web(before?.Web)} → {Web(after.Web)}");
         return changes;
     }
 }
