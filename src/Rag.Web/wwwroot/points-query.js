@@ -7,8 +7,15 @@ window.pointsQuery = (() => {
     if (cls) n.className = cls;
     return n;
   };
-  const matches = question => /^\s*[¿]?\s*cuantos puntos tiene\b/.test(
-    question.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase());
+  // Same bounded grammar and name validation as PointsNameQuestion; other questions stay documentary.
+  const matches = question => {
+    if (question.length < 1 || question.length > 240) return false;
+    const normalized = question.normalize("NFD").replace(/\p{Mn}/gu, "").toLowerCase()
+      .split(/[\u0009-\u000D\u0085\p{Zs}\p{Zl}\p{Zp}]+/u).filter(Boolean).join(" ").replace(/^[¿? ]+|[¿? ]+$/g, "");
+    const match = /^cuantos puntos tiene ([^,]+),\s*como los consiguio y cual fue su ultimo pedido$/.exec(normalized);
+    const name = match?.[1].replace(/^ +| +$/g, "");
+    return Boolean(name && name.length <= 80 && name.split("").every(c => /\p{L}/u.test(c) || " -'".includes(c)));
+  };
   async function read(question, choice, signal) {
     const params = new URLSearchParams({ question });
     if (choice) params.set("choice", choice);
@@ -23,7 +30,7 @@ window.pointsQuery = (() => {
     host.replaceChildren(); evidence.replaceChildren();
     const card = node("article", null, "panel points-answer");
     card.dataset.disposition = value.disposition;
-    card.append(node("p", "Ejemplo ficticio · no son datos de clientes reales", "badge warning"));
+    if (value.version === "points-name/1") card.append(node("p", "Ejemplo ficticio · no son datos de clientes reales", "badge warning"));
     const labels = { Available: "Respuesta con fuentes", Partial: "Información parcial", NeedsClarification: "Aclara la identidad",
       NotFound: "Persona no encontrada", SourceUnavailable: "Fuente no disponible", IncompleteSource: "Fuente incompleta",
       SourceChanged: "Cambió la versión o el corte", PermissionDenied: "Acceso no permitido", UnsupportedQuestion: "Pregunta no admitida", InvalidSelection: "Selección no vigente" };

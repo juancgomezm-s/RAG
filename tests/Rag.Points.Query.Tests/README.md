@@ -4,10 +4,15 @@ Consulta usa el cuadro normal (`#query` → `#submit`) para la forma acotada
 «¿Cuántos puntos tiene NOMBRE, cómo los consiguió y cuál fue su último pedido?».
 Reutiliza `PointsNameQuestion`, el lector autorizado y `/api/points-example/by-name`.
 No se añade SQL, un LLM, otro catálogo de clientes ni una unión con Sports2000.
+Sólo se intercepta la gramática que acepta el lector: se contrasta cliente/servidor
+con preguntas documentales, formas incompletas, IDs inválidos y bordes Unicode.
 Las preguntas documentales siguen su ruta existente. Los endpoints por ID permanecen.
 
 La tarjeta muestra primero saldo, movimientos y último pedido, con citas independientes.
 Las citas abren dato, fila, consulta, versión/corte, cobertura y huellas en Evidencia.
+Si no hay fuente configurada se informa ausencia, sin una etiqueta de ejemplo que
+sugiera que existe una fuente. Las solicitudes del cliente son relativas al mismo origen;
+no se envía la identidad a un proveedor externo ni a la búsqueda documental.
 El último pedido no explica por sí mismo el saldo. Los datos de este corte son ficticios.
 
 ## Ejecutar
@@ -56,4 +61,6 @@ de versión no acredita que un proveedor externo haya mantenido realmente ese co
 La fixture SQLite es cerrada e inmutable y conserva sus citas por consulta/fila; no
 declara un corte externo. Las pruebas de corte y procedencia HTTP se ejecutan aparte.
 No se probaron teléfono físico, proveedor de fidelización real ni datos empresariales.
-Este cambio no publica ni configura la instancia de usuario y no cierra F2.
+El futuro proveedor real queda desactivado: no se agrega una opción para activarlo
+ni se conecta la fixture con OpenEdge. Este cambio no publica ni configura la instancia
+de usuario y no cierra F2.

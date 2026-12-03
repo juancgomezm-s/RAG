@@ -4,7 +4,7 @@ const fs=require('node:fs'),path=require('node:path'),cp=require('node:child_pro
 const [origin,out]=process.argv.slice(2);
 if(!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin)||['5079','5197'].includes(new URL(origin).port))throw Error('Use an isolated loopback QA port');
 if(fs.existsSync(out))throw Error('Use a new evidence directory');fs.mkdirSync(out,{recursive:true});
-const checks=[],errors=[];let browser,ws,seq=0;const pending=new Map();
+const requests=[];const checks=[],errors=[];let browser,ws,seq=0;const pending=new Map();
 const write=(n,v)=>fs.writeFileSync(path.join(out,n),JSON.stringify(v,null,2));
 const check=(name,pass)=>{checks.push({name,pass:!!pass});write('checks.json',checks);if(!pass)throw Error(name);};
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
@@ -21,10 +21,12 @@ const clickText=async (selector,text)=>ev(`(()=>{const b=[...document.querySelec
  let active;for(let i=0;i<100;i++){active=path.join(profile,'DevToolsActivePort');if(fs.existsSync(active))break;await wait(100);}
  const port=fs.readFileSync(active,'utf8').split('\n')[0],tabs=await(await fetch('http://127.0.0.1:'+port+'/json/list')).json();
  ws=new WebSocket(tabs.find(t=>t.type==='page').webSocketDebuggerUrl);await new Promise((r,j)=>{ws.onopen=r;ws.onerror=j;});
- ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.id){const p=pending.get(m.id);pending.delete(m.id);if(p)m.error?p.reject(Error(m.error.message)):p.resolve(m.result);}else if(m.method==='Runtime.exceptionThrown')errors.push(m.params.exceptionDetails.text);};
- await cdp('Page.enable');await cdp('Runtime.enable');await cdp('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
+ ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.id){const p=pending.get(m.id);pending.delete(m.id);if(p)m.error?p.reject(Error(m.error.message)):p.resolve(m.result);}else if(m.method==='Runtime.exceptionThrown')errors.push(m.params.exceptionDetails.text);else if(m.method==='Network.requestWillBeSent'){const u=new URL(m.params.request.url);if(u.protocol==='http:'||u.protocol==='https:')requests.push({origin:u.origin,path:u.pathname});}};
+ await cdp('Network.enable');await cdp('Page.enable');await cdp('Runtime.enable');await cdp('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
  await cdp('Page.navigate',{url:origin+'/#consulta'});
  await until("!!document.querySelector('#query')&&!document.querySelector('#reload').disabled&&typeof state!=='undefined'&&!!state.workspace");
+ const contracts=await(await fetch(origin+'/qa/intents')).json();
+ for(let i=0;i<contracts.length;i++)check('intent-contract-parity-'+i,await ev(`window.pointsQuery.matches(${JSON.stringify(contracts[i].question)})`)===contracts[i].accepts);
  const question=name=>`¿Cuántos puntos tiene ${name}, cómo los consiguió y cuál fue su último pedido?`;
  const text=()=>ev("document.querySelector('#results').innerText");
  const submit=async name=>{
@@ -82,6 +84,9 @@ const clickText=async (selector,text)=>ev(`(()=>{const b=[...document.querySelec
  await cdp('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
  await submit('Juan Carlos');await disposition('Available');
  check('mobile-emulation-no-horizontal-overflow',await ev('document.documentElement.scrollWidth<=innerWidth+1'));await shot('mobile-complete');
+ check('no-external-browser-identity-requests',requests.every(r=>r.origin===origin));
+ check('points-intent-never-sent-to-document-search',requests.every(r=>r.path!=='/api/search'));
+ write('network-paths.json',requests);
  check('no-script-exceptions',errors.length===0);
  write('result.json',{passed:checks.length,failed:0,browser:await cdp('Browser.getVersion'),viewport:{desktop:'1440x1000',mobileEmulation:'390x844'},physicalPhone:false,origin,source:'existing synthetic HTTP reader; in-memory transport, no enterprise connection',entry:'normal #query and #submit'});console.log(JSON.stringify({passed:checks.length,failed:0}));
 }catch(e){write('failure.json',{error:String(e.stack),scriptErrors:errors});console.error(String(e));process.exitCode=1;}finally{if(ws){try{await cdp('Browser.close')}catch{}ws.close();}if(browser&&browser.exitCode===null)browser.kill();}})();

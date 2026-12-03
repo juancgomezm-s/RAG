@@ -65,6 +65,22 @@ await using (var sqlite = new SqliteFixtureRemoteConnector(includePointsExample:
     Check("sqlite-name-flow-preserved", old.Business?.Facts?.Balance == 1300 && old.Business.Facts.LastOrder?.Id == "P102");
 }
 source.State.Reset();
+string[] intentQuestions = [PointsNameQuestion.Example,
+    "cuantos puntos tiene Lucia Torres, como los consiguio y cual fue su ultimo pedido",
+    "¿Cuántos puntos tiene Alex Ríos, cómo los consiguió y cuál fue su último pedido?",
+    "¿Cuántos puntos tiene un polígono?", "Cuántos puntos tiene Juan Carlos", "¿Qué documento explica los puntos?",
+    "¿Cuántos puntos tiene E001, cómo los consiguió y cuál fue su último pedido?",
+    "¿Cuántos puntos tiene 𐐀, cómo los consiguió y cuál fue su último pedido?",
+    "\uFEFF" + PointsNameQuestion.Example,
+    "¿Cuántos puntos tiene \uFEFFJuan Carlos, cómo los consiguió y cuál fue su último pedido?",
+    "¿Cuántos puntos tiene " + new string('a', 81) + ", cómo los consiguió y cuál fue su último pedido?"];
+var intents = new List<object>();
+foreach (var question in intentQuestions)
+{
+    var result = await PointsNameQuestion.AnswerAsync(reader, question);
+    intents.Add(new { question, accepts = result.Disposition != "UnsupportedQuestion" });
+}
+File.WriteAllText(Path.Combine(evidence, "intent-contract.json"), JsonSerializer.Serialize(intents));
 if (args.Length < 2 || args[1] != "serve") return;
 
 // Engineering host only: real reader/endpoints and actual Web assets, synthetic transport, no network fallback.
@@ -87,6 +103,7 @@ app.Use(async (http, next) =>
 app.UseDefaultFiles(); app.UseStaticFiles();
 app.MapGet("/release-info.json", () => new { qaOnly = true, synthetic = true });
 app.MapGet("/api/workspace", () => work.Overview());
+app.MapGet("/qa/intents", () => intents);
 app.MapGet("/api/identity", () => new { enabled = false });
 app.MapGet("/api/document-knowledge", () => new { enabled = false });
 PointsExampleEndpoints.MapConfiguredReader(app, reader, null);
