@@ -18,7 +18,9 @@ await RunAsync(args);
 [SupportedOSPlatform("windows")]
 static async Task RunAsync(string[] args)
 {
-    var evidence = Path.GetFullPath(args[0]); Directory.CreateDirectory(evidence);
+    var evidence = Path.GetFullPath(args[0]);
+    if (Directory.Exists(evidence)) throw new ArgumentException("Use a new synthetic evidence directory.");
+    Directory.CreateDirectory(evidence);
     var checks = new List<object>();
     void Check(string name, bool pass)
     {

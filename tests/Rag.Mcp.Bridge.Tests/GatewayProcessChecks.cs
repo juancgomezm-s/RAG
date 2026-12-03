@@ -13,9 +13,10 @@ internal static class GatewayProcessChecks
     internal static async Task Run(ReaderHttpsOptions options, X509Certificate2 certificate, string publicCa, string caSha,
         string serverExecutable, string clientExecutable, string qa, Action<string, bool> check)
     {
-        var pfx = Path.Combine(qa, "transient-test-leaf.pfx");
+        var pfx = Path.Combine(Path.GetTempPath(), "rag-mcp-test-leaf-" + Guid.NewGuid().ToString("N") + ".pfx");
         var password = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
-        await File.WriteAllBytesAsync(pfx, certificate.Export(X509ContentType.Pfx, password));
+        using (var privateFile = new FileStream(pfx, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            await privateFile.WriteAsync(certificate.Export(X509ContentType.Pfx, password));
         var config = Path.Combine(qa, "process-reader.json");
         var o = options with { Certificate = pfx, CertificatePasswordEnvironment = "RAG_TEST_PFX_PASSWORD" };
         await File.WriteAllTextAsync(config, JsonSerializer.Serialize(o, ReadOnlyHttpsHost.Json));
