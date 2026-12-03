@@ -1,5 +1,7 @@
 # Actualización integrada con estado persistente
 
+Este es un control histórico congelado de `4ee735b` a `da46538`, con cobertura en el commit `7679c7d`. Su comprobación de paridad rechaza deliberadamente versiones posteriores: no acredita la actualización de Main actual. Para reproducir aquella evidencia, ejecutar el arnés en esa revisión conservada; las instrucciones de abajo corresponden a ese alcance. Se integra aquí para conservar el control y su procedencia, sin modificar el producto ni volver a desplegarlo.
+
 Este control arranca la entrega 4ee735b y después el producto da46538 sobre **la misma ruta de estado, configuración, fuente sintética y origen loopback**. Finalmente vuelve a arrancar la entrega anterior sobre el estado usado por el candidato. No genera ZIP ni instala/promueve nada.
 
 El baseline debe ser una aplicación ya compilada cuyo recibo indique la revisión y SHA-256 de Rag.Web.dll; el arnés coteja ambas antes de copiarla a su directorio propio. El candidato se compila desde da46538 (o este commit de cobertura, sin delta de producto). Sólo se inicia una Web de ensayo a la vez; nunca se usan 5079/5197. Todos los procesos son propios y se cierran al terminar. Requiere Node, Edge, .NET 10 y Python/Docling ya disponibles; no descarga ni instala componentes.
@@ -26,4 +28,4 @@ Todos los parámetros de archivos deben ser rutas absolutas existentes, salvo la
 
 ## Pendientes de entrega
 
-Identificar la rama/SHA/parche estable de Claude; aprobar sondeo sin personas y contrato de corte de fuente empresarial; probar MCP desde el equipo cliente real con TLS/autorización previstos; y probar instalación/ejecución en Windows Server 2016. Este control no acredita esos puntos ni acepta F2/F6.
+Pendientes al ejecutar este control histórico: identificar la rama/SHA/parche estable de Claude; aprobar sondeo sin personas y contrato de corte de fuente empresarial; probar MCP desde el equipo cliente real con TLS/autorización previstos; y probar instalación/ejecución en Windows Server 2016. La entrega posterior de Claude F7/F8 ya se concilió en Main; este resultado histórico no acredita los demás puntos ni acepta F2/F6.
