@@ -1,0 +1,15 @@
+# Instalador Windows x64
+
+Código propio del instalador ya ensayado localmente, ahora integrado al repositorio y parametrizado por el commit de producto. No contiene bibliotecas, credenciales ni binarios.
+
+Build-WindowsInstaller.ps1 requiere una copia autorizada del payload portátil de dependencias con su payload.json auditado y un directorio de salida nuevo. Verifica en origen cada hash antes de reutilizar solo Python/Docling y los avisos de terceros. Publica la Web autocontenida y el setup, copia el worker y el helper ODBC desde esta revisión, y genera manifiestos y ZIP SHA-256. No descarga modelos ni instala drivers o servicios. Las dependencias y sus licencias se conservan en el paquete, fuera de Git.
+
+```powershell
+./tools/windows-installer/Build-WindowsInstaller.ps1 -DependencyPayload $env:RAG_PORTABLE_DEPENDENCIES -OutputDirectory $env:RAG_INSTALLER_OUTPUT
+```
+
+La opción de build IncludeBundledOmniIkRuntime=false se usa solo en el instalador portátil: omite los assets nativos opcionales; el valor predeterminado permanece true para los builds habituales. El código de inferencia y los proveedores explícitos se mantienen. El kit arranca local y léxico con un adaptador de hashing autenticado, rotulado como no semántico. No es un fixture de negocio ni sustituye datos faltantes.
+
+El auxiliar OpenEdge se publica en app/workers/openedge_odbc/read.ps1. El proveedor solo se habilita si se suministra expresamente Data/config/openedge-odbc-host.json; requiere driver legítimo instalado, TLS y cuenta SELECT. No se incluye esa configuración ni se genera una cuenta o base. Probar el paquete extraído con Run-Sports2000.ps1 -PublishedAppDirectory <app-extraída> acredita esa copia del ejecutable y del helper, no los del checkout.
+
+Los directorios de aplicación, configuración OpenEdge, helper y truststore deben tener escritura restringida al administrador del despliegue. No hay cambios automáticos de ACL, firewall ni confianza. No se declara compatibilidad con Windows Server 2016, que no se ha probado. No confundir una instalación limpia en perfil aislado de la Zephyrus con una máquina nueva.

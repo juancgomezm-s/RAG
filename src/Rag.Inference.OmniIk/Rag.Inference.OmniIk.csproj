@@ -3,9 +3,10 @@
     <AssemblyName>Rag.Inference.OmniIk</AssemblyName>
     <RootNamespace>Rag.Inference.OmniIk</RootNamespace>
     <Description>Local OmniIk inference with explicitly verified runtime bundles.</Description>
+    <IncludeBundledOmniIkRuntime Condition="'$(IncludeBundledOmniIkRuntime)' == ''">true</IncludeBundledOmniIkRuntime>
   </PropertyGroup>
 
-  <ItemGroup>
+  <ItemGroup Condition="'$(IncludeBundledOmniIkRuntime)' != 'false'">
     <Content Include="native/omniik-runtime-manifest.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="native/bin/cpu-msvc-avx2-md-12d1e8cb/llama-server.exe" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="native/bin/cpu-msvc-avx2-md-12d1e8cb/llama.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

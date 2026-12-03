@@ -4,5 +4,7 @@
     <ProjectReference Include="../Rag.RemoteData.Admin/Rag.RemoteData.Admin.csproj" />
     <InternalsVisibleTo Include="Rag.IntegrationTests" />
     <Content Update="wwwroot/**/*" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../workers/openedge_odbc/read.ps1" Link="workers/openedge_odbc/read.ps1"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

@@ -1,5 +1,6 @@
 ﻿param([Parameter(Mandatory=$true)][string]$OpenEdgeHome,
-      [string]$LabParent = [IO.Path]::GetTempPath())
+      [string]$LabParent = [IO.Path]::GetTempPath(),
+      [string]$PublishedAppDirectory)
 $ErrorActionPreference='Stop'
 if($PSVersionTable.PSVersion.Major -lt 7){throw 'Use existing PowerShell 7; no installation is performed'}
 $repo=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
@@ -47,7 +48,7 @@ try {
  if($sqlListeners|Where-Object {-not [Net.IPAddress]::IsLoopback($_.Address)}){throw 'A scratch SQL listener is not loopback'}
  $parameters=@(@{name='minimum';kind='Integer';minimum=0;maximum=100000},@{name='maximum';kind='Integer';minimum=0;maximum=100000})
  function Query($id,$sql,$params,$rows){ @{query=@{id=$id;operation='DataRead';parameters=@($params);maxRows=$rows;maxBytes=4096;timeout='00:00:15';maxConcurrency=1};sql=$sql} }
- $helper="$repo\workers\openedge_odbc\read.ps1"
+ $helper=if($PublishedAppDirectory){Join-Path ([IO.Path]::GetFullPath($PublishedAppDirectory)) 'workers/openedge_odbc/read.ps1'}else{"$repo\workers\openedge_odbc\read.ps1"}
  # Separate native TLS negative: same real endpoint/account, deliberately wrong certificate name.
  $tlsRequest=@{contract='openedge-odbc-read/1';host='127.0.0.1';port=51237;database='sports2000';serverName='wrong.invalid';trustStore="$root\trust.pem";user=$user;password=$password;sql='SELECT CustNum FROM PUB.Customer WHERE CustNum = ?';parameters=@(@{name='id';kind='Integer';value=1});maxRows=1;maxBytes=4096;timeout=10}
  $tlsStart=[Diagnostics.ProcessStartInfo]::new("$env:windir\SysWOW64\WindowsPowerShell\v1.0\powershell.exe")
@@ -65,9 +66,11 @@ try {
   & dotnet "$repo\artifacts\bin\Rag.Cli\Release\net10.0\Rag.Cli.dll" init --state "$root\state" > "$root\init.log"
   if($LASTEXITCODE -ne 0){throw 'State init failed'}
  }
- $psi=[Diagnostics.ProcessStartInfo]::new((Get-Command dotnet).Source)
+ $webExecutable=if($PublishedAppDirectory){Join-Path ([IO.Path]::GetFullPath($PublishedAppDirectory)) 'Rag.Web.exe'}else{(Get-Command dotnet).Source}
+ $psi=[Diagnostics.ProcessStartInfo]::new($webExecutable)
  $psi.UseShellExecute=$false;$psi.CreateNoWindow=$true;$psi.RedirectStandardOutput=$true;$psi.RedirectStandardError=$true
- foreach($arg in @("$repo\artifacts\bin\Rag.Web\Release\net10.0\Rag.Web.dll",'--state',"$root\state",'--port','5186','--openedge-odbc-host',"$root\host.json")){$psi.ArgumentList.Add($arg)}
+ if(-not $PublishedAppDirectory){$psi.ArgumentList.Add("$repo\artifacts\bin\Rag.Web\Release\net10.0\Rag.Web.dll")}
+ foreach($arg in @('--state',"$root\state",'--port','5186','--openedge-odbc-host',"$root\host.json")){$psi.ArgumentList.Add($arg)}
  $psi.Environment['RAG_OE_LAB_USER']=$user;$psi.Environment['RAG_OE_LAB_PASSWORD']=$password
  $web=[Diagnostics.Process]::Start($psi)
  $webout=$web.StandardOutput.ReadToEndAsync();$weberr=$web.StandardError.ReadToEndAsync()
@@ -91,6 +94,6 @@ try {
 }finally{
  if(Test-Path -LiteralPath "$root\sports2000.lk"){& "$d\bin\_mprshut.exe" "$root\sports2000" -by > shutdown2.log 2>&1}
  $remaining=@([Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners()|Where-Object Port -in $ports)
- [IO.File]::WriteAllText("$root\process-receipt.json",(ConvertTo-Json -Depth 5 @{brokerPid=$broker.Id;bootstrapPid=$proc.Id;webPid=$web.Id;brokerVersion=(Get-Item -LiteralPath "$d\bin\_mprosrv.exe").VersionInfo.FileVersion;sqlListeners=@($sqlListeners|ForEach-Object {@{address=[string]$_.Address;port=$_.Port}});remainingLabListeners=@($remaining|ForEach-Object {$_.Port});helperSha256=(Get-FileHash -LiteralPath "$repo\workers\openedge_odbc\read.ps1").Hash;live5079Modified=$false}))
+ [IO.File]::WriteAllText("$root\process-receipt.json",(ConvertTo-Json -Depth 5 @{brokerPid=$broker.Id;bootstrapPid=$proc.Id;webPid=$web.Id;brokerVersion=(Get-Item -LiteralPath "$d\bin\_mprosrv.exe").VersionInfo.FileVersion;sqlListeners=@($sqlListeners|ForEach-Object {@{address=[string]$_.Address;port=$_.Port}});remainingLabListeners=@($remaining|ForEach-Object {$_.Port});webExecutable=$webExecutable;helper=$helper;helperSha256=(Get-FileHash -LiteralPath $helper).Hash;live5079Modified=$false}))
  if($remaining.Count){throw 'Unexpected remaining lab listener; preserve evidence'}
 }
