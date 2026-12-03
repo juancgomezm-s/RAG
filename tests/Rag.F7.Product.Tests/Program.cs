@@ -30,10 +30,10 @@ static async Task Run(string output) {
  Check("canonical-citation-resolves-exact-source",found.Citations.All(c=>canonicalWork.Evidence(c.ResultId,c.Id,default).View.UnitPath==c.UnitPath));
  var policyFile=Path.Combine(root,"policy.json");File.WriteAllText(policyFile,Wire.Encode(new{version="access-policy/1",grants=new[]{new{principal=WindowsIdentity.GetCurrent().User!.Value,role="administrator",space="*"}}}));
  var policy=AccessPolicy.Load(policyFile);var credentials=new ServiceCredentialStore(state);var(reader,token)=credentials.Issue(new("f7-synthetic-reader",[new("library:synthetic","reader")],1),"synthetic-owner",DateTimeOffset.UtcNow);
- var work=new LocalWorkbench(state,null,null,null,null,false,null,null,null);var settings=new ProductSettings{StateDirectory=state};settings.Overlay(new(){["--state"]=state});
+ var work=new LocalWorkbench(state,null,profile,null,"synthetic",true,input,null,null);var settings=new ProductSettings{StateDirectory=state};settings.Overlay(new(){["--state"]=state});
  var b=WebApplication.CreateSlimBuilder();b.Logging.ClearProviders();b.WebHost.ConfigureKestrel(k=>k.Listen(IPAddress.Loopback,0));await using var app=b.Build();
  WindowsIdentityAccess.UseWindowsIdentity(app,policy,"library:synthetic");WindowsIdentityAccess.MapServiceCredentials(app,credentials);
- app.Use(async(http,next)=>{await next();});
+ app.UseStaticFiles(new StaticFileOptions { FileProvider=new Microsoft.Extensions.FileProviders.PhysicalFileProvider(Path.Combine(AppContext.BaseDirectory,"wwwroot")) });
  string authority="";
  var ctx=new ProductContext{Workbench=work,Settings=settings,Authority=authority,Port=0,Gate=new(1),IsAdmin=http=>OperatingSystem.IsWindows()&&WindowsIdentityAccess.IsAdministrator(http,policy,"library:synthetic"),CanContribute=http=>OperatingSystem.IsWindows()&&RequestIdentity.Principal(http)is{}p&&policy.RoleFor(p,"library:synthetic")>=AccessRole.Contributor,IdentityEnabled=true,Ui="product",McpEnabled=true,NetworkAuthority=null,BusinessExample=false,ActivityJournal=false};
  ProductEndpoints.Map(app,ctx);McpHttpEndpoint.Map(app,ctx);await app.StartAsync();
@@ -45,10 +45,26 @@ static async Task Run(string output) {
  var product=await readerClient.GetAsync("/api/product");Check("reader-product-permitted",product.StatusCode==HttpStatusCode.OK);var json=JsonDocument.Parse(await product.Content.ReadAsStringAsync());Check("reader-cannot-configure",!json.RootElement.GetProperty("can").GetProperty("configure").GetBoolean());
  foreach(var route in new[]{"/api/settings","/api/connect","/api/documents"})Check("reader-admin-denied-"+route,(await readerClient.GetAsync(route)).StatusCode==HttpStatusCode.Forbidden);
  Check("windows-admin-settings-permitted",(await admin.GetAsync("/api/settings")).StatusCode==HttpStatusCode.OK);
+ var(contributor,contributorToken)=credentials.Issue(new("f7-synthetic-contributor",[new("library:synthetic","contributor")],1),"synthetic-owner",DateTimeOffset.UtcNow);
+ using var contributorClient=new HttpClient{BaseAddress=new(origin)};contributorClient.DefaultRequestHeaders.Authorization=new("Bearer",contributorToken);
+ var contributorProduct=JsonDocument.Parse(await contributorClient.GetStringAsync("/api/product")).RootElement.GetProperty("can");
+ Check("contributor-documents-without-administration",contributorProduct.GetProperty("documents").GetBoolean()&&!contributorProduct.GetProperty("configure").GetBoolean()&&!contributorProduct.GetProperty("advanced").GetBoolean());
+ foreach(var route in new[]{"/api/settings","/api/connect"})Check("contributor-admin-denied-"+route,(await contributorClient.GetAsync(route)).StatusCode==HttpStatusCode.Forbidden);
+ if(Environment.GetEnvironmentVariable("RAG_MENU_EDGE_QA")=="1"){
+  var start=new System.Diagnostics.ProcessStartInfo("node"){UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true};
+  start.ArgumentList.Add(Path.Combine(Directory.GetCurrentDirectory(),"tests/Rag.F7.Product.Tests/menu-edge.cjs"));start.ArgumentList.Add(origin);start.ArgumentList.Add(Path.Combine(root,"menu-edge"));
+  using var child=System.Diagnostics.Process.Start(start)!;
+  await child.StandardInput.WriteAsync(JsonSerializer.Serialize(new{reader=token,contributor=contributorToken,administrator=(string?)null}));child.StandardInput.Close();
+  var stdout=child.StandardOutput.ReadToEndAsync();var stderr=child.StandardError.ReadToEndAsync();
+  using var deadline=new CancellationTokenSource(TimeSpan.FromMinutes(4));
+  try{await child.WaitForExitAsync(deadline.Token);}catch{if(!child.HasExited)child.Kill(entireProcessTree:true);throw;}
+  File.WriteAllText(Path.Combine(root,"menu-edge.log"),(await stdout)+(await stderr));Check("real-role-menu-Edge",child.ExitCode==0);
+ }
+
  async Task<JsonElement> Rpc(string method,object? param=null){var response=await readerClient.PostAsJsonAsync("/mcp",new{jsonrpc="2.0",id=1,method,@params=param});Check("MCP-HTTP-reader-"+method,response.StatusCode==HttpStatusCode.OK);return JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.Clone();}
  var init=await Rpc("initialize",new{protocolVersion="2025-06-18",capabilities=new{},clientInfo=new{name="f7-local-test",version="1"}});Check("MCP-HTTP-initialize-version",init.GetProperty("result").GetProperty("protocolVersion").GetString()=="2025-06-18");
  var list=await Rpc("tools/list");Check("MCP-HTTP-only-four-read-tools",list.GetProperty("result").GetProperty("tools").GetArrayLength()==4);
- var docs=await Rpc("tools/call",new{name="rag_list_documents",arguments=new{}});Check("MCP-HTTP-no-library-honest-empty",docs.GetProperty("result").GetProperty("structuredContent").GetProperty("documents").GetArrayLength()==0);
+ var docs=await Rpc("tools/call",new{name="rag_list_documents",arguments=new{}});Check("MCP-HTTP-empty-library-honest-empty",docs.GetProperty("result").GetProperty("structuredContent").GetProperty("documents").GetArrayLength()==0);
  var unsupported=await Rpc("tools/call",new{name="admin_update",arguments=new{}});Check("MCP-HTTP-no-admin-tool",unsupported.GetProperty("result").GetProperty("isError").GetBoolean());
  Check("Windows-session-cannot-substitute-MCP-bearer",(await admin.PostAsJsonAsync("/mcp",new{jsonrpc="2.0",id=1,method="tools/list"})).StatusCode==HttpStatusCode.Unauthorized);
  Check("MCP-DELETE-not-reader-operation",AccessRouteClassifier.Classify(null,"DELETE")!=AccessRole.Reader);

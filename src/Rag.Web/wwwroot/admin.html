@@ -6,16 +6,27 @@
   <title>Administración · RAG</title>
   <link rel="stylesheet" href="/app.css">
   <link rel="stylesheet" href="/admin-directory.css">
+  <link rel="stylesheet" href="/product.css">
+  <script defer src="/product-shell.js"></script>
   <script defer src="/admin-directory.js"></script>
   <script defer src="/points-source-admin.js"></script>
   <script defer src="/admin.js"></script>
 </head>
-<body class="admin-shell">
-  <a class="skip" href="#admin-root">Saltar al contenido</a>
-  <main id="admin-root" class="page-intro" tabindex="-1">
+<body>
+  <a class="skip" href="#administration-options">Saltar al contenido</a>
+  <aside class="rail" id="product-rail"></aside>
+  <main>
+    <div id="product-notices"></div>
+    <header class="page-intro">
     <p><a href="/">Volver al RAG</a></p>
     <h1>Administración</h1>
-    <p>Configura el espacio y vuelve a Consulta para preguntar. Cada mantenimiento conserva sus controles de acceso.</p>
+    <p>Configuración, conexión MCP y herramientas del espacio, según tus permisos.</p>
+    </header>
+    <div id="administration-options" tabindex="-1"></div>
+    <details id="administration-maintenance" hidden>
+      <summary>Mantenimientos, identidad y permisos</summary>
+      <div id="admin-root"></div>
+    </details>
   </main>
 </body>
 </html>

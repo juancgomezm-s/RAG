@@ -29,3 +29,22 @@ node tests/Rag.Pilot.Forms.Tests/run.cjs artifacts/f6-regression after
 Ejecutar los arneses de navegador secuencialmente. Resultado de integración: Puntos 45/45; PDF 39/39; F6 32/32. El PDF histórico sustituido conserva el rechazo explícito de la política, nunca redirige silenciosamente a otra versión. Las fuentes subidas se resuelven por evidencia/publicación a su ruta publicada completa, sin ACL por coincidencia de nombre. La preparación visual reutiliza el flujo existente al publicar; abrir Preguntar no genera figuras.
 
 No acredita proveedor empresarial, inferencia generativa, cliente MCP remoto físico, Server 2016 ni aceptación F2/F6/F7. No activa red, no instala confianza TLS, no despliega 5079 ni genera instalador. F7-H6 (capacidad/almacenamiento) sigue pendiente.
+
+## Menú de tres destinos (3-dic)
+
+Desde Main `99e1a57`, la barra de producto agrupa cinco entradas en Preguntar, Documentos y Administración. Se reutiliza `admin.html`; Configuración, conexión MCP HTTP y herramientas avanzadas siguen en sus rutas originales. Cada enlace depende de su propia capacidad, sin exigir `can.configure` para entrar al destino común. El directorio de mantenimientos se conserva plegado para administración avanzada; sus enlaces apuntan explícitamente a `index.html`, porque la raíz abre Preguntar. La guía MCP STDIO sigue siendo una función distinta de la conexión HTTP. No se fusionaron las herramientas de consulta del banco avanzado, cuyos destinos son distintos.
+
+Para incluir el recorrido de roles en el control C# anterior:
+
+```powershell
+$env:RAG_MENU_EDGE_QA = '1'
+try {
+  dotnet artifacts/bin/Rag.F7.Product.Tests/Release/net10.0/Rag.IntegrationTests.dll artifacts/menu-access
+} finally {
+  Remove-Item Env:RAG_MENU_EDGE_QA
+}
+```
+
+`menu-edge.cjs` es lanzado por el host de ensayo y recibe sus credenciales efímeras por stdin, sin archivos de tokens ni argumentos secretos. Prueba lector/aportador con Bearer y administrador con Negotiate de Windows en loopback. El permiso de autenticación automática se limita al perfil Edge propio y a `127.0.0.1`. No cambia la política del equipo ni del servidor. Las ocho combinaciones de `configure/connect/advanced` se prueban interceptando únicamente la respuesta `/api/product` del host de ensayo: son controles de presentación independientes de los rechazos reales de API.
+
+Cobertura: 60 controles Edge (1440×1000 y 390×844 emulado), teclado Tab/Enter, `aria-current`, rutas anteriores, ausencia de desbordes y capacidades parciales. El control C# añade tres verificaciones del aportador y una del recorrido Edge a las 20 anteriores. El flujo completo de producto cubre además entrada a herramientas desde Administración, ausencia de destinos duplicados en su menú y apertura del enlace guardado de fidelización dentro del bloque plegable. Se conservan las capturas y recibos en la salida local elegida, fuera de Git. El móvil es emulado; no acredita un teléfono físico.

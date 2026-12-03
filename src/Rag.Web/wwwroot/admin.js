@@ -144,5 +144,22 @@ async function startAdmin(root) {
   search.addEventListener("click", () => void loadActivity(true)); more.addEventListener("click", () => void loadActivity(false));
   activity.append(...Object.values(filters), search, rows, more); await loadActivity(true);
 }
-if (typeof document !== "undefined" && document.getElementById && document.getElementById("admin-root")) void startAdmin(document.getElementById("admin-root"));
+if (typeof document !== "undefined" && document.getElementById && document.getElementById("admin-root")) {
+  const root = document.getElementById("admin-root");
+  if (typeof window !== "undefined" && window.ragProduct) void window.ragProduct.then(product => {
+    if (!product?.can?.advanced) return;
+    const maintenance = document.getElementById("administration-maintenance");
+    if (maintenance) maintenance.hidden = false;
+    void startAdmin(root).then(() => {
+      function revealLinkedSection() {
+        let id; try { id = decodeURIComponent(location.hash.slice(1)); } catch { return; }
+        const target = id && document.getElementById(id);
+        if (maintenance && target && root.contains(target)) maintenance.open = true;
+      }
+      revealLinkedSection();
+      window.addEventListener("hashchange", revealLinkedSection);
+    });
+  });
+  else void startAdmin(root);
+}
 if (typeof module !== "undefined") module.exports = { parseBatchGrants, describePolicyChange, roleLabel };

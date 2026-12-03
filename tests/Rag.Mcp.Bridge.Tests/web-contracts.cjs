@@ -16,12 +16,13 @@ check('loopback-mode-retained',()=>assert.equal(mcpClientConfiguration('http://1
 check('variable-is-name-not-secret',()=>assert.throws(()=>mcpClientConfiguration('https://rag.example.test','bridge.exe','Bearer private token')));
 check('all-directory-destinations-local-and-unique',()=>{
  assert.equal(new Set(adminDestinations.map(x=>x[0])).size,adminDestinations.length);
- for(const [,title,href,description,permission] of adminDestinations){assert.ok(title&&description&&permission);assert.ok(href.startsWith('/')&&!href.startsWith('//'));}
+ for(const [,title,href,description,permission] of adminDestinations){assert.ok(title&&description&&permission);assert.ok((href.startsWith('/')&&!href.startsWith('//'))||href.startsWith('#'));
+  assert.equal(new URL(href,'http://127.0.0.1').origin,'http://127.0.0.1');}
 });
 check('directory-reuses-each-existing-maintenance',()=>{
  const html=fs.readFileSync(path.join(base,'index.html'),'utf8');
  for(const type of ['documentos','codigo','repositorios','bases-remotas','conectores','inferencia','auditoria','estado']){
-  assert.ok(adminDestinations.some(x=>x[2]==='/#mantenimientos?tipo='+type));assert.ok(html.includes('data-maintenance-section="'+type+'"'));
+  assert.ok(adminDestinations.some(x=>x[2]==='/index.html#mantenimientos?tipo='+type));assert.ok(html.includes('data-maintenance-section="'+type+'"'));
  }
 });
 check('query-controls-preserved-without-default-advanced-form',()=>{

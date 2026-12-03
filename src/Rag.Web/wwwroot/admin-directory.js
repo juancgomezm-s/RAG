@@ -2,21 +2,21 @@
 // Navigation only. Every target API retains its own server-side authorization.
 const adminDestinations = [
   ["fidelizacion", "Fuente de fidelización", "#points-source-readiness", "Disponibilidad declarada, cobertura y coherencia de corte antes de consultar.", "Administrador. Verificación de datos sólo para el control sintético cerrado."],
-  ["documentos", "Documentos e indexación", "/#mantenimientos?tipo=documentos", "Alta, metadatos, permisos, publicación y reingesta.", "Contribuidor para contenido; administrador para acceso y esquema."],
-  ["conectores", "Conectores y conexión", "/#mantenimientos?tipo=conectores", "Configurar referencias de credenciales, probar conexión, descubrir y sincronizar.", "Administrador para configuración; sincronización según permisos del servidor."],
-  ["codigo", "Fuentes de código", "/#mantenimientos?tipo=codigo", "Fuentes autorizadas, perfil efectivo, carga y actualización.", "Administrador para altas; contribuidor para análisis."],
-  ["repositorios", "Repositorios", "/#mantenimientos?tipo=repositorios", "Registrar y revisar una versión antes de incorporarla.", "Administrador para registro; sincronización habilitada por el host."],
-  ["bases-remotas", "Bases y consultas aprobadas", "/#mantenimientos?tipo=bases-remotas", "Perfiles, límites, preflight y catálogos de solo lectura.", "Administrador para perfiles. SQL, driver, TLS y secretos se configuran en el host."],
-  ["inferencia", "Motor de respuesta y embeddings", "/#mantenimientos?tipo=inferencia", "Probar, aplicar o restaurar perfiles; revisar el efecto de reindexar.", "Administrador. Las claves se referencian por nombre de variable."],
-  ["fuentes", "Inventario de fuentes", "/#fuentes", "Estado de las fuentes y documentos consultables.", "Lectura según permisos de cada fuente."],
+  ["documentos", "Documentos e indexación", "/index.html#mantenimientos?tipo=documentos", "Alta, metadatos, permisos, publicación y reingesta.", "Contribuidor para contenido; administrador para acceso y esquema."],
+  ["conectores", "Conectores y conexión", "/index.html#mantenimientos?tipo=conectores", "Configurar referencias de credenciales, probar conexión, descubrir y sincronizar.", "Administrador para configuración; sincronización según permisos del servidor."],
+  ["codigo", "Fuentes de código", "/index.html#mantenimientos?tipo=codigo", "Fuentes autorizadas, perfil efectivo, carga y actualización.", "Administrador para altas; contribuidor para análisis."],
+  ["repositorios", "Repositorios", "/index.html#mantenimientos?tipo=repositorios", "Registrar y revisar una versión antes de incorporarla.", "Administrador para registro; sincronización habilitada por el host."],
+  ["bases-remotas", "Bases y consultas aprobadas", "/index.html#mantenimientos?tipo=bases-remotas", "Perfiles, límites, preflight y catálogos de solo lectura.", "Administrador para perfiles. SQL, driver, TLS y secretos se configuran en el host."],
+  ["inferencia", "Motor de respuesta y embeddings", "/index.html#mantenimientos?tipo=inferencia", "Probar, aplicar o restaurar perfiles; revisar el efecto de reindexar.", "Administrador. Las claves se referencian por nombre de variable."],
+  ["fuentes", "Inventario de fuentes", "/index.html#fuentes", "Estado de las fuentes y documentos consultables.", "Lectura según permisos de cada fuente."],
   ["espacios", "Espacios y experiencias", "/setup.html", "Alta de espacios; agentes y experiencias en Estudio.", "Administrador para configuración."],
   ["estudio", "Estudio", "/studio.html", "Agentes y experiencias que usan fuentes publicadas.", "Lectura o administración según la operación."],
   ["flujos", "Flujos", "/flows.html", "Diseñar y publicar secuencias con los controles del espacio.", "Administrador para configuración."],
   ["invitaciones", "Invitaciones", "/invitations-admin.html", "Crear y cancelar invitaciones con revisión previa.", "Administrador; cada persona acepta sus propias invitaciones."],
   ["piloto", "Piloto y retención", "/pilot.html", "Objetivos, incidencias, mediciones y política de retención.", "Administrador; no cambia la red ni restaura el estado automáticamente."],
-  ["auditoria", "Auditoría y recuperación", "/#mantenimientos?tipo=auditoria", "Actividad de operaciones y respaldo local.", "Administrador. Restaurar requiere intervención local controlada."],
-  ["estado", "Estado operativo", "/#mantenimientos?tipo=estado", "Revisar disponibilidad declarada y pendientes del espacio.", "No sustituye una prueba de conexión o una consulta."],
-  ["mcp", "MCP para otro equipo", "/mcp.html", "Configuración STDIO del cliente, origen HTTPS y credencial de lectura.", "La conexión y la confianza TLS se preparan fuera de la consulta."]
+  ["auditoria", "Auditoría y recuperación", "/index.html#mantenimientos?tipo=auditoria", "Actividad de operaciones y respaldo local.", "Administrador. Restaurar requiere intervención local controlada."],
+  ["estado", "Estado operativo", "/index.html#mantenimientos?tipo=estado", "Revisar disponibilidad declarada y pendientes del espacio.", "No sustituye una prueba de conexión o una consulta."],
+  ["mcp", "MCP STDIO (guía del cliente)", "/mcp.html", "Configuración STDIO del cliente, origen HTTPS y credencial de lectura.", "La conexión y la confianza TLS se preparan fuera de la consulta."]
 ];
 function renderAdminDirectory(root) {
   const section = document.createElement("section"); section.id = "admin-directory";

@@ -24,9 +24,9 @@ const clickText=async (selector,text)=>ev(`(()=>{const b=[...document.querySelec
  ws=new WebSocket(tabs.find(t=>t.type==='page').webSocketDebuggerUrl);await new Promise((r,j)=>{ws.onopen=r;ws.onerror=j;});
  ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.id){const p=pending.get(m.id);pending.delete(m.id);if(p)m.error?p.reject(Error(m.error.message)):p.resolve(m.result);}else if(m.method==='Runtime.exceptionThrown')errors.push(m.params.exceptionDetails.text);};
  await cdp('Page.enable');await cdp('Runtime.enable');await cdp('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
- await cdp('Page.navigate',{url:origin});await until("!document.querySelector('#reload')?.disabled&&!!document.querySelector('#query-options, .query-options')");
+ await cdp('Page.navigate',{url:origin+'/index.html'});await until("!document.querySelector('#reload')?.disabled&&!!document.querySelector('#query-options, .query-options')");
  check('advanced-options-folded-and-query-action-visible',await ev("!document.querySelector('.query-options').open&&document.querySelector('#submit').getBoundingClientRect().height>0"));
- await ev("document.querySelector('a[href=\"/admin.html\"]').click()");await until("document.querySelectorAll('#admin-directory a').length>=15");
+ await ev("document.querySelector('a[href=\"/admin.html\"]').click()");await until("document.querySelectorAll('#admin-directory a').length>=15");await ev("document.querySelector('#administration-maintenance').open=true;true");
  check('one-directory-has-existing-maintenance-links',await ev("['documentos','conectores','inferencia','bases-remotas','mcp'].every(x=>document.querySelector('[data-maintenance='+x+']'))"));
  await shot('admin-desktop');
  await ev("document.querySelector('[data-maintenance=conectores]').click()");await until("[...document.querySelectorAll('#connectors-maintenance button')].some(b=>b.textContent==='Nueva fuente')");
@@ -39,7 +39,7 @@ const clickText=async (selector,text)=>ev(`(()=>{const b=[...document.querySelec
  const runs=await(await fetch(origin+'/api/connectors/qa-admin-smoke/runs')).json();
  check('connector-created-and-connection-tested-through-UI',JSON.stringify(runs).includes('Succeeded'));
  await shot('connector-test');
- await cdp('Page.navigate',{url:origin+'/admin.html'});await until("!!document.querySelector('[data-maintenance=inferencia]')");await ev("document.querySelector('[data-maintenance=inferencia]').click()");
+ await cdp('Page.navigate',{url:origin+'/admin.html'});await until("!!document.querySelector('[data-maintenance=inferencia]')");await ev("document.querySelector('#administration-maintenance').open=true;true");await ev("document.querySelector('[data-maintenance=inferencia]').click()");
  await until("document.querySelectorAll('[data-inference-kind]').length===2");
  check('both-inference-maintenance-cards-visible',true);
  await ev("document.querySelector('[data-inference-kind=generation] button').click()");await until("!!document.querySelector('#inference-form [name=model]')");
@@ -49,7 +49,7 @@ const clickText=async (selector,text)=>ev(`(()=>{const b=[...document.querySelec
  await ev("document.querySelector('#mcp-origin').value='https://rag.example.test:5443';document.querySelector('#mcp-config-form button[type=submit]').click()");
  check('mcp-configuration-generated-through-form',await ev("document.querySelector('#mcp-config-output').textContent.includes('2025-11-25')&&!JSON.parse(document.querySelector('#mcp-config-output').textContent).mcpServers.rag.env"));
  await shot('mcp-configuration');
- await cdp('Page.navigate',{url:origin+'/#consulta'});await until("document.querySelector('#common-query-sources')?.hidden===false");await ev("document.querySelector('#query-business-tab').click()");
+ await cdp('Page.navigate',{url:origin+'/index.html#consulta'});await until("document.querySelector('#common-query-sources')?.hidden===false");await ev("document.querySelector('#query-business-tab').click()");
  await until("document.querySelector('#operations-root')?.hidden===false");
  check('business-and-documents-share-query-entry',await ev("document.querySelector('#document-query').hidden&&document.querySelector('#operations-root').innerText.includes('solo lectura')"));
  await ev("(()=>{const root=document.querySelector('#operations-root');const s=root.querySelector('select');s.value='customer.points';s.dispatchEvent(new Event('change'));const customer=root.querySelector('input[name=customer]');customer.value='C001';customer.dispatchEvent(new Event('input',{bubbles:true}));[...root.querySelectorAll('button')].find(b=>b.textContent==='Consultar').click();return true})()");
@@ -60,9 +60,9 @@ const clickText=async (selector,text)=>ev(`(()=>{const b=[...document.querySelec
  await ev("(()=>{const root=document.querySelector('#operations-root');root.querySelector('input[name=customer]').value='C999';root.querySelector('input[name=customer]').dispatchEvent(new Event('input',{bubbles:true}));[...root.querySelectorAll('button')].find(b=>b.textContent==='Consultar').click();return true})()");
  await until("document.querySelector('#operations-root').innerText.includes('Sin registros')");check('absent-record-is-distinct-from-zero',await ev("!document.querySelector('#operations-root').innerText.includes('Cero confirmado')"));
  await cdp('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
- await cdp('Page.navigate',{url:origin+'/admin.html'});await until("document.querySelectorAll('#admin-directory a').length>=15");
+ await cdp('Page.navigate',{url:origin+'/admin.html'});await until("document.querySelectorAll('#admin-directory a').length>=15");await ev("document.querySelector('#administration-maintenance').open=true;true");
  check('admin-mobile-emulation-no-horizontal-overflow',await ev("document.documentElement.scrollWidth<=innerWidth+1"));await shot('admin-mobile-emulated');
- await cdp('Page.navigate',{url:origin+'/#consulta'});await until("!document.querySelector('#reload')?.disabled&&!!document.querySelector('#submit')");
+ await cdp('Page.navigate',{url:origin+'/index.html#consulta'});await until("!document.querySelector('#reload')?.disabled&&!!document.querySelector('#submit')");
  check('query-mobile-emulation-no-horizontal-overflow',await ev("document.documentElement.scrollWidth<=innerWidth+1"));await shot('query-mobile-emulated');
  check('no-browser-script-exceptions',errors.length===0);
  write('result.json',{passed:checks.length,failed:0,browser:await cdp('Browser.getVersion'),viewport:{desktop:'1440x1000',mobileEmulation:'390x844'},physicalPhone:false,connector:'synthetic in-memory origin only',business:'synthetic SQLite source only',origin});
