@@ -23,7 +23,7 @@ const clickText=async (selector,text)=>ev(`(()=>{const b=[...document.querySelec
  ws=new WebSocket(tabs.find(t=>t.type==='page').webSocketDebuggerUrl);await new Promise((r,j)=>{ws.onopen=r;ws.onerror=j;});
  ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.id){const p=pending.get(m.id);pending.delete(m.id);if(p)m.error?p.reject(Error(m.error.message)):p.resolve(m.result);}else if(m.method==='Runtime.exceptionThrown')errors.push(m.params.exceptionDetails.text);};
  await cdp('Page.enable');await cdp('Runtime.enable');await cdp('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
- await cdp('Page.navigate',{url:origin+'/#consulta'});await until("!!document.querySelector('#query')&&!document.querySelector('#reload').disabled&&typeof state!=='undefined'&&!!state.workspace");
+ await cdp('Page.navigate',{url:origin+'/index.html#consulta'});await until("!!document.querySelector('#query')&&!document.querySelector('#reload').disabled&&typeof state!=='undefined'&&!!state.workspace");
  await ev("document.querySelector('#query').value='¿Cuántos puntos tiene Juan Carlos, cómo los consiguió y cuál fue su último pedido?';document.querySelector('#query').dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('#submit').click();true");
  await until("!!document.querySelector('.points-answer')&&!document.querySelector('#submit').disabled");
  if(mode==='points'){

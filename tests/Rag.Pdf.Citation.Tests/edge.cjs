@@ -25,7 +25,7 @@ const clickText=async (selector,text)=>ev(`(()=>{const b=[...document.querySelec
  ws=new WebSocket(tabs.find(t=>t.type==='page').webSocketDebuggerUrl);await new Promise((r,j)=>{ws.onopen=r;ws.onerror=j;});
  ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.id){const p=pending.get(m.id);pending.delete(m.id);if(p)m.error?p.reject(Error(m.error.message)):p.resolve(m.result);}else if(m.method==='Runtime.exceptionThrown')errors.push(m.params.exceptionDetails.text);else if(m.method==='Network.requestWillBeSent'){const u=new URL(m.params.request.url);if(u.protocol==='http:'||u.protocol==='https:')requests.push({origin:u.origin,path:u.pathname});}};
  await cdp('Network.enable');await cdp('Page.enable');await cdp('Runtime.enable');await cdp('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
- await cdp('Page.navigate',{url:origin+'/#consulta'});
+ await cdp('Page.navigate',{url:origin+'/index.html#consulta'});
  await until("!!document.querySelector('#query')&&!document.querySelector('#reload').disabled&&typeof state!=='undefined'&&typeof state!=='undefined'&&!!state.workspace");
 
  const post=async(route,body)=>ev(`(async()=>{const r=await fetch(${JSON.stringify(route)},{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(${JSON.stringify(body)})});const value=await r.json();if(!r.ok)throw Error(JSON.stringify(value));return value})()`);
@@ -59,7 +59,7 @@ const clickText=async (selector,text)=>ev(`(()=>{const b=[...document.querySelec
  await cdp('Page.navigate',{url:origin+saved.wrapper});await until("document.querySelector('figure img')?.complete&&document.querySelector('figure img').naturalWidth>0");
  check('saved-page-before-change-has-exact-version',await ev(`document.body.innerText.includes(${JSON.stringify(saved.version)})&&document.body.innerText.includes('página 2')`));await shot('saved-v1-before-replacement');
  fs.copyFileSync(path.join(fixtures,'v2.pdf'),path.join(source,'catalogo.pdf'));
- await cdp('Page.navigate',{url:origin+'/#consulta'});await until("!!document.querySelector('#query')&&!document.querySelector('#reload').disabled&&typeof state!=='undefined'&&!!state.workspace");
+ await cdp('Page.navigate',{url:origin+'/index.html#consulta'});await until("!!document.querySelector('#query')&&!document.querySelector('#reload').disabled&&typeof state!=='undefined'&&!!state.workspace");
  const second=await post('/api/library/sync',{maxDocuments:1,prepareProductCards:true});check('v2-published-same-logical-document',second.outcome==='Published'&&second.library.publishedDocuments===1&&second.library.publishedId!==first.library.publishedId);
  await reload();await query();const fresh=await capture(manifest[1]);
  check('revision-page-and-figure-not-mixed',saved.page===2&&fresh.page===3&&saved.version!==fresh.version&&saved.figureSha256!==fresh.figureSha256&&saved.sourceSha256!==fresh.sourceSha256);
@@ -71,7 +71,7 @@ const clickText=async (selector,text)=>ev(`(()=>{const b=[...document.querySelec
  await cdp('Page.navigate',{url:origin+saved.wrapper});await until("document.body.innerText.includes('publicación anterior')");
  check('saved-link-displays-policy-error-in-Edge',await ev("!document.querySelector('img,object,embed,iframe')&&document.body.innerText.includes('sin un original equivalente verificable')"));await shot('saved-v1-policy-error');
  // Revoke via the existing scoped maintenance action. Each direct evidence request rechecks access.
- await cdp('Page.navigate',{url:origin+'/#consulta'});await until("!!document.querySelector('#query')&&!document.querySelector('#reload').disabled&&typeof state!=='undefined'&&!!state.workspace");
+ await cdp('Page.navigate',{url:origin+'/index.html#consulta'});await until("!!document.querySelector('#query')&&!document.querySelector('#reload').disabled&&typeof state!=='undefined'&&!!state.workspace");
  const overview=await(await fetch(origin+'/api/workspace')).json(),doc=overview.management.documents.find(d=>d.document.path==='catalogo.pdf');
  const revoked=await post('/api/library/access',{publicationId:overview.library.publishedId,resourceId:doc.document.resourceId,expectedAllowed:true,allowed:false});check('access-revoked-real-maintenance-route',revoked.accessibleDocuments===0);
  for(const [label,route] of [['citation',fresh.route],['wrapper',fresh.wrapper],['original',fresh.original],['image',fresh.image],['figures',fresh.route+'/figures?query=Prisma%20Control']]){
@@ -81,7 +81,7 @@ const clickText=async (selector,text)=>ev(`(()=>{const b=[...document.querySelec
  await cdp('Page.navigate',{url:origin+fresh.wrapper});await until("document.body.innerText.includes('Cita ajena')");check('revoked-saved-page-explicit-in-Edge',await ev("!document.querySelector('img,object,embed,iframe')&&!document.body.innerText.includes('ZX45')"));await shot('revoked-explicit-error');
 
  // Retirement is a separate eligibility policy, not the read-access flag.
- await cdp('Page.navigate',{url:origin+'/#consulta'});await until("!!document.querySelector('#query')&&!document.querySelector('#reload').disabled&&typeof state!=='undefined'&&!!state.workspace");
+ await cdp('Page.navigate',{url:origin+'/index.html#consulta'});await until("!!document.querySelector('#query')&&!document.querySelector('#reload').disabled&&typeof state!=='undefined'&&!!state.workspace");
  await post('/api/library/access',{publicationId:overview.library.publishedId,resourceId:doc.document.resourceId,expectedAllowed:false,allowed:true});
  check('regrant-restores-only-current-original',(await read(fresh.original)).status===200&&(await read(saved.original)).status===409);
  const maintain=async change=>{const preview=await post('/api/library/maintenance/preview',{change});return post('/api/library/maintenance/apply',{change,previewId:preview.id});};

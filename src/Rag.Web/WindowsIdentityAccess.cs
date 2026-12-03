@@ -159,11 +159,15 @@ internal static class AccessRouteClassifier
         // Conversaciones propias: preguntar y ordenar las propias es lectura; el servidor aísla por propietario.
         "/api/sessions", "/api/sessions/{id}/ask", "/api/sessions/{id}/rename", "/api/sessions/{id}/retire", "/api/sessions/{id}/restore", "/api/sessions/{id}/purge",
         // F5 UX-H5/H6: preguntar a un agente o experiencia publicados es lectura; el servidor aplica permisos y audiencias de la biblioteca.
-        "/api/agents/{id}/ask", "/api/experiences/{id}/ask"
+        "/api/agents/{id}/ask", "/api/experiences/{id}/ask",
+        // F7-H1/H4: la consulta de producto y el MCP por HTTP son lectura; el servidor aplica rol y audiencias.
+        "/api/ask", "/mcp"
     ];
     // Cambios de permisos, fuentes, configuración, respaldo, auditoría o catálogos publicados.
     private static readonly string[] AdministratorPatterns =
     [
+        // F7: visibilidad de documentos, configuración en pantalla y conexión de clientes MCP.
+        "/api/documents/{resourceId}/visibility", "/api/settings", "/api/settings/preview", "/api/settings/apply", "/api/connect",
         "/api/library/access", "/api/library/read-audiences", "/api/library/tag-sets/define", "/api/library/schema/preview", "/api/library/schema/apply", "/api/connectors", "/api/connectors/{id}", "/api/connectors/{id}/state", "/api/connectors/{id}/documents/access",
         "/api/inference", "/api/inference/apply", "/api/inference/reset", "/api/workspace-backup/{operation}", "/api/managed-code/change",
         "/api/repository-code/registration/preview", "/api/repository-code/registration/confirm", "/api/operations-audit",

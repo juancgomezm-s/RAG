@@ -12,6 +12,7 @@
   <script defer src="/operations-nav.js"></script>
   <script defer src="/operations.js"></script>
   <script defer src="/common-query.js"></script>
+  <script defer src="/workbench-nav.js"></script>
   <script defer src="/identity-status.js"></script>
   <script defer src="/library-catalog.js"></script>
   <script defer src="/code-evaluation-review.js"></script>
@@ -94,17 +95,41 @@
   <a class="skip" href="#main">Saltar al contenido</a>
   <aside class="rail" aria-label="Espacio de trabajo">
     <div class="brand"><span class="brand-mark" aria-hidden="true">R</span><span>RAG <small>Mesa de conocimiento</small></span></div>
-    <nav aria-label="Secciones">
-      <a href="#consulta" data-nav="consulta" aria-current="page">Consulta</a>
-      <a id="points-example-nav" href="/points-example" hidden>Puntos (ejemplo ficticio)</a>
-      <a href="/admin.html">Administración</a>
-      <a href="/resources.html">Recursos</a>
-      <a href="/invitation">Mis invitaciones</a>
-      <a id="knowledge-nav" href="#conocimiento" data-nav="conocimiento" hidden>Conocimiento</a>
-      <a href="#revision" data-nav="revision">Revisión</a>
-      <a href="#campanas" data-nav="campanas">Campañas</a>
-      <a href="#fuentes" data-nav="fuentes">Fuentes</a>
-      <a href="#actividad" data-nav="actividad">Actividad</a>
+    <nav aria-label="Secciones" class="rail-groups">
+      <a href="/ask.html" id="product-home-nav">Inicio: Preguntar</a>
+      <details class="rail-group" data-rail-group="consultar">
+        <summary>Consultar</summary>
+        <a href="#consulta" data-nav="consulta" aria-current="page">Consulta</a>
+        <a href="/reader.html">Preguntar (lector)</a>
+        <a id="knowledge-nav" href="#conocimiento" data-nav="conocimiento" hidden>Conocimiento</a>
+      </details>
+      <details class="rail-group" data-rail-group="revisar">
+        <summary>Revisar</summary>
+        <a href="#revision" data-nav="revision">Revisión</a>
+        <a href="#campanas" data-nav="campanas">Campañas</a>
+      </details>
+      <details class="rail-group" data-rail-group="fuentes">
+        <summary>Fuentes y datos</summary>
+        <a href="#fuentes" data-nav="fuentes">Fuentes</a>
+        <a href="#mantenimientos" data-nav="mantenimientos">Mantenimientos</a>
+        <a href="/resources.html">Recursos</a>
+        <a href="/setup.html">Alta de espacio</a>
+      </details>
+      <details class="rail-group" data-rail-group="automatizar">
+        <summary>Automatizar</summary>
+        <a href="/studio.html">Agentes y experiencias</a>
+        <a href="/flows.html">Flujos</a>
+        <a id="operations-nav" href="/operations.html" hidden>Operaciones (ejemplo ficticio)</a>
+        <a id="points-example-nav" href="/points-example" hidden>Puntos (ejemplo ficticio)</a>
+      </details>
+      <details class="rail-group" data-rail-group="administrar">
+        <summary>Administrar</summary>
+        <a href="/admin.html">Administración</a>
+        <a href="/invitations-admin.html" data-identity-only>Invitaciones</a>
+        <a href="/invitation" data-identity-only>Mis invitaciones</a>
+        <a href="/pilot.html">Piloto</a>
+        <a href="#actividad" data-nav="actividad">Actividad</a>
+      </details>
     </nav>
     <div class="rail-footer"><span class="local-dot" aria-hidden="true"></span> <span id="workspace-kind">Espacio local</span></div>
   </aside>

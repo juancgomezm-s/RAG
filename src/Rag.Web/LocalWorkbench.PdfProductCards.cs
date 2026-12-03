@@ -60,6 +60,11 @@ internal sealed partial class LocalWorkbench
             "Preparar fichas requiere gestión y Docling configurado.");
         var synced=await SyncAsync(input,token);
         if(!input.PrepareProductCards)return synced;
+        var prepared=await PrepareCurrentPdfCardsAsync(synced,token);
+        return new{synced.Outcome,synced.Library,pdfPreparation=prepared};
+    }
+    private async Task<List<PdfPreparationItem>> PrepareCurrentPdfCardsAsync(DocumentLibrarySyncReport synced,CancellationToken token)
+    {
         var prepared=new List<PdfPreparationItem>();
         if(synced.Outcome is LibrarySyncOutcome.Published or LibrarySyncOutcome.Unchanged){
             var admin=_workspace.GetDocumentLibraryAdministration(_library!)!;
@@ -83,6 +88,6 @@ internal sealed partial class LocalWorkbench
                 }catch(InvalidOperationException){prepared.Add(new(row.Document.Path,"Failed",0,false));}
             }
         }
-        return new{synced.Outcome,synced.Library,pdfPreparation=prepared};
+        return prepared;
     }
 }

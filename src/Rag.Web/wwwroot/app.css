@@ -46,6 +46,13 @@ button:disabled, select:disabled { opacity: .6; cursor: default; }
 .rail nav a { display: block; color: var(--rail-text); border-radius: .65rem; padding: .55rem .8rem; text-decoration: none; }
 .rail nav a:hover { background: var(--rail-hover); }
 .rail nav [aria-current] { background: var(--accent-bg); color: var(--accent); font-weight: 750; }
+.rail-group { display: flex; flex-direction: column; gap: .2rem; }
+.rail-group > summary { cursor: pointer; list-style: none; color: var(--rail-muted); font-size: .78rem; font-weight: 750; letter-spacing: .06em; text-transform: uppercase; border-radius: .65rem; padding: .5rem .8rem; }
+.rail-group > summary::-webkit-details-marker { display: none; }
+.rail-group > summary::after { content: "+"; float: right; font-weight: 600; }
+.rail-group[open] > summary::after { content: "−"; }
+.rail-group > summary:hover { background: var(--rail-hover); color: var(--rail-text); }
+.rail-group > a { padding-left: 1.3rem; }
 .rail-footer { margin-top: auto; color: var(--rail-muted); font-size: .82rem; }
 .local-dot { display: inline-block; width: .5rem; height: .5rem; border-radius: 50%; background: var(--accent-mark-bg); margin-right: .25rem; }
 main { min-width: 0; padding: 0 clamp(1rem, 3vw, 3.3rem) 3rem; }
@@ -351,6 +358,7 @@ td { overflow-wrap: anywhere; }
   body { grid-template-columns: 1fr; }
   .rail { gap: .65rem; padding: .7rem 1rem; }
   .rail nav { flex-direction: row; flex-wrap: wrap; }
+  .rail-group > a { padding-left: .8rem; }
   .rail-footer { display: none; }
 }
 @media (max-width: 43rem) {

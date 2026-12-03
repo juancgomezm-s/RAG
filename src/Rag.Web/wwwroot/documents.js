@@ -1,0 +1,112 @@
+"use strict";
+// F7-H2: alta de documentos en un paso. Subir (o dejar archivos en la carpeta), revisar una sola vista previa y publicar.
+// Los límites se muestran antes de subir; los documentos nuevos quedan visibles si quien publica lo elige.
+(async function () {
+  const root = document.getElementById("documents-root");
+  if (!root) return;
+  const el = window.ragEl;
+  const product = await window.ragProduct;
+  const status = el("p", { class: "compact muted", role: "status", "aria-live": "polite" });
+  const mib = (bytes) => (bytes / 1048576).toLocaleString("es-MX", { maximumFractionDigits: 1 }) + " MiB";
+  const kib = (bytes) => bytes < 1048576 ? Math.max(1, Math.round(bytes / 1024)) + " KiB" : mib(bytes);
+  if (!product) { root.append(el("p", { class: "product-notice warning", text: "No se pudo conectar con RAG. Recarga la página." })); return; }
+  if (!product.can.documents) { root.append(el("p", { class: "product-notice warning", text: "Tu cuenta no puede aportar documentos en esta biblioteca." })); return; }
+  const isAdmin = product.user.role === "administrator";
+
+  function post(path, body) { return uxFetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}) }); }
+
+  async function render(message) {
+    const r = await uxFetch("/api/documents");
+    root.replaceChildren(status);
+    status.textContent = message ?? "";
+    if (r.outcome.kind !== "ok") { root.append(el("p", { class: "product-notice warning", text: r.outcome.message })); return; }
+    const data = r.value;
+    if (!data.manageable) { root.append(el("p", { class: "product-notice warning", text: data.notice })); return; }
+
+    // Subir archivos.
+    const limits = data.limits;
+    const input = el("input", { type: "file", id: "doc-files", multiple: true, accept: limits.extensions.join(",") });
+    const upload = el("button", { type: "button", text: "Subir archivos", disabled: true });
+    const drop = el("div", { class: "doc-drop" },
+      el("p", {}, el("strong", { text: "Arrastra archivos aquí" }), " o elígelos:"), input,
+      el("p", { class: "compact muted", text: `Formatos: ${limits.extensions.join(" ")}. Hasta ${limits.maxDocuments} documentos de hasta ${mib(limits.maxFileBytes)} cada uno. ` +
+        (data.remaining > 0 ? `Quedan ${data.remaining} lugares.` : "La biblioteca está llena: retira archivos de la carpeta para añadir otros.") }),
+      upload);
+    let chosen = [];
+    function choose(files) {
+      chosen = [...files];
+      const problems = [];
+      if (chosen.length > data.remaining) problems.push(`Elegiste ${chosen.length} archivos y quedan ${data.remaining} lugares.`);
+      const big = chosen.filter((f) => f.size > limits.maxFileBytes).map((f) => f.name);
+      if (big.length) problems.push(`Superan ${mib(limits.maxFileBytes)}: ${big.join(", ")}.`);
+      const bad = chosen.filter((f) => !limits.extensions.some((e) => f.name.toLowerCase().endsWith(e))).map((f) => f.name);
+      if (bad.length) problems.push(`Formato no admitido: ${bad.join(", ")}.`);
+      upload.disabled = chosen.length === 0 || problems.length > 0;
+      status.textContent = problems.length ? problems.join(" ") : chosen.length ? `${chosen.length} archivo(s) listos para subir.` : "";
+    }
+    input.addEventListener("change", () => choose(input.files));
+    drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("dragging"); });
+    drop.addEventListener("dragleave", () => drop.classList.remove("dragging"));
+    drop.addEventListener("drop", (e) => { e.preventDefault(); drop.classList.remove("dragging"); choose(e.dataTransfer.files); });
+    upload.addEventListener("click", async () => {
+      upload.disabled = true; status.textContent = "Subiendo…";
+      const form = new FormData();
+      for (const f of chosen) form.append("files", f, f.name);
+      form.append("language", (navigator.language || "es").split("-")[0]);
+      const u = await uxFetch("/api/documents/upload", { method: "POST", body: form });
+      if (u.outcome.kind !== "ok") { status.textContent = u.outcome.message; upload.disabled = false; return; }
+      await render(`Subidos: ${u.value.uploaded.join(", ")}. Revisa la vista previa y publica.`);
+    });
+    root.append(el("section", { class: "doc-section", "aria-labelledby": "doc-upload-title" }, el("h2", { id: "doc-upload-title", text: "Añadir documentos" }), drop));
+
+    // Vista previa única y publicación.
+    const planBox = el("section", { class: "doc-section panel doc-plan", "aria-labelledby": "doc-plan-title" }, el("h2", { id: "doc-plan-title", text: "Publicar" }));
+    root.append(planBox);
+    if (data.problem) planBox.append(el("p", { class: "product-notice warning", text: data.problem }));
+    else {
+      const p = await post("/api/documents/plan");
+      if (p.outcome.kind !== "ok") planBox.append(el("p", { class: "product-notice warning", text: p.outcome.message }));
+      else if (p.value.nothing) planBox.append(el("p", { class: "muted", text: p.value.summary }));
+      else {
+        const plan = p.value;
+        planBox.append(el("p", { text: plan.summary }));
+        const lists = [["Nuevos", plan.add], ["Actualizados", plan.update], ["Se retiran", plan.remove]];
+        for (const [label, items] of lists) if (items.length) planBox.append(el("p", { class: "compact" }, el("strong", { text: label + ": " }), items.map((x) => x.split("/").pop()).join(", ")));
+        const visible = el("input", { type: "checkbox", id: "doc-visible", checked: isAdmin, disabled: !isAdmin });
+        if (plan.add.length) planBox.append(el("label", { class: "settings-check", for: "doc-visible" }, visible, "Los documentos nuevos quedan visibles para los lectores al publicar"),
+          isAdmin ? null : el("p", { class: "compact muted", text: "Un administrador decidirá cuándo hacerlos visibles." }));
+        const publish = el("button", { type: "button", text: "Publicar" });
+        planBox.append(el("div", { class: "settings-actions" }, publish));
+        publish.addEventListener("click", async () => {
+          publish.disabled = true; status.textContent = "Publicando… puede tardar unos segundos por documento.";
+          const res = await post("/api/documents/publish", { planId: plan.planId, visible: plan.add.length ? visible.checked : false });
+          if (res.outcome.kind !== "ok") { status.textContent = res.outcome.message; publish.disabled = false; return; }
+          await render(res.value.message);
+        });
+      }
+    }
+
+    // Documentos publicados.
+    const table = el("table", { class: "doc-table" });
+    table.append(el("thead", {}, el("tr", {}, el("th", { text: "Documento" }), el("th", { text: "Tamaño" }), el("th", { text: "Para los lectores" }), isAdmin ? el("th", { text: "Acción" }) : null)));
+    const body = el("tbody");
+    for (const d of data.published) {
+      const row = el("tr", {}, el("td", { text: d.path }), el("td", { text: kib(d.bytes) }),
+        el("td", {}, el("span", { class: "doc-badge" + (d.visible ? "" : " hidden-doc"), text: d.visible ? "Visible" : d.hiddenReason || "Oculto" })));
+      if (isAdmin) {
+        const toggle = el("button", { type: "button", class: "secondary", text: d.visible ? "Ocultar" : "Hacer visible" });
+        toggle.addEventListener("click", async () => {
+          toggle.disabled = true;
+          const v = await post(`/api/documents/${encodeURIComponent(d.resourceId)}/visibility`, { visible: !d.visible });
+          await render(v.outcome.kind === "ok" ? (v.value.visible ? `${d.path} ya es visible para los lectores.` : `${d.path} quedó oculto a los lectores.`) : v.outcome.message);
+        });
+        row.append(el("td", {}, toggle));
+      }
+      body.append(row);
+    }
+    if (!data.published.length) body.append(el("tr", {}, el("td", { colspan: isAdmin ? "4" : "3", class: "muted", text: "Aún no hay documentos publicados." })));
+    table.append(body);
+    root.append(el("section", { class: "doc-section", "aria-labelledby": "doc-list-title" }, el("h2", { id: "doc-list-title", text: "Documentos publicados" }), table));
+  }
+  await render();
+})();

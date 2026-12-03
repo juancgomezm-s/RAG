@@ -603,14 +603,13 @@ internal sealed partial class LocalWorkbench
     private CitationView LibraryCitation(string publicationId, EvidenceRecord evidence, string text,
         CancellationToken cancellation, string library)
     {
-        if (evidence.Location.Csv is null)
-            return Citation(publicationId, evidence, text) with { SourceId = library };
-
-        // The corpus result retains the extractor's basename UnitPath. Resolve by evidence identity
+        // Extractors may retain a basename UnitPath. Resolve by evidence identity
         // in the selected publication to preserve the library's published path (including ZIP folders).
         var resolved = Evidence(publicationId, evidence.Id, cancellation).View;
-        Wire.Require(resolved.Csv == evidence.Location.Csv && resolved.Text == text && resolved.SourceId == library,
-            "La cita CSV no coincide con la publicación y el localizador seleccionados.");
+        Wire.Require(resolved.Csv == evidence.Location.Csv && resolved.Docx == evidence.Location.Docx
+            && resolved.Page == evidence.Location.PdfPage
+            && resolved.Text == text && resolved.SourceId == library,
+            "La cita no coincide con la publicación y el localizador seleccionados.");
         return resolved;
     }
 

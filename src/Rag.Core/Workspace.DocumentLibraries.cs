@@ -6,6 +6,10 @@ public sealed partial class Workspace
     internal const int LibraryMaximumBytes = 1048576;
     private static readonly AnalysisProfile LibraryProfile = new() { Name = "biblioteca-documental", EncodingName = "utf-8" };
     private static readonly string[] LibraryExtensions = [".csv", ".docx", ".md", ".txt", ".pdf"];
+    /// <summary>F7-H2: límites vigentes de una biblioteca, para declararlos antes de subir archivos.</summary>
+    public static int LibraryDocumentLimit => LibraryMaximumDocuments;
+    public static int LibraryFileByteLimit => LibraryMaximumBytes;
+    public static IReadOnlyList<string> LibraryFileExtensions => LibraryExtensions;
     private string LibraryStorage => Path.Combine(_store.DirectoryPath, "document-library");
     private sealed class LibrarySourceChangedException(string message) : Exception(message);
 

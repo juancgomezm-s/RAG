@@ -1,0 +1,284 @@
+using System.Text.Json;
+using Microsoft.AspNetCore.Http.Features;
+using Rag.Core;
+
+namespace Rag.Web;
+
+// F7: superficie de producto. Una consulta para personas sin parámetros técnicos (H1), alta de documentos revisada una vez (H2),
+// configuración en pantalla (H3) e información para conectar clientes MCP (H4). Todo pasa por los mismos permisos que el resto.
+internal sealed record ProductAskInput(string? Question);
+internal sealed record ProductVisibilityInput(bool? Visible);
+
+internal sealed class ProductContext
+{
+    public required LocalWorkbench Workbench { get; init; }
+    public required ProductSettings Settings { get; init; }
+    public required string Authority { get; init; }
+    public required int Port { get; init; }
+    public required SemaphoreSlim Gate { get; init; }
+    public required Func<HttpContext, bool> IsAdmin { get; init; }
+    public required Func<HttpContext, bool> CanContribute { get; init; }
+    public required bool IdentityEnabled { get; init; }
+    public required string Ui { get; init; }
+    public required bool McpEnabled { get; init; }
+    public required string? NetworkAuthority { get; init; }
+    public required bool BusinessExample { get; init; }
+    public required bool ActivityJournal { get; init; }
+    public string LocalMcpUrl => $"http://{Authority}/mcp";
+    public string? NetworkMcpUrl => NetworkAuthority is null ? null : $"https://{NetworkAuthority}/mcp";
+}
+
+/// <summary>Respuesta para personas y clientes MCP: estado claro, texto y citas numeradas, sin trazas internas.</summary>
+internal static class ProductAnswer
+{
+    public const string NoAnswerStatus = "NoAnswer";
+
+    public static object From(SearchResult result, bool generation)
+    {
+        var citations = result.Citations.Select((c, i) => new
+        {
+            n = i + 1, document = c.UnitPath, page = c.Page,
+            quote = c.Text.Length > 600 ? c.Text[..600] + "…" : c.Text,
+            resultId = c.ResultId, citationId = c.Id
+        }).ToList();
+        var hasAnswer = !string.IsNullOrWhiteSpace(result.Answer);
+        var state = hasAnswer ? result.Status == "Partial" ? "partial" : "answer" : citations.Count > 0 ? "passages" : "none";
+        var title = state switch
+        {
+            "answer" => "Respuesta",
+            "partial" => "Respuesta parcial: los documentos solo cubren parte de la pregunta.",
+            "passages" when result.Status == NoAnswerStatus => "No hay evidencia suficiente para redactar una respuesta segura. Estos son los pasajes más cercanos.",
+            "passages" when generation => "Estos son los pasajes más relevantes.",
+            "passages" => "Pasajes encontrados en los documentos.",
+            _ => "No encontré información sobre esto en los documentos que puedes consultar."
+        };
+        return new { state, title, answer = hasAnswer ? result.Answer : null, citations };
+    }
+
+    public static string Text(SearchResult result, bool generation)
+    {
+        var view = JsonSerializer.SerializeToElement(From(result, generation), Wire.Json);
+        var lines = new List<string> { view.GetProperty("title").GetString()! };
+        if (view.GetProperty("answer").ValueKind == JsonValueKind.String) lines.Add(view.GetProperty("answer").GetString()!);
+        var citations = view.GetProperty("citations");
+        if (citations.GetArrayLength() > 0)
+        {
+            lines.Add("Fuentes:");
+            foreach (var c in citations.EnumerateArray())
+            {
+                var page = c.GetProperty("page").ValueKind == JsonValueKind.Number ? $", página {c.GetProperty("page").GetInt32()}" : "";
+                lines.Add($"[{c.GetProperty("n").GetInt32()}] {c.GetProperty("document").GetString()}{page} (cita {c.GetProperty("resultId").GetString()}/{c.GetProperty("citationId").GetString()}): «{c.GetProperty("quote").GetString()}»");
+            }
+        }
+        return string.Join("\n\n", lines);
+    }
+}
+
+internal static class ProductEndpoints
+{
+    public static void Map(WebApplication app, ProductContext ctx)
+    {
+        var workbench = ctx.Workbench;
+        bool SameOrigin(HttpContext http) => http.Request.Headers.Origin.ToString() == "http://" + ctx.Authority;
+        static IResult Forbidden(string error) => Results.Json(new { error }, statusCode: StatusCodes.Status403Forbidden);
+
+        async Task<(T? Input, IResult? Problem)> Read<T>(HttpContext http) where T : class
+        {
+            if (!SameOrigin(http)) return (null, Results.StatusCode(StatusCodes.Status403Forbidden));
+            if (!http.Request.HasJsonContentType()) return (null, Results.StatusCode(StatusCodes.Status415UnsupportedMediaType));
+            try
+            {
+                var input = await http.Request.ReadFromJsonAsync<T>(Wire.Json, http.RequestAborted);
+                return input is null ? (null, Results.BadRequest(new { error = "Falta la solicitud." })) : (input, null);
+            }
+            catch (JsonException) { return (null, Results.BadRequest(new { error = "La solicitud tiene campos desconocidos o inválidos." })); }
+        }
+
+        async Task<IResult> Exclusive(HttpContext http, Func<CancellationToken, Task<IResult>> action)
+        {
+            if (!await ctx.Gate.WaitAsync(0, http.RequestAborted))
+                return Results.Json(new { error = "Hay otra operación en curso. Intenta de nuevo en unos segundos.", code = "busy" }, statusCode: 429);
+            try { return await action(http.RequestAborted); }
+            catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or IOException)
+            { return Results.Json(new { error = ex.Message }, statusCode: StatusCodes.Status409Conflict); }
+            finally { ctx.Gate.Release(); }
+        }
+
+        // ---- H1: capacidades y consulta.
+        app.MapGet("/api/product", (HttpContext http) =>
+        {
+            var admin = ctx.IsAdmin(http);
+            var contribute = ctx.CanContribute(http);
+            var mode = workbench.AutoMode();
+            var current = ctx.Settings.CurrentSha256();
+            return Results.Ok(new
+            {
+                ui = ctx.Ui,
+                user = new
+                {
+                    name = ctx.IdentityEnabled ? RequestIdentity.Author(http) : null,
+                    role = admin ? "administrator" : contribute ? "contributor" : "reader",
+                    identity = ctx.IdentityEnabled
+                },
+                answers = new
+                {
+                    generation = workbench.HasGeneration, mode,
+                    description = mode switch
+                    {
+                        "synthesis" => "Respuestas redactadas a partir de tus documentos, con citas.",
+                        "hybrid" => "Pasajes de tus documentos ordenados por relevancia. Esta instalación no redacta respuestas.",
+                        _ => "Pasajes de tus documentos que contienen las palabras de la pregunta. Esta instalación no redacta respuestas."
+                    }
+                },
+                library = workbench.ProductLibrary(),
+                can = new { ask = workbench.HasLibrary, documents = contribute && workbench.ManagesLibrary, configure = admin, connect = admin && ctx.McpEnabled, advanced = admin },
+                settings = new { pendingRestart = ctx.Settings.Applies && current != ctx.Settings.LoadedSha256, issues = admin ? ctx.Settings.StartupIssues : [] }
+            });
+        });
+
+        app.MapPost("/api/ask", async (HttpContext http) =>
+        {
+            var (input, problem) = await Read<ProductAskInput>(http);
+            if (problem is not null) return problem;
+            var question = input!.Question?.Trim();
+            if (question is not { Length: >= 1 and <= 2048 }) return Results.BadRequest(new { error = "Escribe una pregunta de entre 1 y 2048 caracteres." });
+            return await Exclusive(http, async token =>
+                Results.Ok(ProductAnswer.From(await workbench.ProductSearchAsync(question, token), workbench.HasGeneration)));
+        });
+
+        // ---- H2: documentos.
+        app.MapGet("/api/documents", (HttpContext http, CancellationToken token) =>
+            ctx.CanContribute(http) ? Results.Ok(workbench.ProductDocuments(token)) : Forbidden("Solo quien aporta documentos ve esta pantalla."));
+        app.MapPost("/api/documents/plan", async (HttpContext http) =>
+        {
+            if (!SameOrigin(http)) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            if (!ctx.CanContribute(http)) return Forbidden("Solo quien aporta documentos puede publicar.");
+            return await Exclusive(http, token => Task.FromResult(Results.Ok(workbench.ProductPlanView(token))));
+        });
+        app.MapPost("/api/documents/publish", async (HttpContext http) =>
+        {
+            var (input, problem) = await Read<ProductDocumentsPlanInput>(http);
+            if (problem is not null) return problem;
+            if (!ctx.CanContribute(http)) return Forbidden("Solo quien aporta documentos puede publicar.");
+            if (input!.Visible == true && !ctx.IsAdmin(http)) return Forbidden("Solo un administrador puede hacer visibles los documentos nuevos al publicar.");
+            return await Exclusive(http, async token => Results.Ok(await workbench.ProductPublishAsync(input, token)));
+        });
+        app.MapPost("/api/documents/{resourceId}/visibility", async (string resourceId, HttpContext http) =>
+        {
+            var (input, problem) = await Read<ProductVisibilityInput>(http);
+            if (problem is not null) return problem;
+            if (input!.Visible is null) return Results.BadRequest(new { error = "Indica si el documento es visible." });
+            if (!ctx.IsAdmin(http)) return Forbidden("Solo un administrador cambia la visibilidad.");
+            try { return await Exclusive(http, _ => Task.FromResult(Results.Ok(workbench.ProductVisibility(resourceId, input.Visible.Value)))); }
+            catch (KeyNotFoundException) { return Results.NotFound(new { error = "Documento inexistente." }); }
+        });
+        app.MapPost("/api/documents/upload", async (HttpContext http) =>
+        {
+            if (!SameOrigin(http)) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            if (!ctx.CanContribute(http)) return Forbidden("Solo quien aporta documentos puede subir archivos.");
+            if (http.Request.ContentType?.StartsWith("multipart/form-data;", StringComparison.OrdinalIgnoreCase) != true)
+                return Results.StatusCode(StatusCodes.Status415UnsupportedMediaType);
+            var maxFile = Workspace.LibraryFileByteLimit;
+            long maxBatch = (long)Workspace.LibraryDocumentLimit * maxFile + 65536;
+            if (http.Request.ContentLength > maxBatch) return Results.Json(new { error = "Los archivos superan el tamaño que admite la biblioteca." }, statusCode: 413);
+            var limit = http.Features.Get<IHttpMaxRequestBodySizeFeature>();
+            if (limit is { IsReadOnly: false }) limit.MaxRequestBodySize = maxBatch;
+            return await Exclusive(http, async token =>
+            {
+                IFormCollection form;
+                try { form = await http.Request.ReadFormAsync(new FormOptions { MultipartBodyLengthLimit = maxBatch, ValueLengthLimit = 128 }, token); }
+                catch (InvalidDataException) { return Results.BadRequest(new { error = "No se pudieron leer los archivos o superan los límites." }); }
+                var tooBig = form.Files.Where(f => f.Length > maxFile).Select(f => f.FileName).ToList();
+                if (tooBig.Count > 0) return Results.BadRequest(new { error = $"Superan el máximo de {maxFile / 1048576.0:0.#} MiB por archivo: {string.Join(", ", tooBig)}." });
+                if (form.Files.Count is < 1 || form.Files.Any(f => f.Name != "files" || f.Length == 0))
+                    return Results.BadRequest(new { error = "Elige al menos un archivo con contenido." });
+                var language = form["language"].ToString() is { Length: >= 2 } l ? l : "es";
+                workbench.EnsureProductSourceRegistered(token);
+                var files = new List<LibraryUploadFile>();
+                foreach (var file in form.Files)
+                {
+                    using var data = new MemoryStream((int)file.Length);
+                    await file.CopyToAsync(data, token);
+                    files.Add(new(Path.GetFileName(file.FileName), language, data.ToArray()));
+                }
+                var receipts = workbench.Upload(Guid.NewGuid(), files, token);
+                return Results.Ok(new { uploaded = receipts.Select(r => r.Path).ToList() });
+            });
+        });
+
+        // ---- H3: configuración.
+        app.MapGet("/api/settings", (HttpContext http) =>
+        {
+            if (!ctx.IsAdmin(http)) return Forbidden("Solo un administrador ve la configuración.");
+            var document = ctx.Settings.ReadFile(out var error);
+            var current = ctx.Settings.CurrentSha256();
+            return Results.Ok(new
+            {
+                file = ctx.Settings.FilePath, exists = current is not null, error,
+                applies = ctx.Settings.Applies,
+                pendingRestart = ctx.Settings.Applies && current != ctx.Settings.LoadedSha256,
+                settings = document ?? new ProductSettingsDocument(ProductSettings.Version, null, null, null, null, null, null),
+                groups = ProductSettings.Groups.Select(g => new { id = g.Id, label = g.Label, origin = ctx.Settings.Origins.GetValueOrDefault(g.Id, "defecto") }),
+                effective = new
+                {
+                    ui = ctx.Ui, identity = ctx.IdentityEnabled ? "windows" : "local", network = ctx.NetworkAuthority,
+                    activity = ctx.ActivityJournal, business = ctx.BusinessExample, mcp = ctx.McpEnabled
+                },
+                issues = ctx.Settings.StartupIssues,
+                windows = OperatingSystem.IsWindows()
+            });
+        });
+        IResult PreviewSettings(HttpContext http, ProductSettingsDocument? proposed, out ProductSettingsDocument? normalized, out string? previewId)
+        {
+            normalized = null; previewId = null;
+            if (proposed is null) return Results.BadRequest(new { error = "Falta la configuración propuesta." });
+            normalized = ProductSettings.Normalize(proposed);
+            var identityFromCli = ctx.Settings.Origins.GetValueOrDefault("identity") == "arranque" ? (ctx.IdentityEnabled ? "windows" : null) : null;
+            var issues = ctx.Settings.Validate(normalized, identityFromCli, checkLockout: true, RequestIdentity.Principal(http));
+            var locked = ProductSettings.Groups.Where(g => ctx.Settings.Origins.GetValueOrDefault(g.Id) == "arranque").Select(g => g.Label).ToList();
+            previewId = issues.Count == 0 ? ctx.Settings.PreviewId(normalized) : null;
+            return Results.Ok(new
+            {
+                valid = issues.Count == 0, previewId, issues,
+                changes = ProductSettings.Describe(ctx.Settings.ReadFile(out _), normalized),
+                lockedByStartup = locked,
+                notice = locked.Count == 0 ? "Los cambios se aplican al reiniciar RAG." : $"Los cambios se aplican al reiniciar RAG. {string.Join(", ", locked)} los fija el arranque y el archivo no los cambia."
+            });
+        }
+        app.MapPost("/api/settings/preview", async (HttpContext http) =>
+        {
+            var (input, problem) = await Read<ProductSettingsChangeInput>(http);
+            if (problem is not null) return problem;
+            if (!ctx.IsAdmin(http)) return Forbidden("Solo un administrador cambia la configuración.");
+            return PreviewSettings(http, input!.Settings, out _, out _);
+        });
+        app.MapPost("/api/settings/apply", async (HttpContext http) =>
+        {
+            var (input, problem) = await Read<ProductSettingsChangeInput>(http);
+            if (problem is not null) return problem;
+            if (!ctx.IsAdmin(http)) return Forbidden("Solo un administrador cambia la configuración.");
+            var preview = PreviewSettings(http, input!.Settings, out var normalized, out var previewId);
+            if (previewId is null) return preview;
+            if (previewId != input.PreviewId) return Results.Json(new { error = "La configuración cambió desde la vista previa. Revísala de nuevo." }, statusCode: 409);
+            ctx.Settings.Save(normalized!);
+            return Results.Ok(new { saved = true, pendingRestart = true, file = ctx.Settings.FilePath, message = "Configuración guardada. Reinicia RAG para aplicarla." });
+        });
+
+        // ---- H4: conectar clientes MCP.
+        app.MapGet("/api/connect", (HttpContext http) =>
+        {
+            if (!ctx.IsAdmin(http)) return Forbidden("Solo un administrador prepara conexiones MCP.");
+            return Results.Ok(new
+            {
+                mcp = ctx.McpEnabled, localUrl = ctx.LocalMcpUrl, networkUrl = ctx.NetworkMcpUrl,
+                identity = ctx.IdentityEnabled, credentials = ctx.IdentityEnabled,
+                tools = McpHttpEndpoint.ToolNames,
+                notice = ctx.NetworkMcpUrl is not null
+                    ? "Otros equipos se conectan por HTTPS con una credencial de servicio de solo lectura."
+                    : ctx.IdentityEnabled
+                        ? "El acceso desde la red está desactivado: solo se conectan clientes de este equipo. Actívalo en Configuración."
+                        : "Sin identidad Windows, RAG solo atiende a este equipo. Para conectar otro equipo activa la identidad y el acceso desde la red en Configuración."
+            });
+        });
+    }
+}

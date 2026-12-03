@@ -1,0 +1,61 @@
+/* F7: pantallas de producto (Preguntar, Documentos, Configuración y Conectar MCP). Usa las variables de app.css. */
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.product-notice { background: var(--accent-bg); color: var(--accent); border-radius: .65rem; padding: .6rem .9rem; margin: 1rem 0 0; }
+.product-notice.warning { background: var(--warning-bg); color: var(--warning); }
+.product-notice.danger { background: var(--danger-bg); color: var(--danger); }
+.link-button { background: none; border: 0; color: var(--accent); padding: 0; min-height: 0; font-weight: 600; text-align: left; text-decoration: underline; cursor: pointer; }
+.empty-state { max-width: 46rem; }
+
+/* Preguntar */
+.ask-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(13rem, 17rem); gap: 1rem; align-items: start; }
+.ask-main { min-width: 0; display: grid; gap: 1rem; }
+.ask-form textarea { font-size: 1.05rem; min-height: 4.5rem; }
+.ask-actions { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; margin-top: .7rem; }
+.ask-actions [role="status"] { margin: 0; }
+.ask-thread { display: grid; gap: 1rem; }
+.ask-turn { background: #fff; border: 1px solid var(--line); border-radius: .9rem; padding: 1rem 1.1rem; }
+.ask-asked { font-weight: 700; margin: 0 0 .6rem; overflow-wrap: anywhere; }
+.ask-title { margin: 0 0 .5rem; font-weight: 650; }
+.ask-answer { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; margin-bottom: .8rem; }
+.ask-running .ask-title::after { content: " ⋯"; }
+.ask-failed .ask-title, .ask-withheld .ask-title { color: var(--warning); }
+.ask-sources { padding-left: 1.4rem; margin: .4rem 0 0; display: grid; gap: .8rem; }
+.ask-source-place { margin: 0; }
+.ask-sources blockquote { margin: .3rem 0 .3rem; padding: .4rem .7rem; border-left: .2rem solid var(--accent-border); color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ask-passage { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 50vh; overflow: auto; background: var(--paper); padding: .6rem; border-radius: .5rem; }
+.ask-side h2 { font-size: 1rem; }
+.ask-sessions { list-style: none; padding: 0; margin: .7rem 0 0; display: grid; gap: .45rem; }
+.ask-sessions [aria-current] { font-weight: 800; text-decoration: none; }
+
+/* Documentos */
+.doc-drop { border: 2px dashed var(--control-border); border-radius: .9rem; padding: 1.4rem; text-align: center; background: #fff; }
+.doc-drop.dragging { border-color: var(--accent); background: var(--accent-bg); }
+.doc-table { width: 100%; border-collapse: collapse; }
+.doc-table th, .doc-table td { text-align: left; padding: .45rem .5rem; border-bottom: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
+.doc-plan ul { margin: .3rem 0 .6rem; }
+.doc-section { margin-top: 1rem; }
+.doc-badge { display: inline-block; font-size: .8rem; padding: .05rem .5rem; border-radius: 1rem; background: var(--accent-bg); color: var(--accent); }
+.doc-badge.hidden-doc { background: var(--warning-bg); color: var(--warning); }
+
+/* Configuración y conexión */
+.settings-group { margin-top: 1rem; }
+.settings-group legend { font-weight: 750; font-size: 1.05rem; padding: 0 .3rem; }
+.settings-group fieldset, fieldset.settings-group { border: 1px solid var(--line); border-radius: .9rem; background: #fff; padding: .9rem 1.1rem; }
+.settings-field { margin: .6rem 0; }
+.settings-field input:not([type="checkbox"]):not([type="radio"]) { width: 100%; }
+.settings-check { display: flex; gap: .5rem; align-items: center; font-weight: 600; }
+.settings-origin { font-size: .8rem; color: var(--muted); margin: 0 0 .4rem; }
+.settings-actions { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 1rem; align-items: center; }
+.settings-changes { margin: .5rem 0; }
+.snippet { position: relative; }
+.snippet pre { background: var(--rail-bg); color: #f3f5f6; padding: .8rem; border-radius: .6rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+@media (max-width: 860px) {
+  body { grid-template-columns: 1fr; }
+  .rail { flex-direction: row; flex-wrap: wrap; gap: .8rem; padding: .8rem 1rem; }
+  .rail nav { flex-direction: row; flex-wrap: wrap; }
+  .rail-footer { display: none; }
+  .ask-layout { grid-template-columns: 1fr; }
+}
+
+.product-figure { display: block; max-width: 100%; max-height: 360px; object-fit: contain; }

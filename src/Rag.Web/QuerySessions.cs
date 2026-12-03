@@ -287,7 +287,10 @@ internal static class QuerySessionEndpoints
             if (existing) { gate.Release(); return Results.Ok(new { turn, replayed = true }); }
             try
             {
-                var result = await workbench.SearchWithSourcePagesAsync(new SearchInput(turn.Question, turn.Mode, null), http.RequestAborted);
+                // F7-H1: sin modo o con «auto», el servidor usa el mejor modo disponible y, si no hay respuesta, los pasajes más cercanos.
+                var result = turn.Mode is null or "auto"
+                    ? await workbench.ProductSearchAsync(turn.Question, http.RequestAborted)
+                    : await workbench.SearchWithSourcePagesAsync(new SearchInput(turn.Question, turn.Mode, null), http.RequestAborted);
                 var finished = store.FinishTurn(id, turn.RequestId, "Completed", result, null);
                 return Results.Ok(new { turn = finished, replayed = false, result });
             }

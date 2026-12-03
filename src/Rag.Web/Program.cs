@@ -78,6 +78,9 @@ ActivityJournal? activityJournal = null;
 IRemoteDatabaseExecutionService? remoteDatabaseExecution = null;
 RemoteDatabaseFixture.RemoteDatabaseCancellationFixture? remoteDatabaseCancellationFixture = null;
 var omniIkLifetime = new OmniIkRuntimeLifetime();
+ProductSettings? productSettings = null;
+string productUi = "workbench";
+bool mcpEnabled = true;
 try
 {
     var options = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -88,11 +91,18 @@ try
                 or "--snapshot-fixture" or "--snapshot-fixture-provider-port"
                 or "--repository-catalog" or "--enable-repository-sync" or "--repository-fixture"
                 or "--code-analysis-source" or "--code-analysis-state-copy" or "--remote-database-fixture" or "--openedge-odbc-host" or "--editorial-fixture"
-                or "--connector-fixture" or "--enable-code-jobs" or "--points-example-visual-links" or "--code-runtime-observations" or "--code-query-observations" or "--code-analysis-mounts" or "--document-page-evidence" or "--identity" or "--access-policy" or "--business-operations-fixture" or "--business-scope" or "--business-source-age-minutes" or "--bind" or "--bind-port" or "--public-name" or "--allowed-clients" or "--https-certificate" or "--https-certificate-password-env" or "--activity-journal" or "--activity-retention-days" or "--business-package" or "--business-package-root"
+                or "--connector-fixture" or "--enable-code-jobs" or "--points-example-visual-links" or "--code-runtime-observations" or "--code-query-observations" or "--code-analysis-mounts" or "--document-page-evidence" or "--identity" or "--access-policy" or "--business-operations-fixture" or "--business-scope" or "--business-source-age-minutes" or "--bind" or "--bind-port" or "--public-name" or "--allowed-clients" or "--https-certificate" or "--https-certificate-password-env" or "--activity-journal" or "--activity-retention-days" or "--business-package" or "--business-package-root" or "--ui" or "--mcp"
             && !args[i + 1].StartsWith("--", StringComparison.Ordinal) && options.TryAdd(args[i], args[i + 1]),
             "Argumentos inválidos. Consulte --help.");
     }
     Wire.Require(options.TryGetValue("--state", out var state), "Indique un almacenamiento existente con --state.");
+    // F7-H3: la configuración guardada en pantalla completa las opciones que no se dieron al arrancar.
+    productSettings = new ProductSettings { StateDirectory = Paths.Full(state!), LibrarySpace = options.TryGetValue("--library", out var settingsLibrary) ? "library:" + settingsLibrary : null };
+    productSettings.Overlay(options);
+    productUi = options.GetValueOrDefault("--ui") ?? (File.Exists(Path.Combine(AppContext.BaseDirectory, "wwwroot", "release-info.json")) ? "product" : "workbench");
+    Wire.Require(productUi is "product" or "workbench", "--ui admite product o workbench.");
+    Wire.Require(options.GetValueOrDefault("--mcp", "true") is "true" or "false", "--mcp admite true o false.");
+    mcpEnabled = options.GetValueOrDefault("--mcp", "true") == "true";
     if (options.TryGetValue("--identity", out var identityMode))
     {
         var policyFile = options.GetValueOrDefault("--access-policy");
@@ -417,6 +427,13 @@ if (federatedMode)
         await next();
     });
 }
+// F7-H1: en la interfaz de producto la raíz abre Preguntar; el banco de pruebas sigue en /index.html.
+if (productUi == "product" && !federatedMode)
+    app.Use((context, next) =>
+    {
+        if (context.Request.Path == "/") context.Request.Path = "/ask.html";
+        return next(context);
+    });
 app.UseDefaultFiles();
 app.UseStaticFiles();
 
@@ -666,6 +683,21 @@ if (profileStateDirectory is not null)
     // F6: piloto interno (salud, objetivos medidos, puerta de promoción, retención y exportación de registros).
     PilotEndpoints.Map(app, new PilotService(profileStateDirectory, workbench, activityJournal, OperatingSystem.IsWindows() ? accessPolicy?.SourcePath : null),
         activityJournal, authority, studioAdmin);
+}
+// F7: consulta de producto, alta en un paso, configuración en pantalla y MCP por HTTP.
+if (profileStateDirectory is not null && productSettings is not null)
+{
+    Func<HttpContext, bool> productContributor = http => accessPolicy is null || OperatingSystem.IsWindows()
+        && RequestIdentity.Principal(http) is { } principal && accessPolicy.RoleFor(principal, identityLibrarySpace ?? "*") >= AccessRole.Contributor;
+    var product = new ProductContext
+    {
+        Workbench = workbench, Settings = productSettings, Authority = authority, Port = port, Gate = queryGate,
+        IsAdmin = studioAdmin, CanContribute = productContributor, IdentityEnabled = accessPolicy is not null, Ui = productUi,
+        McpEnabled = mcpEnabled, NetworkAuthority = exposure?.PublicAuthority, BusinessExample = businessOperations is not null,
+        ActivityJournal = activityJournal is not null
+    };
+    ProductEndpoints.Map(app, product);
+    if (mcpEnabled) McpHttpEndpoint.Map(app, product);
 }
 if (workbench.ManagesLibrary || snapshotFixtures is not null)
 {
