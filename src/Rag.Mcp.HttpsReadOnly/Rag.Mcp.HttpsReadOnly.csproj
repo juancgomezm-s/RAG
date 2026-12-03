@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <ItemGroup>
+    <ProjectReference Include="../Rag.Web/Rag.Web.csproj" />
+    <ProjectReference Include="../Rag.Mcp.LocalReadOnly/Rag.Mcp.LocalReadOnly.csproj" />
+    <InternalsVisibleTo Include="Rag.IntegrationTests" />
+  </ItemGroup>
+</Project>

@@ -8,7 +8,7 @@ internal static class Program
     {
         try
         {
-            var legacy = args.Length == 8 && args[2] == "--rag-web" && args[^2] == "--protocol" && args[^1] == "2025-11-25";
+            var legacy = args.Length is 8 or 12 && args[2] == "--rag-web" && args[^2] == "--protocol" && args[^1] == "2025-11-25";
             if (legacy) args = args[..^2];
             McpProtocolServer server;
             if (args.Length > 2 && args[2] == "--rag-web") server = new McpProtocolServer(ReadOnlyRagWebAdapter.FromArguments(args), legacy);
@@ -28,7 +28,7 @@ internal static class Program
         }
         catch (ArgumentException)
         {
-            Console.Error.WriteLine("Usage: --scope personal-local --rag-web <https-origin|http://127.0.0.1:port> --token-env <variable-name>; or --scope personal-local --state <existing-workspace> --library <fixed-id> | --libraries <id1,id2,...> (2-8 fixed ids); or --scope personal-local --state <existing-workspace> --code-source <fixed-id> --snapshot <fixed-hash> --generation <fixed-number>.");
+            Console.Error.WriteLine("Usage: --scope personal-local --rag-web <https-origin|http://127.0.0.1:port> --token-env <variable-name> [--trust-ca <public-CA-file> --trust-ca-sha256 <SHA256>] [--protocol 2025-11-25]; or --scope personal-local --state <existing-workspace> --library <fixed-id> | --libraries <id1,id2,...> (2-8 fixed ids); or --scope personal-local --state <existing-workspace> --code-source <fixed-id> --snapshot <fixed-hash> --generation <fixed-number>.");
             return 2;
         }
         catch (Exception)

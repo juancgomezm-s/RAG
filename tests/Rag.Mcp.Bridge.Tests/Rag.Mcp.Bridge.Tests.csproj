@@ -3,5 +3,6 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Rag.Web/Rag.Web.csproj" />
     <ProjectReference Include="../../src/Rag.Mcp.LocalReadOnly/Rag.Mcp.LocalReadOnly.csproj" />
+    <ProjectReference Include="../../src/Rag.Mcp.HttpsReadOnly/Rag.Mcp.HttpsReadOnly.csproj" />
   </ItemGroup>
 </Project>

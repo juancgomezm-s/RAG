@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "rag-reader": {
+      "command": "C:\\Apps\\RAG-MCP\\Rag.Mcp.LocalReadOnly.exe",
+      "args": [
+        "--scope", "personal-local",
+        "--rag-web", "https://ORIGEN-HTTPS-VERIFICADO:5443/",
+        "--token-env", "RAG_SERVICE_TOKEN",
+        "--trust-ca", "C:\\Apps\\RAG-MCP\\trust\\ca-publica.cer",
+        "--trust-ca-sha256", "REEMPLAZAR-POR-HUELLA-SHA256-VERIFICADA",
+        "--protocol", "2025-11-25"
+      ]
+    }
+  }
+}

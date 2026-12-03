@@ -1,4 +1,7 @@
 using System.Net.Http.Headers;
+using System.Net.Security;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 
@@ -13,11 +16,26 @@ public sealed class ReadOnlyRagWebAdapter : IDisposable
 {
     private readonly HttpClient _client;
     private readonly string _origin;
+    private readonly X509Certificate2? _trustRoot;
 
-    internal ReadOnlyRagWebAdapter(Uri baseAddress, string token, HttpMessageHandler? transport = null)
+    internal ReadOnlyRagWebAdapter(Uri baseAddress, string token, HttpMessageHandler? transport = null, X509Certificate2? trustRoot = null)
     {
         _origin = baseAddress.GetLeftPart(UriPartial.Authority);
-        _client = new HttpClient(transport ?? new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false }) { BaseAddress = baseAddress, Timeout = TimeSpan.FromSeconds(20) };
+        _trustRoot = trustRoot;
+        var handler = new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false };
+        if (trustRoot is not null)
+        {
+            // Trust is confined to this fixed-origin client. SslStream still validates name, time and chain.
+            // Private bootstrap CA has no online revocation service; short-lived leaf/CA and token revocation apply.
+            handler.SslOptions.CertificateChainPolicy = new X509ChainPolicy
+            {
+                TrustMode = X509ChainTrustMode.CustomRootTrust, CustomTrustStore = { trustRoot },
+                VerificationFlags = X509VerificationFlags.NoFlag, RevocationMode = X509RevocationMode.NoCheck,
+                DisableCertificateDownloads = true
+            };
+        }
+        if (transport is not null) handler.Dispose();
+        _client = new HttpClient(transport ?? handler) { BaseAddress = baseAddress, Timeout = TimeSpan.FromSeconds(20) };
         _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
         _client.DefaultRequestHeaders.Add("Origin", _origin);
     }
@@ -25,7 +43,7 @@ public sealed class ReadOnlyRagWebAdapter : IDisposable
     /// <summary>Puente STDIO del cliente: HTTP solo en 127.0.0.1, o un origen HTTPS con TLS validado.</summary>
     public static ReadOnlyRagWebAdapter FromArguments(string[] args)
     {
-        if (args.Length != 6 || args[0] != "--scope" || args[1] != "personal-local" || args[2] != "--rag-web" || args[4] != "--token-env")
+        if (args.Length is not (6 or 10) || args[0] != "--scope" || args[1] != "personal-local" || args[2] != "--rag-web" || args[4] != "--token-env")
             throw new ArgumentException("Argumentos del modo --rag-web inválidos.");
         var uri = ValidateOrigin(args[3]);
         var variable = args[5];
@@ -34,7 +52,37 @@ public sealed class ReadOnlyRagWebAdapter : IDisposable
         if (token is null || !token.StartsWith("rag_", StringComparison.Ordinal) || token.Length is < 20 or > 100
             || token.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('_' or '-')))
             throw new ArgumentException("La variable no contiene una credencial de servicio.");
-        return new ReadOnlyRagWebAdapter(uri, token);
+        X509Certificate2? trust = null;
+        if (args.Length == 10)
+        {
+            if (uri.Scheme != "https" || args[6] != "--trust-ca" || args[8] != "--trust-ca-sha256")
+                throw new ArgumentException("La confianza acotada requiere HTTPS y certificado público con huella fijada.");
+            trust = LoadPublicRoot(args[7], args[9]);
+        }
+        try { return new ReadOnlyRagWebAdapter(uri, token, trustRoot: trust); }
+        catch { trust?.Dispose(); throw; }
+    }
+
+    internal static X509Certificate2 LoadPublicRoot(string path, string expectedSha256)
+    {
+        if (!Path.IsPathFullyQualified(path) || expectedSha256.Length != 64 || !expectedSha256.All(char.IsAsciiHexDigit))
+            throw new ArgumentException("Ruta absoluta y SHA-256 del certificado público requeridos.");
+        var file = new FileInfo(path);
+        Rag.Core.Paths.NoLinks(file.DirectoryName!);
+        if (!file.Exists || file.Length is < 1 or > 65536 || (file.Attributes & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0)
+            throw new ArgumentException("Certificado público local no disponible o fuera del presupuesto.");
+        var bytes = File.ReadAllBytes(file.FullName);
+        if (Encoding.ASCII.GetString(bytes).Contains("PRIVATE KEY", StringComparison.Ordinal))
+            throw new ArgumentException("No se admite material de clave privada.");
+        X509Certificate2 root;
+        try { root = X509CertificateLoader.LoadCertificate(bytes); }
+        catch (CryptographicException) { throw new ArgumentException("Se requiere sólo un certificado público DER o PEM."); }
+        if (root.HasPrivateKey || !root.SubjectName.RawData.AsSpan().SequenceEqual(root.IssuerName.RawData)
+            || !root.Extensions.OfType<X509BasicConstraintsExtension>().Any(e => e.CertificateAuthority)
+            || root.NotBefore.ToUniversalTime() > DateTime.UtcNow || root.NotAfter.ToUniversalTime() <= DateTime.UtcNow
+            || !string.Equals(root.GetCertHashString(HashAlgorithmName.SHA256), expectedSha256, StringComparison.OrdinalIgnoreCase))
+        { root.Dispose(); throw new ArgumentException("CA no vigente, no raíz o con huella distinta."); }
+        return root;
     }
 
     internal static Uri ValidateOrigin(string value)
@@ -134,5 +182,5 @@ public sealed class ReadOnlyRagWebAdapter : IDisposable
         ];
     }
 
-    public void Dispose() => _client.Dispose();
+    public void Dispose() { _client.Dispose(); _trustRoot?.Dispose(); }
 }

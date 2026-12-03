@@ -90,6 +90,50 @@ static async Task RunAsync(string[] args)
             catch (HttpRequestException ex) { File.WriteAllText(Path.Combine(evidence, "tls-diagnostic.json"), JsonSerializer.Serialize(new { type = ex.GetType().Name, detail = ex.InnerException?.Message })); }
         }
         Check("tls-valid-name-chain-and-permitted-search", !answer.IsError && Data(answer).GetProperty("data").GetProperty("citations")[0].GetProperty("page").GetInt32() == 2);
+        var publicRoot = Path.Combine(evidence, "synthetic-client-ca.cer");
+        File.WriteAllBytes(publicRoot, ca.Export(X509ContentType.Cert));
+        var rootSha = ca.GetCertHashString(HashAlgorithmName.SHA256);
+        string[] Pinned(string endpoint, string? hash = null) => ["--scope", "personal-local", "--rag-web", endpoint,
+            "--token-env", SetToken(token), "--trust-ca", publicRoot, "--trust-ca-sha256", hash ?? rootSha];
+        using (var scoped = ReadOnlyRagWebAdapter.FromArguments(Pinned(origin)))
+            Check("production-client-scoped-root-validates-real-https", !scoped.Call("rag_search_library", Json(new { query = "synthetic" }), default).IsError);
+        using (var mismatch = ReadOnlyRagWebAdapter.FromArguments(Pinned(origin.Replace("127.0.0.1", "localhost"))))
+            Check("production-scoped-trust-still-checks-server-name", mismatch.Call("rag_operations_catalog", Json(new { }), default).IsError);
+        bool badPin = false; try { using var invalid = ReadOnlyRagWebAdapter.FromArguments(Pinned(origin, new string('0', 64))); } catch (ArgumentException) { badPin = true; }
+        Check("changed-ca-file-or-pin-fails-closed", badPin);
+        bool httpRoot = false; try { using var invalid = ReadOnlyRagWebAdapter.FromArguments(Pinned("http://127.0.0.1:1")); } catch (ArgumentException) { httpRoot = true; }
+        Check("scoped-root-cannot-enable-non-tls", httpRoot);
+        var privateFile = Path.Combine(evidence, "private-input-canary.pem");
+        File.WriteAllText(privateFile, ca.ExportCertificatePem() + "\n-----BEGIN PRIVATE KEY-----\nSYNTHETIC CANARY ONLY\n-----END PRIVATE KEY-----");
+        bool privateRejected = false; try { using var invalid = ReadOnlyRagWebAdapter.LoadPublicRoot(privateFile, rootSha); } catch (ArgumentException) { privateRejected = true; }
+        Check("client-rejects-private-key-material", privateRejected);
+        using (var expired = caRequest.CreateSelfSigned(DateTimeOffset.UtcNow.AddHours(-2), DateTimeOffset.UtcNow.AddHours(-1)))
+        {
+            var expiredFile = Path.Combine(evidence, "expired-ca.cer"); File.WriteAllBytes(expiredFile, expired.Export(X509ContentType.Cert));
+            bool rejected = false; try { using var invalid = ReadOnlyRagWebAdapter.LoadPublicRoot(expiredFile, expired.GetCertHashString(HashAlgorithmName.SHA256)); } catch (ArgumentException) { rejected = true; }
+            Check("expired-public-root-is-rejected", rejected);
+        }
+        using (var foreignKey = RSA.Create(2048))
+        {
+            var foreignRequest = new CertificateRequest("CN=RAG unrelated synthetic CA", foreignKey, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+            foreignRequest.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
+            using var foreign = foreignRequest.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddMinutes(30));
+            var foreignFile = Path.Combine(evidence, "foreign-ca.cer"); File.WriteAllBytes(foreignFile, foreign.Export(X509ContentType.Cert));
+            var foreignArgs = Pinned(origin); foreignArgs[7] = foreignFile; foreignArgs[9] = foreign.GetCertHashString(HashAlgorithmName.SHA256);
+            using var wrongRoot = ReadOnlyRagWebAdapter.FromArguments(foreignArgs);
+            Check("scoped-client-does-not-trust-another-chain", wrongRoot.Call("rag_operations_catalog", Json(new { }), default).IsError);
+        }
+        var exposure = new NetworkExposure { Address = IPAddress.Parse("192.0.2.10"), Port = 5443, PublicAuthority = "192.0.2.10:5443",
+            AllowedClients = [IpRange.Parse("192.0.2.20/32")], Certificate = keyed };
+        DefaultHttpContext Incoming(string remote, string scheme = "https", string authority = "192.0.2.10:5443")
+        {
+            var http = new DefaultHttpContext(); http.Connection.RemoteIpAddress = IPAddress.Parse(remote);
+            http.Request.Scheme = scheme; http.Request.Host = new HostString(authority); return http;
+        }
+        Check("synthetic-native-client-gate-allows-only-one-address", exposure.Admit(Incoming("192.0.2.20"), "127.0.0.1:5184") is null
+            && exposure.Admit(Incoming("192.0.2.21"), "127.0.0.1:5184") == "client");
+        Check("synthetic-native-client-gate-rejects-http-and-other-host", exposure.Admit(Incoming("192.0.2.20", "http"), "127.0.0.1:5184") == "https"
+            && exposure.Admit(Incoming("192.0.2.20", authority: "other.example.test"), "127.0.0.1:5184") == "host");
         using (var untrusted = ReadOnlyRagWebAdapter.FromArguments(["--scope", "personal-local", "--rag-web", origin, "--token-env", SetToken(token)]))
             Check("production-rejects-untrusted-root", untrusted.Call("rag_operations_catalog", Json(new { }), default).IsError);
         using (var wrongName = new ReadOnlyRagWebAdapter(new Uri(origin.Replace("127.0.0.1", "localhost")), token, Trusted()))
@@ -128,13 +172,13 @@ static async Task RunAsync(string[] args)
         var meta = new Dictionary<string, object> { ["io.modelcontextprotocol/protocolVersion"] = McpProtocolServer.ProtocolVersion, ["io.modelcontextprotocol/clientCapabilities"] = new { } };
         var stateless = await RunProtocol(false, Frame(5, "server/discover", new { _meta = meta }), Frame(6, "tools/list", new { _meta = meta }));
         Check("existing-stateless-contract-preserved", stateless.Length == 2 && stateless.All(s => s.TryGetProperty("result", out _)));
-        if (args.Length == 2)
+        if (args.Length >= 2)
         {
             var childInfo = new ProcessStartInfo(Path.GetFullPath(args[1])) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
             childInfo.Environment.Clear();
             foreach (var name in new[] { "SystemRoot", "WINDIR", "TEMP", "TMP" }) childInfo.Environment[name] = Environment.GetEnvironmentVariable(name);
             childInfo.Environment["RAG_MCP_SYNTHETIC_TEST_TOKEN"] = token;
-            foreach (var argument in new[] { "--scope", "personal-local", "--rag-web", addresses.Single(s => s.StartsWith("http:", StringComparison.Ordinal)), "--token-env", "RAG_MCP_SYNTHETIC_TEST_TOKEN", "--protocol", "2025-11-25" }) childInfo.ArgumentList.Add(argument);
+            foreach (var argument in new[] { "--scope", "personal-local", "--rag-web", origin, "--token-env", "RAG_MCP_SYNTHETIC_TEST_TOKEN", "--trust-ca", publicRoot, "--trust-ca-sha256", rootSha, "--protocol", "2025-11-25" }) childInfo.ArgumentList.Add(argument);
             using var child = Process.Start(childInfo)!;
             try
             {
@@ -149,16 +193,18 @@ static async Task RunAsync(string[] args)
                 var replies = output.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(s => JsonDocument.Parse(s).RootElement.Clone()).ToArray();
                 Check("published-executable-real-stdio-initialize-list-and-query", child.ExitCode == 0 && replies.Length == 3 && replies[1].GetProperty("result").GetProperty("tools").GetArrayLength() == 4 && !replies[2].GetProperty("result").GetProperty("isError").GetBoolean());
                 Check("published-executable-no-token-on-output", !output.Contains(token, StringComparison.Ordinal) && !error.Contains(token, StringComparison.Ordinal));
-                File.WriteAllText(Path.Combine(evidence, "stdio-process.json"), JsonSerializer.Serialize(new { executable = childInfo.FileName, sha256 = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(childInfo.FileName))), pid = child.Id, exited = child.HasExited, exitCode = child.ExitCode, transport = "STDIO child -> authenticated HTTP loopback; HTTPS checked separately with in-process trust" }));
+                File.WriteAllText(Path.Combine(evidence, "stdio-process.json"), JsonSerializer.Serialize(new { executable = childInfo.FileName, sha256 = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(childInfo.FileName))), pid = child.Id, exited = child.HasExited, exitCode = child.ExitCode, transport = "STDIO packaged child -> real HTTPS + scoped public CA + service credential; loopback QA, no global trust" }));
             }
             finally { if (!child.HasExited) { child.Kill(entireProcessTree: true); await child.WaitForExitAsync(); } }
         }
         store.Revoke(reader.Id, DateTimeOffset.UtcNow);
         Check("revocation-enforced-on-next-read", Data(bridge.Call("rag_search_library", Json(new { query = "synthetic" }), default)).GetProperty("status").GetInt32() == 401);
         Check("credential-store-does-not-contain-plaintext", !File.ReadAllText(Path.Combine(evidence, "service-credentials.json")).Contains(token, StringComparison.Ordinal));
-        File.WriteAllText(Path.Combine(evidence, "result.json"), JsonSerializer.Serialize(new { passed = checks.Count, failed = 0, origin, client = "rag-dotnet-stdio-regression-client", actualWindowsAccessMiddleware = true, tls = "in-memory CA trusted only by test handler; no system trust changed", secondMachine = false }));
+        File.WriteAllText(Path.Combine(evidence, "result.json"), JsonSerializer.Serialize(new { passed = checks.Count, failed = 0, origin, client = "rag-dotnet-stdio-regression-client", actualWindowsAccessMiddleware = true, tls = "production scoped-CA argument path and packaged executable; no system trust changed", secondMachine = false }));
     }
     finally { Environment.SetEnvironmentVariable("RAG_MCP_SYNTHETIC_TEST_TOKEN", null); await app.StopAsync(); }
+    await GatewayChecks.Run(evidence, keyed, Path.Combine(evidence, "synthetic-client-ca.cer"), ca.GetCertHashString(HashAlgorithmName.SHA256), Check, args.Length >= 3 ? args[2] : null, args.Length >= 2 ? args[1] : null);
+    File.WriteAllText(Path.Combine(evidence, "complete-result.json"), JsonSerializer.Serialize(new { passed = checks.Count, failed = 0, secondMachine = false, receiver = "real Core read-only library; synthetic documents", globalTrustChanged = false }));
 }
 
 static string SetToken(string token) { Environment.SetEnvironmentVariable("RAG_MCP_SYNTHETIC_TEST_TOKEN", token); return "RAG_MCP_SYNTHETIC_TEST_TOKEN"; }
