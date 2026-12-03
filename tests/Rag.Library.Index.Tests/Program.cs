@@ -164,7 +164,223 @@ Check("prune-unreferenced", removed == 6 && !store.HasVersion(versionIds[0]) && 
     && store.ReadPublication(publicationId) is null && store.Search(second, none, "inventario", "any", 50, null, 20, 0, true, false)
         .Lexical.All(h => versionIds.Skip(6).Contains(h.VersionId)));
 
-// ---- 7. Escala: documentos sintéticos clonados de una versión real.
+// ---- 7. Ciclo de vida de una biblioteca indexada, contra la biblioteca legada sobre la misma carpeta.
+var life = Path.Combine(output, "lifecycle");
+var source = Path.Combine(life, "fuente");
+var migrationSource = Path.Combine(life, "fuente-migracion");
+string LibraryText(int d, string extra = "")
+{
+    var text = new StringBuilder($"# Documento {d}\n\nmarcador{d} {extra}\n\n");
+    for (var p = 0; p < 120; p++)
+        text.Append("Sección ").Append(p).Append(" del documento ").Append(d).Append(". Trata de ")
+            .Append(topics[(d * 5 + p * 3) % topics.Length]).Append((p + d) % 11 == 0 ? " y de la conciliación mensual" : "")
+            .Append(". Referencia ").Append(d * 1000 + p).Append(".\n\n");
+    return text.ToString();
+}
+void WriteInitialLibrary(string folder)
+{
+    Directory.CreateDirectory(folder);
+    for (var d = 0; d < 6; d++) File.WriteAllText(Path.Combine(folder, $"doc-{d:00}.md"), LibraryText(d));
+    File.WriteAllText(Path.Combine(folder, "tabla.csv"), "producto,cantidad,almacén\n" + string.Join("\n",
+        Enumerable.Range(0, 20).Select(i => $"artículo{i},{i * 3},inventario sur")) + "\n");
+    File.WriteAllText(Path.Combine(folder, "nota.txt"), "Nota de garantía y devolución del producto. marcador99 conciliación mensual.\n");
+}
+WriteInitialLibrary(source);
+WriteInitialLibrary(migrationSource);
+var embeddings = new BagOfWordsEmbeddings(64);
+var legacyDir = Path.Combine(life, "legada");
+var indexedDir = Path.Combine(life, "indexada");
+var legacyLibrary = new Workspace(legacyDir);
+var indexedLibrary = new Workspace(indexedDir);
+const string LibraryId = "biblioteca";
+var legacyPublished = await legacyLibrary.SyncDocumentLibraryAsync(LibraryId, source, embeddings);
+Check("legacy-publish", legacyPublished.Outcome == LibrarySyncOutcome.Published && legacyPublished.Library.PublishedDocuments == 8, $"{legacyPublished.Outcome} {legacyPublished.Library.Blocked} {legacyPublished.Library.Completed}/{legacyPublished.Library.Remaining}");
+indexedLibrary.RegisterIndexedDocumentLibrary(LibraryId, source);
+Check("indexed-capacity", indexedLibrary.DocumentLibraryCapacity(LibraryId) == Workspace.IndexedLibraryDocumentLimit
+    && legacyLibrary.DocumentLibraryCapacity(LibraryId) == Workspace.LibraryDocumentLimit);
+var partial = await indexedLibrary.SyncDocumentLibraryAsync(LibraryId, source, embeddings, maxDocuments: 3);
+Check("indexed-sync-resumable", partial.Outcome == LibrarySyncOutcome.Pending && partial.Library.Completed == 3 && partial.Library.Remaining == 5,
+    $"{partial.Library.Completed} hechos, {partial.Library.Remaining} pendientes");
+var indexedPublished = await indexedLibrary.SyncDocumentLibraryAsync(LibraryId, source, embeddings, maxDocuments: 100);
+Check("indexed-publish", indexedPublished.Outcome == LibrarySyncOutcome.Published && indexedPublished.Library.PublishedDocuments == 8
+    && indexedPublished.Library.PublishedId == legacyPublished.Library.PublishedId, "mismo identificador de publicación que la legada");
+var stateText = File.ReadAllText(Path.Combine(indexedDir, "workspace.json"));
+Check("indexed-state-has-no-vectors", !stateText.Contains("\"vectors\"", StringComparison.OrdinalIgnoreCase)
+    && File.Exists(Path.Combine(indexedDir, "document-library", "index", LibraryId + ".sqlite"))
+    && !Directory.Exists(Path.Combine(indexedDir, "document-library", "state")), $"{stateText.Length} bytes de estado");
+
+DocumentHybridContextSpec Spec(string query, DocumentHybridMode mode, string match = "any") =>
+    new(new DocumentHybridSearchSpec(query, mode, Match: match, LexicalWindow: 20, VectorWindow: 20, TopK: 8), MaxSegments: 24);
+string Shape(DocumentLibraryQuery result, bool scores) => result.Context is not { } context ? "(vacío)"
+    : string.Join(" | ", context.Search.Hits.Select(h => $"{h.UnitPath}#{h.Segment.Number}:{h.LexicalRank}:{h.VectorRank}"
+        + (scores && h.FusionScore is { } f ? $":{f:F9}" : "")))
+      + " || " + string.Join(" | ", context.Context.Fragments.Select(f => $"{f.UnitPath}#{f.Segment.Number}:{f.Anchor}"))
+      + $" || citas {context.Citations.Count} limitado {context.Limited}";
+string[] lifeQueries = ["inventario almacén", "conciliación mensual", "marcador3", "garantía devolución producto", "artículo7 inventario",
+    "Referencia 4017", "contrato renovación vigencia nómina"];
+var modes = new[] { DocumentHybridMode.Lexical, DocumentHybridMode.Vector, DocumentHybridMode.Hybrid };
+async Task CompareAll(Workspace left, Workspace right, string label)
+{
+    foreach (var mode in modes)
+    foreach (var query in lifeQueries)
+    {
+        var a = await left.SearchDocumentLibraryAsync(LibraryId, Spec(query, mode), embeddings);
+        var b = await right.SearchDocumentLibraryAsync(LibraryId, Spec(query, mode), embeddings);
+        var same = Shape(a, true) == Shape(b, true) && a.Generation == b.Generation;
+        if (mode == DocumentHybridMode.Lexical) same &= a.Context?.Search.LexicalMatches == b.Context?.Search.LexicalMatches;
+        Check($"{label}-{mode}-{query.Replace(' ', '_')}", same, same ? $"{b.Context?.Search.Hits.Count ?? 0} aciertos" : Shape(a, true) + " ≠ " + Shape(b, true));
+    }
+}
+await CompareAll(legacyLibrary, indexedLibrary, "equivalent");
+
+var lexicalSpec = new DocumentHybridSearchSpec("inventario conciliación", DocumentHybridMode.Lexical, Match: "any", LexicalWindow: 20, VectorWindow: 20, TopK: 10);
+var legacyLexicalApi = legacyLibrary.SearchDocumentLibraryLexical(LibraryId, lexicalSpec).Search!;
+var indexedLexicalApi = indexedLibrary.SearchDocumentLibraryLexical(LibraryId, lexicalSpec).Search!;
+Check("lexical-api-equivalent", legacyLexicalApi.LexicalMatches == indexedLexicalApi.LexicalMatches
+    && legacyLexicalApi.Hits.Select(h => (h.UnitPath, h.Segment.Number, h.Segment.Text)).SequenceEqual(indexedLexicalApi.Hits.Select(h => (h.UnitPath, h.Segment.Number, h.Segment.Text))),
+    $"{indexedLexicalApi.LexicalMatches} coincidencias");
+
+var answerable = await indexedLibrary.SearchDocumentLibraryAsync(LibraryId, Spec("marcador2 conciliación mensual", DocumentHybridMode.Hybrid), embeddings);
+var cited = answerable.Context!.Citations.Select(c => (c.Evidence.Id, c.Fragment.Segment.Text, c.Fragment.UnitPath)).ToList();
+Check("indexed-citations-resolve", cited.Count > 0 && cited.All(c =>
+    indexedLibrary.ResolveDocumentLibraryCitation(LibraryId, c.Id).Segment.Text == c.Text), $"{cited.Count} citas");
+var csvHit = (await indexedLibrary.SearchDocumentLibraryAsync(LibraryId, Spec("artículo7", DocumentHybridMode.Lexical), embeddings)).Context!.Search.Hits.First();
+var csvCitation = indexedLibrary.ResolveDocumentLibraryCitation(LibraryId, csvHit.Citation.Id);
+Check("indexed-csv-citation", csvCitation.CsvBytes is { Length: > 0 } && csvCitation.CsvOrigin is not null && csvCitation.Segment.Text == csvHit.Segment.Text);
+Rejects(() => indexedLibrary.ResolveDocumentLibraryCitation(LibraryId, Wire.Id("evidencia-ajena")), "Cita ajena", "indexed-foreign-citation-rejected");
+
+// Revocación: se excluye antes de contar, igual que en la legada, y sus citas dejan de resolverse.
+var doc2Evidence = (await indexedLibrary.SearchDocumentLibraryAsync(LibraryId, Spec("marcador2", DocumentHybridMode.Lexical), embeddings))
+    .Context!.Search.Hits.Single().Citation.Id;
+legacyLibrary.SetDocumentLibraryAccess(LibraryId, "doc-02.md", false);
+indexedLibrary.SetDocumentLibraryAccess(LibraryId, "doc-02.md", false);
+await CompareAll(legacyLibrary, indexedLibrary, "revoked");
+var afterRevocation = await indexedLibrary.SearchDocumentLibraryAsync(LibraryId, Spec("marcador2 documento", DocumentHybridMode.Hybrid), embeddings);
+Check("revoked-hidden", afterRevocation.Context!.Search.Hits.All(h => h.UnitPath != "doc-02.md"));
+Rejects(() => indexedLibrary.ResolveDocumentLibraryCitation(LibraryId, doc2Evidence), "Cita ajena", "revoked-citation-rejected");
+legacyLibrary.SetDocumentLibraryAccess(LibraryId, "doc-02.md", true);
+indexedLibrary.SetDocumentLibraryAccess(LibraryId, "doc-02.md", true);
+Check("restored-citation", indexedLibrary.ResolveDocumentLibraryCitation(LibraryId, doc2Evidence).Document.Path == "doc-02.md");
+
+// Sincronizar sin cambios no vuelve a extraer ni a pedir vectores.
+var embeddedBefore = embeddings.DocumentTexts;
+var unchanged = await indexedLibrary.SyncDocumentLibraryAsync(LibraryId, source, embeddings, maxDocuments: 100);
+Check("indexed-unchanged", unchanged.Outcome == LibrarySyncOutcome.Unchanged && embeddings.DocumentTexts == embeddedBefore);
+
+// Crecimiento: 30 documentos y una edición. La legada no admite más de ocho; la indexada publica y poda la versión anterior.
+var oldVersion = indexedLibrary.DocumentLibraryDocuments(LibraryId).Single(d => d.Path == "doc-00.md").VersionId;
+var oldEvidence = (await indexedLibrary.SearchDocumentLibraryAsync(LibraryId, Spec("marcador0", DocumentHybridMode.Lexical), embeddings))
+    .Context!.Search.Hits.Single().Citation.Id;
+File.WriteAllText(Path.Combine(source, "doc-00.md"), LibraryText(0, "edición posterior con palabra nuevaclave"));
+for (var d = 6; d < 28; d++) File.WriteAllText(Path.Combine(source, $"doc-{d:00}.md"), LibraryText(d));
+var legacyGrowth = await legacyLibrary.SyncDocumentLibraryAsync(LibraryId, source, embeddings);
+Check("legacy-rejects-growth", legacyGrowth.Outcome == LibrarySyncOutcome.Blocked, legacyGrowth.Library.Blocked ?? "");
+embeddedBefore = embeddings.DocumentTexts;
+var grown = await indexedLibrary.SyncDocumentLibraryAsync(LibraryId, source, embeddings, maxDocuments: 1000);
+Check("indexed-growth", grown.Outcome == LibrarySyncOutcome.Published && grown.Library.PublishedDocuments == 30, $"{grown.Library.PublishedDocuments} documentos");
+Check("indexed-growth-embeds-only-new", embeddings.DocumentTexts > embeddedBefore
+    && embeddings.DocumentTexts - embeddedBefore < 23 * 8, $"{embeddings.DocumentTexts - embeddedBefore} textos nuevos");
+var edited = await indexedLibrary.SearchDocumentLibraryAsync(LibraryId, Spec("nuevaclave", DocumentHybridMode.Lexical), embeddings);
+var added = await indexedLibrary.SearchDocumentLibraryAsync(LibraryId, Spec("marcador25", DocumentHybridMode.Lexical), embeddings);
+Check("indexed-growth-searchable", edited.Context!.Search.Hits.Single().UnitPath == "doc-00.md"
+    && added.Context!.Search.Hits.Any(h => h.UnitPath == "doc-25.md"));
+using (var inspect = LibraryIndexStore.Open(Path.Combine(indexedDir, "document-library", "index", LibraryId + ".sqlite")))
+    Check("indexed-prunes-replaced-version", !inspect.HasVersion(oldVersion)
+        && inspect.PublicationVersions(grown.Library.PublishedId!).Count == 30);
+Rejects(() => indexedLibrary.ResolveDocumentLibraryCitation(LibraryId, oldEvidence), "Cita ajena", "replaced-version-citation-rejected");
+
+// Reapertura: otro proceso abre el almacén y obtiene lo mismo.
+var beforeRestart = Shape(await indexedLibrary.SearchDocumentLibraryAsync(LibraryId, Spec("inventario almacén", DocumentHybridMode.Hybrid), embeddings), true);
+Workspace.ReleaseLibraryIndexes();
+var reopened = new Workspace(indexedDir);
+Check("indexed-reopen", Shape(await reopened.SearchDocumentLibraryAsync(LibraryId, Spec("inventario almacén", DocumentHybridMode.Hybrid), embeddings), true) == beforeRestart);
+
+// Migración de una biblioteca legada: sin extraer ni vectorizar de nuevo; misma publicación y mismos resultados.
+var migratedDir = Path.Combine(life, "migrada");
+var migrated = new Workspace(migratedDir);
+var migratedPublication = await migrated.SyncDocumentLibraryAsync(LibraryId, migrationSource, embeddings);
+var beforeMigration = new List<string>();
+foreach (var mode in modes) foreach (var query in lifeQueries)
+    beforeMigration.Add(Shape(await migrated.SearchDocumentLibraryAsync(LibraryId, Spec(query, mode), embeddings), true));
+var migrationEvidence = (await migrated.SearchDocumentLibraryAsync(LibraryId, Spec("marcador4", DocumentHybridMode.Lexical), embeddings))
+    .Context!.Citations.First().Evidence.Id;
+var stateBefore = new FileInfo(Path.Combine(migratedDir, "workspace.json")).Length;
+embeddedBefore = embeddings.DocumentTexts;
+var migratedStatus = migrated.MigrateDocumentLibraryToIndex(LibraryId);
+var afterMigration = new List<string>();
+foreach (var mode in modes) foreach (var query in lifeQueries)
+    afterMigration.Add(Shape(await migrated.SearchDocumentLibraryAsync(LibraryId, Spec(query, mode), embeddings), true));
+Check("migration-keeps-publication", migrated.IsIndexedDocumentLibrary(LibraryId)
+    && migratedStatus.PublishedId == migratedPublication.Library.PublishedId && embeddings.DocumentTexts == embeddedBefore);
+Check("migration-same-results", beforeMigration.SequenceEqual(afterMigration), $"{afterMigration.Count} consultas");
+Check("migration-keeps-citations", migrated.ResolveDocumentLibraryCitation(LibraryId, migrationEvidence).Document.Path == "doc-04.md");
+Check("migration-shrinks-state", new FileInfo(Path.Combine(migratedDir, "workspace.json")).Length < stateBefore,
+    $"{stateBefore} → {new FileInfo(Path.Combine(migratedDir, "workspace.json")).Length} bytes");
+Check("migration-idempotent", migrated.MigrateDocumentLibraryToIndex(LibraryId).PublishedId == migratedStatus.PublishedId);
+File.WriteAllText(Path.Combine(migrationSource, "doc-03.md"), LibraryText(3, "cambio tras migrar clavemigrada"));
+var afterMigrationSync = await migrated.SyncDocumentLibraryAsync(LibraryId, migrationSource, embeddings, maxDocuments: 100);
+Check("migration-then-sync", afterMigrationSync.Outcome == LibrarySyncOutcome.Published
+    && (await migrated.SearchDocumentLibraryAsync(LibraryId, Spec("clavemigrada", DocumentHybridMode.Lexical), embeddings)).Context!.Search.Hits.Count == 1);
+Workspace.ReleaseLibraryIndexes();
+
+// Escala por el ciclo completo (carpeta → extracción → vectores → publicación → consulta → cita).
+// RAG_TEST_LIFECYCLE_DOCS fija el número de documentos (0 = omitir).
+var lifecycleDocuments = int.TryParse(Environment.GetEnvironmentVariable("RAG_TEST_LIFECYCLE_DOCS"), out var lifeRequested) ? lifeRequested : 0;
+if (lifecycleDocuments > 0)
+{
+    var bigSource = Path.Combine(life, "fuente-grande");
+    var bigDir = Path.Combine(life, "indexada-grande");
+    Directory.CreateDirectory(bigSource);
+    for (var d = 0; d < lifecycleDocuments; d++)
+    {
+        var folder = Path.Combine(bigSource, $"lote-{d / 500:000}");
+        Directory.CreateDirectory(folder);
+        var text = new StringBuilder($"# Expediente {d}\n\nexpediente{d} ");
+        for (var p = 0; p < 40; p++)
+            text.Append("Párrafo ").Append(p).Append(" del expediente ").Append(d).Append(": ")
+                .Append(topics[(d * 13 + p * 7) % topics.Length]).Append(p % 17 == d % 17 ? " con revisión trimestral" : "").Append(".\n\n");
+        File.WriteAllText(Path.Combine(folder, $"exp-{d:000000}.md"), text.ToString());
+    }
+    var bigEmbeddings = new BagOfWordsEmbeddings(384);
+    var big = new Workspace(bigDir);
+    big.RegisterIndexedDocumentLibrary(LibraryId, bigSource);
+    var watch = Stopwatch.StartNew();
+    var bigSync = await big.SyncDocumentLibraryAsync(LibraryId, bigSource, bigEmbeddings, maxDocuments: lifecycleDocuments);
+    var syncSeconds = watch.Elapsed.TotalSeconds;
+    Check("lifecycle-scale-publish", bigSync.Outcome == LibrarySyncOutcome.Published && bigSync.Library.PublishedDocuments == lifecycleDocuments,
+        $"{bigSync.Library.PublishedDocuments} documentos en {syncSeconds:F1} s");
+    async Task<(double Ms, DocumentLibraryQuery Result)> Timed(Workspace w, string query, DocumentHybridMode mode)
+    {
+        var t = Stopwatch.StartNew();
+        var r = await w.SearchDocumentLibraryAsync(LibraryId, Spec(query, mode), bigEmbeddings);
+        return (t.Elapsed.TotalMilliseconds, r);
+    }
+    var target = lifecycleDocuments / 2;
+    var rare = await Timed(big, $"expediente{target}", DocumentHybridMode.Hybrid);
+    var common = await Timed(big, "inventario almacén existencias", DocumentHybridMode.Hybrid);
+    var lexical = await Timed(big, "revisión trimestral", DocumentHybridMode.Lexical);
+    Check("lifecycle-scale-rare-hit", rare.Result.Context!.Search.Hits[0].UnitPath == $"exp-{target:000000}.md");
+    var citeWatch = Stopwatch.StartNew();
+    var bigCitation = big.ResolveDocumentLibraryCitation(LibraryId, rare.Result.Context.Search.Hits[0].Citation.Id);
+    var citeMs = citeWatch.Elapsed.TotalMilliseconds;
+    Workspace.ReleaseLibraryIndexes();
+    var bigReopened = new Workspace(bigDir);
+    var cold = await Timed(bigReopened, "inventario almacén existencias", DocumentHybridMode.Hybrid);
+    var warm = await Timed(bigReopened, "contrato renovación vigencia", DocumentHybridMode.Hybrid);
+    metrics["lifecycle"] = new
+    {
+        documents = lifecycleDocuments, syncSeconds = Math.Round(syncSeconds, 1),
+        stateKilobytes = new FileInfo(Path.Combine(bigDir, "workspace.json")).Length / 1024,
+        indexMegabytes = new FileInfo(Path.Combine(bigDir, "document-library", "index", LibraryId + ".sqlite")).Length / (1024 * 1024),
+        hybridRareMs = Math.Round(rare.Ms, 1), hybridCommonMs = Math.Round(common.Ms, 1), lexicalMs = Math.Round(lexical.Ms, 1),
+        citationMs = Math.Round(citeMs, 1), coldHybridAfterRestartMs = Math.Round(cold.Ms, 1), warmHybridMs = Math.Round(warm.Ms, 1)
+    };
+    Check("lifecycle-scale-latency", bigCitation.Segment.Text.Contains($"expediente{target}", StringComparison.Ordinal)
+        && warm.Ms < 2000 && common.Ms < 2000, JsonSerializer.Serialize(metrics["lifecycle"]));
+    Workspace.ReleaseLibraryIndexes();
+}
+
+// ---- 8. Escala: documentos sintéticos clonados de una versión real.
 var documents = int.TryParse(Environment.GetEnvironmentVariable("RAG_TEST_INDEX_DOCS"), out var requested) ? requested : 20000;
 if (documents > 0)
 {

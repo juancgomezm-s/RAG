@@ -32,7 +32,7 @@ internal sealed record LibraryIndexPublication(string Id, DocumentVectorSpace Sp
 /// </summary>
 internal sealed class LibraryIndexStore : IDisposable
 {
-    internal const string Format = "library-index/2";
+    internal const string Format = "library-index/3";
     internal const int MaxQueryTerms = 64;
     internal const int MaxLexicalCandidates = 200000;
     private const int RerankFactor = 8;
@@ -91,15 +91,18 @@ internal sealed class LibraryIndexStore : IDisposable
             CREATE TABLE IF NOT EXISTS segments(
                 seq INTEGER PRIMARY KEY, segment_id TEXT NOT NULL UNIQUE,
                 version_id TEXT NOT NULL REFERENCES versions(version_id), number INTEGER NOT NULL,
-                sha256 TEXT NOT NULL, text TEXT NOT NULL);
+                sha256 TEXT NOT NULL, evidence_id TEXT NOT NULL, text TEXT NOT NULL);
             CREATE INDEX IF NOT EXISTS segments_version ON segments(version_id, number);
+            CREATE INDEX IF NOT EXISTS segments_evidence ON segments(evidence_id);
             CREATE INDEX IF NOT EXISTS segments_sha ON segments(sha256);
             CREATE VIRTUAL TABLE IF NOT EXISTS segments_fts USING fts5(
                 text, content='segments', content_rowid='seq', tokenize="unicode61 remove_diacritics 0");
             CREATE TABLE IF NOT EXISTS spaces(space_id TEXT PRIMARY KEY, model TEXT NOT NULL, revision TEXT NOT NULL,
                 dimensions INTEGER NOT NULL) WITHOUT ROWID;
             CREATE TABLE IF NOT EXISTS vectors(space_id TEXT NOT NULL REFERENCES spaces(space_id), segment_sha256 TEXT NOT NULL,
-                scale REAL NOT NULL, q8 BLOB NOT NULL, f32 BLOB NOT NULL, PRIMARY KEY(space_id, segment_sha256)) WITHOUT ROWID;
+                scale REAL NOT NULL, q8 BLOB NOT NULL, PRIMARY KEY(space_id, segment_sha256)) WITHOUT ROWID;
+            CREATE TABLE IF NOT EXISTS vectors_exact(space_id TEXT NOT NULL, segment_sha256 TEXT NOT NULL, f32 BLOB NOT NULL,
+                PRIMARY KEY(space_id, segment_sha256)) WITHOUT ROWID;
             CREATE TABLE IF NOT EXISTS publications(publication_id TEXT PRIMARY KEY, space_id TEXT NOT NULL REFERENCES spaces(space_id),
                 created_utc TEXT NOT NULL, version_count INTEGER NOT NULL, segment_count INTEGER NOT NULL, digest TEXT NOT NULL) WITHOUT ROWID;
             CREATE TABLE IF NOT EXISTS publication_versions(publication_id TEXT NOT NULL REFERENCES publications(publication_id),
@@ -160,6 +163,37 @@ internal sealed class LibraryIndexStore : IDisposable
         return command.ExecuteScalar() is not null;
     }
 
+    /// <summary>Result and segment count of a stored version, or null when the store does not hold it.</summary>
+    internal (string ResultId, int Segments)? VersionInfo(string versionId)
+    {
+        using var connection = Connect();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT result_id, segment_count FROM versions WHERE version_id=$v";
+        command.Parameters.AddWithValue("$v", versionId);
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? (reader.GetString(0), reader.GetInt32(1)) : null;
+    }
+
+    /// <summary>Versions holding a segment cited by the evidence ID (normally one).</summary>
+    internal List<string> EvidenceVersions(string evidenceId)
+    {
+        using var connection = Connect();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT DISTINCT version_id FROM segments WHERE evidence_id=$e ORDER BY version_id";
+        command.Parameters.AddWithValue("$e", evidenceId);
+        using var reader = command.ExecuteReader();
+        var result = new List<string>();
+        while (reader.Read()) result.Add(reader.GetString(0));
+        return result;
+    }
+
+    /// <summary>Loads the in-memory vector scan of a publication ahead of the first query.</summary>
+    internal void Warm(string publicationId, CancellationToken cancellation = default)
+    {
+        var publication = ReadPublication(publicationId) ?? throw new InvalidOperationException("Publicación de índice desconocida.");
+        VectorsFor(publication, cancellation);
+    }
+
     /// <summary>Stores a version once; storing the same version again must carry byte-identical content.</summary>
     internal void PutVersion(LibraryVersionBundle bundle, CancellationToken cancellation = default)
     {
@@ -203,9 +237,10 @@ internal sealed class LibraryIndexStore : IDisposable
         {
             segment.Transaction = transaction;
             segment.CommandText = """
-                INSERT INTO segments(segment_id, version_id, number, sha256, text) VALUES($id, $v, $n, $s, $t) RETURNING seq
+                INSERT INTO segments(segment_id, version_id, number, sha256, evidence_id, text) VALUES($id, $v, $n, $s, $e, $t) RETURNING seq
                 """;
             var id = segment.Parameters.Add("$id", SqliteType.Text);
+            var evidenceId = segment.Parameters.Add("$e", SqliteType.Text);
             segment.Parameters.AddWithValue("$v", bundle.VersionId);
             var number = segment.Parameters.Add("$n", SqliteType.Integer);
             var hash = segment.Parameters.Add("$s", SqliteType.Text);
@@ -217,7 +252,7 @@ internal sealed class LibraryIndexStore : IDisposable
             foreach (var item in resource.Segments)
             {
                 cancellation.ThrowIfCancellationRequested();
-                id.Value = item.Id; number.Value = item.Number; hash.Value = item.Sha256; text.Value = item.Text;
+                id.Value = item.Id; evidenceId.Value = item.EvidenceId; number.Value = item.Number; hash.Value = item.Sha256; text.Value = item.Text;
                 seq.Value = (long)segment.ExecuteScalar()!;
                 ftsText.Value = item.Text;
                 fts.ExecuteNonQuery();
@@ -295,7 +330,11 @@ internal sealed class LibraryIndexStore : IDisposable
         }
         using var insert = connection.CreateCommand();
         insert.Transaction = transaction;
-        insert.CommandText = "INSERT OR IGNORE INTO vectors(space_id, segment_sha256, scale, q8, f32) VALUES($space, $sha, $scale, $q, $f)";
+        // The compact int8 rows are what the scan loads; float32 rows are read only to rerank the best candidates.
+        insert.CommandText = """
+            INSERT OR IGNORE INTO vectors(space_id, segment_sha256, scale, q8) VALUES($space, $sha, $scale, $q);
+            INSERT OR IGNORE INTO vectors_exact(space_id, segment_sha256, f32) VALUES($space, $sha, $f);
+            """;
         insert.Parameters.AddWithValue("$space", spaceId);
         var sha = insert.Parameters.Add("$sha", SqliteType.Text);
         var scale = insert.Parameters.Add("$scale", SqliteType.Real);
@@ -443,6 +482,7 @@ internal sealed class LibraryIndexStore : IDisposable
                 SELECT 'delete', seq, text FROM segments WHERE version_id IN (SELECT version_id FROM drop_versions);
             DELETE FROM segments WHERE version_id IN (SELECT version_id FROM drop_versions);
             DELETE FROM vectors WHERE segment_sha256 NOT IN (SELECT sha256 FROM segments);
+            DELETE FROM vectors_exact WHERE segment_sha256 NOT IN (SELECT sha256 FROM segments);
             """);
         int removed;
         using (var count = connection.CreateCommand())
@@ -613,7 +653,7 @@ internal sealed class LibraryIndexStore : IDisposable
         var result = new Dictionary<int, float[]>();
         using var connection = Connect();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT f32 FROM vectors WHERE space_id=$space AND segment_sha256=$sha";
+        command.CommandText = "SELECT f32 FROM vectors_exact WHERE space_id=$space AND segment_sha256=$sha";
         command.Parameters.AddWithValue("$space", cache.SpaceId);
         var sha = command.Parameters.Add("$sha", SqliteType.Text);
         foreach (var row in rows)

@@ -58,7 +58,7 @@ public sealed partial class Workspace
         {
             Wire.Require(!File.Exists(target), "El destino del lote ya está ocupado.");
             var observed = ReadMaintenanceSource(library, cancellation);
-            Wire.Require(observed.Count + receipts.Count <= LibraryMaximumDocuments, "La carpeta admite hasta ocho documentos en total.");
+            Wire.Require(observed.Count + receipts.Count <= LibraryCapacity(library), LibraryFolderLimitMessage(library));
             StoreUploadFolder(library.Root, target, files, ArchiveImportMarker, manifest, cancellation);
         }
 

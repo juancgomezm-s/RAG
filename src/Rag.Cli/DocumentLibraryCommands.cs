@@ -21,6 +21,12 @@ public static partial class Program
         var library = args.Required("library");
         switch (command)
         {
+            case "documents library register-indexed":
+                args.Allow("state", "library", "root");
+                return workspace.RegisterIndexedDocumentLibrary(library, args.Required("root"));
+            case "documents library migrate-index":
+                args.Allow("state", "library");
+                return workspace.MigrateDocumentLibraryToIndex(library, cancellation);
             case "documents library list":
                 args.Allow("state", "library");
                 return workspace.DocumentLibraryDocuments(library);
@@ -45,11 +51,11 @@ public static partial class Program
                 using var embeddings = embeddingsFactory(ReadJsonInput(args.Required("provider")));
                 if (python is null)
                     return workspace.SyncDocumentLibraryAsync(library, args.Required("root"), embeddings,
-                        maxDocuments: args.Integer("max-documents", 8), cancellation: cancellation, previewId: previewId).GetAwaiter().GetResult();
+                        maxDocuments: args.Integer("max-documents", workspace.DocumentLibraryCapacity(library)), cancellation: cancellation, previewId: previewId).GetAwaiter().GetResult();
                 return workspace.SyncDocumentLibraryWithExtractionAsync(library, args.Required("root"), embeddings,
                     (path, extractor, token) => LocalDoclingWorker.ExtractPdfAsync(python, worker!, path, token,
                         extractor == LocalDoclingWorker.StructuredExtractor),
-                    args.Integer("max-documents", 8), cancellation, previewId, structuredPdf).GetAwaiter().GetResult();
+                    args.Integer("max-documents", workspace.DocumentLibraryCapacity(library)), cancellation, previewId, structuredPdf).GetAwaiter().GetResult();
             }
             default:
             {

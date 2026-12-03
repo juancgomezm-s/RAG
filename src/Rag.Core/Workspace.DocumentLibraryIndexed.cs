@@ -1,0 +1,453 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+
+namespace Rag.Core;
+
+/// <summary>
+/// F7-H6: libraries whose versions, segments and vectors live in a per-library SQLite index
+/// (<see cref="LibraryIndexStore"/>) instead of workspace.json. The state keeps the manifest, access and counts.
+/// </summary>
+public sealed partial class Workspace
+{
+    internal const string LibraryIndexStorage = "sqlite-index/1";
+    internal const int LibraryIndexedMaximumDocuments = 50000;
+    private const int IndexedEmbeddingBatch = 64;
+    private const int IndexedEmbeddingSegments = 256;
+    private static readonly TimeSpan IndexedCheckpointInterval = TimeSpan.FromSeconds(30);
+    private static readonly ConcurrentDictionary<string, Lazy<LibraryIndexStore>> LibraryIndexStores =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    private sealed record LibraryCitationSelection(LibraryDocument Document, DocumentSegment Segment, DocumentCorpusResult Result,
+        DocumentResource Resource, DocumentCorpusPlan Plan, Snapshot Snapshot);
+
+    private sealed record IndexedRanking(DocumentHybridSearchSpec Spec, DocumentHybridReport Search, WorkspaceState State,
+        DocumentContextSpec Scope);
+
+    /// <summary>Maximum number of documents of an indexed library.</summary>
+    public static int IndexedLibraryDocumentLimit => LibraryIndexedMaximumDocuments;
+
+    internal static bool IsIndexedLibrary(DocumentLibraryState library) => library.Storage == LibraryIndexStorage;
+
+    internal static int LibraryCapacity(DocumentLibraryState? library) =>
+        library is not null && IsIndexedLibrary(library) ? LibraryIndexedMaximumDocuments : LibraryMaximumDocuments;
+
+    /// <summary>Documents the library admits: eight for the legacy storage, tens of thousands when indexed.</summary>
+    public int DocumentLibraryCapacity(string libraryId) =>
+        !File.Exists(Path.Combine(_store.DirectoryPath, "workspace.json")) ? LibraryMaximumDocuments
+            : _store.Read(state => LibraryCapacity(state.DocumentLibraries?.GetValueOrDefault(libraryId)));
+
+    internal static string LibraryFolderLimitMessage(DocumentLibraryState library) => LibraryCapacity(library) == LibraryMaximumDocuments
+        ? "La carpeta admite hasta ocho documentos en total." : $"La carpeta admite hasta {LibraryCapacity(library)} documentos en total.";
+
+    public bool IsIndexedDocumentLibrary(string libraryId) =>
+        _store.Read(state => state.DocumentLibraries?.GetValueOrDefault(libraryId) is { } library && IsIndexedLibrary(library));
+
+    private string LibraryIndexPath(string libraryId) => Path.Combine(LibraryStorage, "index", libraryId + ".sqlite");
+
+    private LibraryIndexStore LibraryIndex(string libraryId)
+    {
+        Wire.Require(!_store.IsReadOnly, "Las bibliotecas indexadas todavía no se pueden abrir desde un almacenamiento de solo lectura.");
+        var path = Paths.Full(LibraryIndexPath(libraryId));
+        return LibraryIndexStores.GetOrAdd(path, key => new Lazy<LibraryIndexStore>(() => LibraryIndexStore.Open(key),
+            LazyThreadSafetyMode.PublicationOnly)).Value;
+    }
+
+    /// <summary>Closes every open library index (tests and shutdown; the files stay).</summary>
+    internal static void ReleaseLibraryIndexes()
+    {
+        foreach (var key in LibraryIndexStores.Keys.ToList())
+            if (LibraryIndexStores.TryRemove(key, out var store) && store.IsValueCreated) store.Value.Dispose();
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+    }
+
+    /// <summary>Registers an indexed library before its first synchronization. Idempotent for the same folder.</summary>
+    public DocumentLibraryStatus RegisterIndexedDocumentLibrary(string libraryId, string root)
+    {
+        Wire.Require(ValidLibraryId(libraryId), "Identificador de biblioteca inválido.");
+        root = Paths.Full(root);
+        Paths.Separate(root, _store.DirectoryPath);
+        Wire.Require(Directory.Exists(root), "La carpeta de la biblioteca no existe.");
+        using var synchronization = OpenLibraryLock("sync", create: true);
+        var library = _store.Update(state =>
+        {
+            state.DocumentLibraries ??= new(StringComparer.Ordinal);
+            if (state.DocumentLibraries.TryGetValue(libraryId, out var current))
+            {
+                Wire.Require(IsIndexedLibrary(current) && current.Root == root,
+                    "La biblioteca ya existe con otra carpeta o con el almacenamiento anterior; usa la migración.");
+                return current;
+            }
+            var created = new DocumentLibraryState(libraryId, root, null, null, [], null) { Storage = LibraryIndexStorage };
+            state.DocumentLibraries.Add(libraryId, created);
+            return created;
+        });
+        return LibraryStatus(library);
+    }
+
+    // ---------------------------------------------------------------- synchronization
+
+    private async Task<DocumentLibraryState> StageIndexedLibraryDocumentsAsync(string libraryId, string root,
+        List<LibraryDocument> documents, IDocumentEmbeddings embeddings, DocumentVectorSpace space,
+        Func<string, string, CancellationToken, Task<DocumentPdfReport>>? extractPdfByExtractor,
+        LibraryPdfBytesExtractor? extractPdfFromVerifiedBytes, CancellationToken cancellation)
+    {
+        var store = LibraryIndex(libraryId);
+        var library = _store.Read(state => RequireLibrary(state, libraryId));
+        var staged = new List<LibraryCheckpoint>();
+        var unembedded = new List<LibraryCheckpoint>();
+        var unembeddedSegments = 0;
+        var clock = Stopwatch.StartNew();
+
+        async Task EmbedAsync()
+        {
+            if (unembedded.Count == 0) return;
+            await EmbedIndexedVersionsAsync(store, unembedded.Select(x => x.Document.VersionId).ToList(), embeddings, space,
+                cancellation).ConfigureAwait(false);
+            staged.AddRange(unembedded);
+            unembedded.Clear();
+            unembeddedSegments = 0;
+        }
+
+        // A checkpoint is recorded only after its vectors are stored, so a recorded step is publishable.
+        // The state file is rewritten at most every 30 seconds; the index itself makes the work resumable.
+        void Checkpoint()
+        {
+            if (staged.Count == 0) return;
+            var steps = staged.ToList();
+            staged.Clear();
+            library = ChangeLibrary(libraryId, current => current with
+            {
+                Pending = current.Pending! with { Completed = [.. current.Pending.Completed, .. steps] }
+            });
+            clock.Restart();
+        }
+
+        foreach (var document in documents)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var step = await StageIndexedLibraryDocumentAsync(store, root, document, extractPdfByExtractor,
+                extractPdfFromVerifiedBytes, cancellation).ConfigureAwait(false);
+            unembedded.Add(step);
+            unembeddedSegments += CheckpointSegments(step);
+            if (unembeddedSegments >= IndexedEmbeddingSegments) await EmbedAsync().ConfigureAwait(false);
+            if (clock.Elapsed >= IndexedCheckpointInterval)
+            {
+                await EmbedAsync().ConfigureAwait(false);
+                Checkpoint();
+            }
+        }
+        await EmbedAsync().ConfigureAwait(false);
+        Checkpoint();
+        return library;
+    }
+
+    private async Task<LibraryCheckpoint> StageIndexedLibraryDocumentAsync(LibraryIndexStore store, string root,
+        LibraryDocument document, Func<string, string, CancellationToken, Task<DocumentPdfReport>>? extractPdfByExtractor,
+        LibraryPdfBytesExtractor? extractPdfFromVerifiedBytes, CancellationToken cancellation)
+    {
+        if (store.VersionInfo(document.VersionId) is { } stored)
+        {
+            // Already extracted by an earlier, interrupted run: only the verified original copy is required.
+            EnsureLibraryOriginal(root, document, cancellation);
+            return new(document, stored.ResultId, []) { SegmentCount = stored.Segments };
+        }
+        var scratch = Path.Combine(LibraryStorage, "scratch", Guid.NewGuid().ToString("N"));
+        try
+        {
+            // A throwaway workspace per version: nothing accumulates in a shared workspace.json.
+            var staging = new Workspace(scratch, _clock);
+            var step = await StageLibraryDocument(staging, root, document, extractPdfByExtractor, extractPdfFromVerifiedBytes,
+                null, cancellation).ConfigureAwait(false);
+            store.PutVersion(staging.ReadLibraryVersionBundle(document.VersionId, step.ResultId), cancellation);
+            return new(document, step.ResultId, []) { SegmentCount = step.SegmentIds.Count };
+        }
+        finally
+        {
+            try { if (Directory.Exists(scratch)) Directory.Delete(scratch, recursive: true); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    private void EnsureLibraryOriginal(string root, LibraryDocument document, CancellationToken cancellation)
+    {
+        var folder = LibraryVersionRoot(document);
+        var name = Path.GetFileName(document.Path);
+        Paths.NoLinks(folder);
+        if (!File.Exists(Path.Combine(folder, name)))
+        {
+            var bytes = ReadLibraryBytes(root, document, document.Path, cancellation);
+            Directory.CreateDirectory(folder);
+            var temporary = Path.Combine(LibraryStorage, $".stage-{Guid.NewGuid():N}.tmp");
+            using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            { stream.Write(bytes); stream.Flush(flushToDisk: true); }
+            File.Move(temporary, Path.Combine(folder, name));
+        }
+        ReadLibraryBytes(folder, document, name, cancellation);
+    }
+
+    private static async Task EmbedIndexedVersionsAsync(LibraryIndexStore store, IReadOnlyCollection<string> versionIds,
+        IDocumentEmbeddings embeddings, DocumentVectorSpace space, CancellationToken cancellation)
+    {
+        // Identical segment texts (same hash) share one vector, across versions and publications.
+        var missing = store.MissingVectors(space, versionIds, cancellation);
+        for (var offset = 0; offset < missing.Count; offset += IndexedEmbeddingBatch)
+        {
+            var chunk = missing.Skip(offset).Take(IndexedEmbeddingBatch).ToList();
+            var batch = await DocumentEmbeddingRouting.EmbedAsync(embeddings, chunk.Select(x => x.Text).ToList(),
+                query: false, space, cancellation).ConfigureAwait(false);
+            Wire.Require(batch.Space == space && batch.Vectors.Count == chunk.Count,
+                "El proveedor no devolvió el espacio o todos los vectores esperados.");
+            store.PutVectors(space, chunk.Select((item, i) => (item.Sha256, batch.Vectors[i])).ToList(), cancellation);
+        }
+    }
+
+    private DocumentLibrarySyncReport PublishIndexedLibrary(string libraryId, string root, DocumentLibraryState registered,
+        string pendingId, LibrarySync pending, List<LibraryDocument> documents, LibraryIngestionBudgetProfile? contentBudget,
+        bool structuredPdf, CancellationToken cancellation)
+    {
+        var store = LibraryIndex(libraryId);
+        var space = pending.Space;
+        var publishedId = LibraryManifestId(libraryId, space, documents, contentBudget);
+        var versions = pending.Completed.Select(x => x.Document.VersionId).ToList();
+        if (versions.Count > 0)
+        {
+            // Idempotent: a retry after a failed state change finds the same publication.
+            var indexed = store.Publish(publishedId, space, versions, Now, cancellation);
+            if (indexed.Segments > 0) store.Warm(publishedId, cancellation);
+        }
+        cancellation.ThrowIfCancellationRequested();
+        var latest = ScanLibrary(libraryId, root, cancellation, structuredPdf, LibraryCapacity(registered));
+        foreach (var document in pending.Documents)
+            ReadLibraryBytes(LibraryVersionRoot(document), document, Path.GetFileName(document.Path), cancellation);
+        using var access = OpenLibraryLock("access");
+        var library = ChangeLibrary(libraryId, current =>
+        {
+            if (!IsIndexedLibrary(current)
+                || current.Published?.Manifest.Id != registered.Published?.Manifest.Id
+                || current.Pending?.Id != pendingId
+                || LibraryManifestId(libraryId, space, EligibleLibraryDocuments(current, latest, structuredPdf), contentBudget) != publishedId)
+                throw new LibrarySourceChangedException("La fuente cambió durante la sincronización. Se conserva la publicación anterior.");
+            PreserveLibraryPublication(current, cancellation);
+            return current with { Pending = null, Published = new(pending with { Id = publishedId }, null, Now), Blocked = null };
+        });
+        // Readers hold the shared access lock, so nothing reads the previous publication while it is removed.
+        store.Prune([publishedId], cancellation);
+        return new(LibrarySyncOutcome.Published, LibraryStatus(library));
+    }
+
+    // ---------------------------------------------------------------- query
+
+    private async Task<DocumentLibraryQuery> QueryIndexedLibraryAsync(string libraryId, DocumentLibraryState library,
+        LibraryPublication publication, List<LibraryCheckpoint> visible, DocumentHybridContextSpec spec,
+        IDocumentEmbeddings embeddings, DocumentGeneration? generator, DocumentLibraryReviewScope? reviewScope,
+        CancellationToken cancellation)
+    {
+        Wire.Require(spec is not null, "Falta el contexto de embeddings.");
+        ValidateHybridOptions(spec.Search);
+        Wire.Require(spec.Search.Space is null && spec.Search.QueryVector is null,
+            "La consulta de embeddings recibe texto, sin vectores ni espacio manual.");
+        var search = spec.Search;
+        if (search.Mode != DocumentHybridMode.Lexical)
+        {
+            var batch = await DocumentEmbeddingRouting.EmbedAsync(embeddings, [search.Query], query: true,
+                publication.Manifest.Space, cancellation).ConfigureAwait(false);
+            search = search with { Space = batch.Space, QueryVector = batch.Vectors.Single() };
+        }
+        var ranking = RankIndexedLibrary(libraryId, publication, visible, search, spec, cancellation);
+        var effective = spec with { Search = ranking.Spec };
+        var context = ProjectHybridContext(ranking.State, ranking.Scope, ranking.Search, effective, cancellation);
+        if (spec.ExpandDocxTableRows) ValidateIndexedRowContext(libraryId, library, publication, visible, context, cancellation);
+        var answer = generator is null ? null : await SelectDocumentAnswerAsync(context, generator, cancellation).ConfigureAwait(false);
+        if (generator?.UsesMultiEvidence == true) ValidateIndexedRowContext(libraryId, library, publication, visible, context, cancellation);
+        return new(publication.Manifest.Id, context, answer) { ReviewScope = reviewScope, EmbeddingSpace = publication.Manifest.Space };
+    }
+
+    private DocumentLibraryLexicalSearch SearchIndexedLibraryLexical(string libraryId, LibraryPublication publication,
+        List<LibraryCheckpoint> visible, DocumentHybridSearchSpec spec, CancellationToken cancellation) =>
+        new(publication.Manifest.Id, RankIndexedLibrary(libraryId, publication, visible, spec, null, cancellation).Search);
+
+    /// <summary>
+    /// Ranks the visible versions in the index and loads only the versions of the returned hits. Windows, ranks and
+    /// fusion follow the legacy ranking; corpora list only the hit versions instead of the whole library.
+    /// </summary>
+    private IndexedRanking RankIndexedLibrary(string libraryId, LibraryPublication publication, List<LibraryCheckpoint> visible,
+        DocumentHybridSearchSpec spec, DocumentHybridContextSpec? context, CancellationToken cancellation)
+    {
+        ValidateHybridOptions(spec);
+        if (spec.Mode == DocumentHybridMode.Lexical)
+            Wire.Require(spec.QueryVector is null && spec.Space is null, "El modo léxico no recibe configuración ni vector de consulta.");
+        else
+        {
+            Wire.Require(spec.Space == publication.Manifest.Space, "Espacio vectorial de consulta incompatible con el índice.");
+            ValidateHybridVector(spec.QueryVector, publication.Manifest.Space.Dimensions);
+        }
+        var scope = new DocumentContextSpec("hybrid-context", [], spec.Query, spec.Match, spec.TopK) { MaxQueryTerms = spec.MaxQueryTerms };
+        if (context is not null) scope = WithContextLimits(scope, context);
+        DocumentContextProjection.ValidateBudget(scope);
+
+        var store = LibraryIndex(libraryId);
+        var indexed = store.ReadPublication(publication.Manifest.Id)
+            ?? throw new InvalidOperationException("Falta la publicación en el índice de la biblioteca.");
+        var visibleVersions = visible.Select(x => x.Document.VersionId).ToHashSet(StringComparer.Ordinal);
+        var excluded = publication.Manifest.Completed.Select(x => x.Document.VersionId)
+            .Where(id => !visibleVersions.Contains(id)).ToHashSet(StringComparer.Ordinal);
+        var result = store.Search(publication.Manifest.Id, excluded, spec.Query, spec.Match, spec.LexicalWindow, spec.QueryVector,
+            spec.VectorWindow, spec.MinCosine, lexical: spec.Mode != DocumentHybridMode.Vector,
+            vector: spec.Mode != DocumentHybridMode.Lexical, cancellation);
+
+        var lexicalWindow = result.Lexical.Select((hit, i) =>
+            new DocumentHybridSignalHit(i + 1, hit.SegmentId, hit.MatchedTerms.Count, hit.MatchedTerms)).ToList();
+        var vectorWindow = result.Vector.Select((hit, i) => new DocumentHybridSignalHit(i + 1, hit.SegmentId, hit.Score, [])).ToList();
+        var located = result.Lexical.Concat(result.Vector).GroupBy(hit => hit.SegmentId, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+        var lexicalRanks = lexicalWindow.ToDictionary(h => h.SegmentId, h => h.Rank, StringComparer.Ordinal);
+        var vectorRanks = vectorWindow.ToDictionary(h => h.SegmentId, h => h.Rank, StringComparer.Ordinal);
+        // The snapshot source of a library version is its version ID, the legacy tie-breaker.
+        var ranked = lexicalRanks.Keys.Union(vectorRanks.Keys, StringComparer.Ordinal).Select(id =>
+        {
+            int? lexicalRank = lexicalRanks.TryGetValue(id, out var l) ? l : null;
+            int? vectorRank = vectorRanks.TryGetValue(id, out var v) ? v : null;
+            return (Hit: located[id], LexicalRank: lexicalRank, VectorRank: vectorRank,
+                Score: RankContribution(lexicalRank) + RankContribution(vectorRank));
+        }).OrderByDescending(x => x.Score).ThenBy(x => x.Hit.VersionId, StringComparer.Ordinal)
+            .ThenBy(x => x.Hit.UnitPath, StringComparer.Ordinal).ThenBy(x => x.Hit.Number).ToList();
+        var top = ranked.Take(spec.TopK).ToList();
+        var bundles = store.ReadVersions(top.Select(x => x.Hit.VersionId), cancellation);
+        var state = LibraryIndexState(bundles.Values);
+        var hits = top.Select((x, i) =>
+        {
+            var bundle = bundles[x.Hit.VersionId];
+            var resource = bundle.Result.Resources.Single();
+            var segment = resource.Segments[x.Hit.Number];
+            Wire.Require(segment.Id == x.Hit.SegmentId, "El índice de la biblioteca no coincide con la versión publicada.");
+            return new DocumentHybridHit(i + 1, bundle.Result.Id, resource.Id, resource.UnitPath, segment,
+                state.Evidence[segment.EvidenceId], x.LexicalRank, x.VectorRank,
+                spec.Mode == DocumentHybridMode.Hybrid ? x.Score : null);
+        }).ToList();
+        var corpora = bundles.Values.Select(bundle => DocumentContextProjection.Corpus(state, bundle.Result))
+            .OrderBy(c => c.ResultId, StringComparer.Ordinal).ToList();
+        // Exact in lexical or vector mode; in hybrid mode the union is bounded below by the larger signal.
+        var total = Math.Max(Math.Max(result.LexicalMatches, result.VectorMatches), ranked.Count);
+        var digest = Wire.Id("library-index-query/1", indexed.Digest,
+            Wire.Encode(excluded.Order(StringComparer.Ordinal).ToList()));
+        var report = new DocumentHybridReport(HybridVersion, digest, Wire.Hash(Wire.Encode(spec)), corpora,
+            publication.Manifest.Space, spec.Query, spec.Mode, spec.Match, result.Terms, spec.LexicalWindow, spec.VectorWindow,
+            spec.TopK, spec.MinCosine, result.LexicalMatches, result.VectorMatches, result.BelowCosine, lexicalWindow, vectorWindow,
+            total, ranked.Count, hits, total == 0 || result.LexicalCapped || result.LexicalMatches > lexicalWindow.Count
+                || result.VectorMatches > vectorWindow.Count || ranked.Count > hits.Count);
+        cancellation.ThrowIfCancellationRequested();
+        return new(spec, report, state, scope with { CorpusResultIds = corpora.Select(c => c.ResultId).ToList() });
+    }
+
+    private void ValidateIndexedRowContext(string libraryId, DocumentLibraryState library, LibraryPublication publication,
+        List<LibraryCheckpoint> visible, DocumentHybridContextReport context, CancellationToken cancellation)
+    {
+        // Only the documents that reach the reader are revalidated; the ranking itself comes from the frozen index.
+        var byResult = visible.ToDictionary(x => x.ResultId, StringComparer.Ordinal);
+        var touched = context.Search.Hits.Select(hit => hit.CorpusResultId)
+            .Concat(context.Citations.Select(citation => citation.Fragment.CorpusResultId))
+            .Distinct(StringComparer.Ordinal).ToList();
+        foreach (var resultId in touched)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var item = byResult.GetValueOrDefault(resultId) ?? throw new InvalidOperationException("Cita ajena a la publicación accesible.");
+            try { ReadLibraryBytes(library.Root, item.Document, item.Document.Path, cancellation); }
+            catch (LibrarySourceChangedException ex) { throw new InvalidOperationException(ex.Message, ex); }
+        }
+        var returned = context.Search.Hits.Select(hit => (EvidenceId: hit.Citation.Id, Segment: hit.Segment))
+            .Concat(context.Citations.Select(citation => (EvidenceId: citation.Evidence.Id, Segment: citation.Fragment.Segment)));
+        foreach (var item in returned)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var resolved = ResolveDocumentLibraryCitation(libraryId, item.EvidenceId, cancellation, publication.Manifest.Id);
+            Wire.Require(resolved.Segment.Id == item.Segment.Id && resolved.Segment.Text == item.Segment.Text
+                && resolved.Segment.Sha256 == item.Segment.Sha256 && resolved.Segment.Location == item.Segment.Location,
+                "El contexto de fila no coincide con la evidencia publicada.");
+        }
+    }
+
+    private LibraryCitationSelection SelectIndexedCitation(string libraryId, List<LibraryCheckpoint> visible, string evidenceId)
+    {
+        var store = LibraryIndex(libraryId);
+        var byVersion = visible.ToDictionary(x => x.Document.VersionId, StringComparer.Ordinal);
+        foreach (var versionId in store.EvidenceVersions(evidenceId))
+        {
+            if (!byVersion.TryGetValue(versionId, out var item)) continue;
+            var bundle = store.ReadVersions([versionId])[versionId];
+            Wire.Require(bundle.Result.Complete && bundle.Result.Id == item.ResultId, "La cita pertenece a una extracción incompleta.");
+            var resource = bundle.Result.Resources.Single();
+            Wire.Require(resource.SourceSha256 == item.Document.Sha256, "La extracción no corresponde a la versión original publicada.");
+            var segment = resource.Segments.SingleOrDefault(x => x.EvidenceId == evidenceId);
+            if (segment is not null) return new(item.Document, segment, bundle.Result, resource, bundle.Plan, bundle.Snapshot);
+        }
+        throw new InvalidOperationException("Cita ajena a la publicación accesible.");
+    }
+
+    private List<string> IndexedResourceEvidenceIds(string libraryId, LibraryCheckpoint item)
+    {
+        var bundle = LibraryIndex(libraryId).ReadVersions([item.Document.VersionId])[item.Document.VersionId];
+        Wire.Require(bundle.Result.Id == item.ResultId, "La versión indexada no coincide con la publicación.");
+        return bundle.Result.Resources.Single().Segments.Select(s => s.EvidenceId).ToList();
+    }
+
+    // ---------------------------------------------------------------- migration
+
+    /// <summary>
+    /// Moves a legacy library to the index without re-extracting or re-embedding: version bundles come from the
+    /// staging workspace and vectors from the published index. The publication ID, access and audiences stay.
+    /// </summary>
+    public DocumentLibraryStatus MigrateDocumentLibraryToIndex(string libraryId, CancellationToken cancellation = default)
+    {
+        Wire.Require(ValidLibraryId(libraryId), "Identificador de biblioteca inválido.");
+        using var synchronization = OpenLibraryLock("sync", create: true);
+        var library = _store.Read(state => RequireLibrary(state, libraryId));
+        if (IsIndexedLibrary(library)) return LibraryStatus(library);
+        Wire.Require(library.Pending is null, "Termina la sincronización pendiente antes de migrar la biblioteca.");
+        var store = LibraryIndex(libraryId);
+        if (library.Published is { } published && published.Manifest.Completed.Count > 0)
+        {
+            var space = published.Manifest.Space;
+            var staging = LibraryWorkspace();
+            foreach (var step in published.Manifest.Completed)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                var bundle = staging.ReadLibraryVersionBundle(step.Document.VersionId, step.ResultId);
+                Wire.Require(bundle.Result.Resources.Single().Segments.Select(s => s.Id).SequenceEqual(step.SegmentIds),
+                    "La extracción guardada no coincide con la publicación.");
+                store.PutVersion(bundle, cancellation);
+            }
+            if (published.Index is { } index)
+            {
+                Wire.Require(index.Spec.Space == space, "El índice publicado pertenece a otro espacio vectorial.");
+                store.PutVectors(space, index.Spec.Vectors.Select(v => (v.SegmentSha256, v.Values)).ToList(), cancellation);
+            }
+            var indexed = store.Publish(published.Manifest.Id, space,
+                published.Manifest.Completed.Select(x => x.Document.VersionId).ToList(), published.PublishedUtc, cancellation);
+            if (indexed.Segments > 0) store.Warm(published.Manifest.Id, cancellation);
+        }
+        var expected = Wire.Encode(library);
+        using (var access = OpenLibraryLock("access"))
+        {
+            library = ChangeLibrary(libraryId, current =>
+            {
+                Wire.Require(Wire.Encode(current) == expected, "La biblioteca cambió durante la migración; vuelve a intentarlo.");
+                return current with
+                {
+                    Storage = LibraryIndexStorage,
+                    Published = current.Published is { } p ? p with
+                    {
+                        Index = null,
+                        Manifest = p.Manifest with
+                        {
+                            Completed = p.Manifest.Completed.Select(step =>
+                                step with { SegmentIds = [], SegmentCount = step.SegmentIds.Count }).ToList()
+                        }
+                    } : null
+                };
+            });
+        }
+        store.Prune(library.Published is { } kept ? [kept.Manifest.Id] : [], cancellation);
+        return LibraryStatus(library);
+    }
+}

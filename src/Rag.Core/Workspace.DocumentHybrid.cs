@@ -43,6 +43,13 @@ public sealed partial class Workspace
         var scope = WithContextLimits(HybridContextScope(input, spec.Search), spec);
         DocumentContextProjection.Validate(state, scope);
         var search = RankHybrid(state, indexSha256, input, spec.Search, cancellation);
+        return ProjectHybridContext(state, scope, search, spec, cancellation);
+    }
+
+    /// <summary>Turns a ranking into the cited context. Shared by the legacy index and the F7-H6 library index.</summary>
+    private static DocumentHybridContextReport ProjectHybridContext(WorkspaceState state, DocumentContextSpec scope,
+        DocumentHybridReport search, DocumentHybridContextSpec spec, CancellationToken cancellation)
+    {
         var lexicalTerms = search.Lexical.ToDictionary(h => h.SegmentId, h => h.MatchedTerms, StringComparer.Ordinal);
         var anchors = search.Hits.Select(h => new DocumentContextAnchor(h.Rank, h.CorpusResultId, h.ResourceId, h.Segment.Id,
             lexicalTerms.GetValueOrDefault(h.Segment.Id) ?? [])).ToList();

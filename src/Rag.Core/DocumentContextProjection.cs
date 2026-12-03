@@ -14,6 +14,18 @@ internal static class DocumentContextProjection
         Wire.Require(spec.CorpusResultIds is { Count: >= 1 and <= 8 }
             && spec.CorpusResultIds.SequenceEqual(spec.CorpusResultIds.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
             && spec.CorpusResultIds.All(state.DocumentCorpusResults.ContainsKey), "Seleccione de 1 a 8 resultados documentales distintos y ordenados.");
+        ValidateBudget(spec);
+        var corpora = spec.CorpusResultIds.Select(id => Corpus(state, state.DocumentCorpusResults[id])).ToList();
+        Wire.Require(corpora.Select(c => c.SourceId).Distinct(StringComparer.Ordinal).Count() == corpora.Count,
+            "Seleccione un resultado de corpus por fuente.");
+        Wire.Require(spec.AllowPartial || corpora.All(c => c.Complete), "La entrada parcial requiere aceptación explícita.");
+    }
+
+    /// <summary>Query and budget rules, without the corpus selection (F7-H6 indexed libraries select from the index).</summary>
+    internal static void ValidateBudget(DocumentContextSpec spec)
+    {
+        Wire.Require(spec is not null && spec.Key is { Length: >= 1 and <= 128 }
+            && spec.Key.All(c => char.IsLetterOrDigit(c) || c is '-' or '_'), "Clave de contexto inválida.");
         Wire.Text(spec.Query, "consulta de contexto");
         Wire.Require(spec.Query.Length <= 2048 && spec.Match is "all" or "any" && spec.MaxHits is >= 1 and <= 50
             && spec.NeighborRadius is >= 0 and <= 5 && spec.MaxResources is >= 1 and <= 32
@@ -24,10 +36,6 @@ internal static class DocumentContextProjection
         Wire.Require(terms.Count > 0, "La consulta debe contener al menos un término alfanumérico.");
         Wire.Require(terms.Count <= maxTerms, $"La consulta contiene {terms.Count} términos distintos; el presupuesto configurado admite {maxTerms}.");
         Wire.Require(terms.All(t => t.Length <= 64), "Cada término de consulta admite como máximo 64 caracteres.");
-        var corpora = spec.CorpusResultIds.Select(id => Corpus(state, state.DocumentCorpusResults[id])).ToList();
-        Wire.Require(corpora.Select(c => c.SourceId).Distinct(StringComparer.Ordinal).Count() == corpora.Count,
-            "Seleccione un resultado de corpus por fuente.");
-        Wire.Require(spec.AllowPartial || corpora.All(c => c.Complete), "La entrada parcial requiere aceptación explícita.");
     }
 
     internal static DocumentContextCorpus Corpus(WorkspaceState state, DocumentCorpusResult result)

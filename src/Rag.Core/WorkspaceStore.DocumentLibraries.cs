@@ -12,6 +12,10 @@ public sealed partial class WorkspaceStore
                 && library.Revoked.All(Workspace.LibraryDigest)
                 && library.Revoked.SequenceEqual(library.Revoked.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)),
                 "Estado de biblioteca documental inválido.");
+            Wire.Require(library.Storage is null || library.Storage == Workspace.LibraryIndexStorage,
+                "Almacenamiento de biblioteca documental no admitido.");
+            var indexed = library.Storage is not null;
+            var capacity = Workspace.LibraryCapacity(library);
             Workspace.ValidateIngestionBudgetConfiguration(library.IngestionBudget);
             Wire.Require(library.ReadAudiences is null || library.ReadAudiences.Count is >= 1 and <= 100000
                 && library.ReadAudiences.All(item => Workspace.LibraryDigest(item.Key) && item.Value is { Count: >= 1 and <= 16 }
@@ -25,18 +29,24 @@ public sealed partial class WorkspaceStore
                     && maintenance.History.All(item => item.Archive is not { } archive || item.Action == LibraryMaintenanceAction.Add
                         && item.Document is not null && Workspace.LibraryDigest(archive.ArchiveSha256) && Workspace.LibraryDigest(archive.ContentSha256)
                         && archive.ArchivePath is { Length: > 0 and <= 1024 } && Paths.SafeRelative(archive.ArchivePath))
-                    && maintenance.Documents.Count <= 64 && maintenance.Documents.All(pair => pair.Key == pair.Value.ResourceId
+                    && maintenance.Documents.Count <= Math.Max(64, capacity) && maintenance.Documents.All(pair => pair.Key == pair.Value.ResourceId
                         && pair.Key == Workspace.LibraryResourceId(id, pair.Value.IdentityPath)
                         && Workspace.ValidDocumentPath(pair.Value.Path) && Workspace.ValidDocumentPath(pair.Value.IdentityPath)
                         && maintenance.KnownPaths.GetValueOrDefault(pair.Value.Path) == pair.Key)
                     && maintenance.KnownPaths.All(pair => Workspace.ValidDocumentPath(pair.Key) && maintenance.Documents.ContainsKey(pair.Value)),
                     "Identidades o historial de mantenimiento documental inválidos.");
             }
-            if (library.Pending is { } pending) ValidateLibrarySync(id, pending);
+            if (library.Pending is { } pending) ValidateLibrarySync(id, pending, capacity, indexed);
             if (library.Published is not { } publication) continue;
-            ValidateLibrarySync(id, publication.Manifest);
+            ValidateLibrarySync(id, publication.Manifest, capacity, indexed);
             Wire.Require(publication.Manifest.Completed.Count == publication.Manifest.Documents.Count,
                 "La publicación documental contiene trabajo pendiente.");
+            if (indexed)
+            {
+                // The versions, segments and vectors of an indexed publication live in its SQLite index.
+                Wire.Require(publication.Index is null, "Una biblioteca indexada no guarda el índice en el estado.");
+                continue;
+            }
             Workspace.ValidateLibraryIndexBudget(publication.Manifest.Completed, publication.Manifest.Space);
             var withText = publication.Manifest.Completed.Where(x => x.SegmentIds.Count > 0).ToList();
             if (withText.Count == 0)
@@ -53,9 +63,9 @@ public sealed partial class WorkspaceStore
         }
     }
 
-    private static void ValidateLibrarySync(string library, LibrarySync sync)
+    private static void ValidateLibrarySync(string library, LibrarySync sync, int capacity, bool indexed)
     {
-        Wire.Require(sync.Space is not null && sync.Documents is { Count: <= Workspace.LibraryMaximumDocuments }
+        Wire.Require(sync.Space is not null && sync.Documents is not null && sync.Documents.Count <= capacity
             && sync.Completed is not null
             && (sync.IngestionBudget is null || Workspace.ValidIngestionBudgetProfile(sync.IngestionBudget)
                 && sync.IngestionBudget.MaxSegmentsPerDocument != Workspace.LibraryDefaultMaxSegmentsPerDocument)
@@ -90,6 +100,9 @@ public sealed partial class WorkspaceStore
             Wire.Require(step is not null && step.Document is not null && documents.GetValueOrDefault(step.Document.ResourceId) == step.Document
                 && Workspace.LibraryDigest(step.ResultId) && step.SegmentIds is not null
                 && step.SegmentIds.Count <= Workspace.MaxSegmentsFor(step.Document)
+                && (indexed ? step.SegmentIds.Count == 0 && step.SegmentCount is { } count && count >= 0
+                        && count <= Workspace.MaxSegmentsFor(step.Document)
+                    : step.SegmentCount is null)
                 && step.SegmentIds.All(Workspace.LibraryDigest) && completed.Add(step.Document.ResourceId),
                 "Checkpoint documental ajeno al manifiesto.");
     }
