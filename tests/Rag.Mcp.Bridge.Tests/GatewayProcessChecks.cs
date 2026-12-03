@@ -40,13 +40,16 @@ internal static class GatewayProcessChecks
             using var transport = new SocketsHttpHandler { UseProxy = false, ConnectTimeout = TimeSpan.FromSeconds(1), AllowAutoRedirect = false,
                 SslOptions = new() { CertificateChainPolicy = new X509ChainPolicy { TrustMode = X509ChainTrustMode.CustomRootTrust, CustomTrustStore = { root }, RevocationMode = X509RevocationMode.NoCheck } } };
             using var http = new HttpClient(transport) { Timeout = TimeSpan.FromSeconds(2) };
-            bool ready = false;
-            for (var n = 0; n < 100 && !host.HasExited; n++)
+            bool ready = false; int? lastStatus = null; var startup = Stopwatch.StartNew();
+            for (var n = 0; n < 100 && startup.Elapsed < TimeSpan.FromSeconds(20) && !host.HasExited; n++)
             {
-                try { using var response = await http.GetAsync(origin + "/"); if (response.StatusCode == HttpStatusCode.Unauthorized) { ready = true; break; } }
+                try { using var response = await http.GetAsync(origin + "/"); lastStatus = (int)response.StatusCode; if (response.StatusCode == HttpStatusCode.Unauthorized) { ready = true; break; } }
                 catch (HttpRequestException) { }
+                catch (TaskCanceledException) { } // Bounded connection timeout while the own child starts; not an authorization diagnosis.
                 await Task.Delay(100);
             }
+            await File.WriteAllTextAsync(Path.Combine(qa, "packaged-startup.json"), JsonSerializer.Serialize(new { ready, lastStatus, milliseconds = startup.ElapsedMilliseconds,
+                serverPid = host.Id, exited = host.HasExited, exitCode = host.HasExited ? host.ExitCode : (int?)null }));
             check("packaged-receiver-config-pfx-tls-and-anonymous-rejection", ready);
             var clientInfo = Info(clientExecutable); clientInfo.Environment["RAG_TEST_CLIENT_TOKEN"] = token;
             foreach (var arg in new[] { "--scope", "personal-local", "--rag-web", origin, "--token-env", "RAG_TEST_CLIENT_TOKEN", "--trust-ca", publicCa, "--trust-ca-sha256", caSha, "--protocol", "2025-11-25" }) clientInfo.ArgumentList.Add(arg);
