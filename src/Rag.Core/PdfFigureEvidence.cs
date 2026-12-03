@@ -6,8 +6,11 @@ namespace Rag.Core;
 
 public sealed record PdfFigure(string Id,int Page,double[] Region,double PageWidth,double PageHeight,
     string Caption,string CaptionKind,string Sha256,string PngBase64);
+public sealed record PdfFigureOmission(string Id,int Page,double[] Region,double PageWidth,double PageHeight,string Reason);
 public sealed record PdfFigureReport(string Version,string SourceSha256,List<PdfFigure> Figures,string Scope)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<PdfFigureOmission>? Omissions {get;init;}
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? LayoutVersion {get;init;}
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -85,6 +88,15 @@ public sealed class PdfFigureEvidenceStore(string directory)
                 &&f.Caption.Length<=2048&&f.CaptionKind is "caption" or "nearby-text"&&f.PngBase64.Length<=1400000,"Localizador de figura inválido.");
             total+=Bytes(f).Length;Wire.Require(total<=8388608,"Figuras fuera de presupuesto.");
         }
+        Wire.Require(report.Omissions is null || report.Omissions.Count+report.Figures.Count<=128,"Omisiones visuales fuera de presupuesto.");
+        foreach(var missing in report.Omissions??[])
+            Wire.Require(missing is not null&&missing.Id is {Length:>0 and <=64}
+                &&missing.Id.All(c=>char.IsAsciiLetterOrDigit(c)||c=='-')&&ids.Add(missing.Id)
+                &&missing.Reason=="bitmap-unavailable"&&missing.Page is >=1 and <=64
+                &&missing.Region is {Length:4}&&missing.Region.All(double.IsFinite)
+                &&double.IsFinite(missing.PageWidth)&&double.IsFinite(missing.PageHeight)&&missing.PageWidth>0&&missing.PageHeight>0
+                &&missing.Region[0]>=0&&missing.Region[1]>=0&&missing.Region[2]>missing.Region[0]&&missing.Region[3]>missing.Region[1]
+                &&missing.Region[2]<=missing.PageWidth+0.01&&missing.Region[3]<=missing.PageHeight+0.01,"Procedencia de omisión visual inválida.");
     }
     public static IReadOnlyList<PdfFigure> Select(PdfFigureReport report,int page,string query)
     {
