@@ -52,12 +52,14 @@ public sealed partial class PointsExampleReader
         _authorizedCustomers=CopyCustomerScope(authorizedCustomers);_callerGrants=new HashSet<RemoteOperation>(callerGrants);
         _dispatcher=new([connector],approvedDestinations,PointsExampleCatalog.Queries,secrets);
     }
-    public async Task<PointsExampleAnswer> ReadAsync(string customer,CancellationToken cancellation=default)
+    public Task<PointsExampleAnswer> ReadAsync(string customer,CancellationToken cancellation=default)
+        =>ReadSelectedAsync(customer,true,true,cancellation);
+    internal async Task<PointsExampleAnswer> ReadSelectedAsync(string customer,bool points,bool orders,CancellationToken cancellation=default)
     {
         cancellation.ThrowIfCancellationRequested();
         if(customer.Length is <1 or >16 || !customer.All(char.IsAsciiLetterOrDigit))throw new ArgumentException("Identificador de ejemplo inválido.");
         if(_authorizedCustomers is not null&&!_authorizedCustomers.Contains(customer))throw new RemoteDataException(RemoteErrorCode.PermissionDenied,"Registro fuera del alcance autorizado.");
-        try { return await ReadCoreAsync(customer,cancellation); }
+        try { return await ReadCoreAsync(customer,points,orders,cancellation); }
         catch(PointsSourceChangedException)
         {
             return Unavailable(customer) with { Status="SourceChanged", BalanceBasis="La versión o el corte cambió durante la lectura; no se mezclan datos.",
@@ -81,7 +83,7 @@ public sealed partial class PointsExampleReader
         if(first is null||results.Any(r=>r.Provenance is null||r.Provenance.SourceId!=first.SourceId||r.Provenance.SourceVersion!=first.SourceVersion))
             throw new PointsSourceChangedException();
     }
-    private async Task<PointsExampleAnswer> ReadCoreAsync(string customer,CancellationToken cancellation)
+    private async Task<PointsExampleAnswer> ReadCoreAsync(string customer,bool readPoints,bool readOrders,CancellationToken cancellation)
     {
         var parameters=new Dictionary<string,object?>{{"customer",customer}};
         var record=await _dispatcher.ExecuteAsync(_profile,_callerGrants,new("example.customer",parameters),cancellation);
@@ -93,30 +95,33 @@ public sealed partial class PointsExampleReader
             return new(customer,true,null,"Registro no encontrado en la fuente de ejemplo; no se infiere saldo cero.",[],null,
                 "No se consultan pedidos de un registro no encontrado.",DateTimeOffset.UtcNow,"SQLite local ficticio; consulta de existencia completada")
                 { Status="NotFound", RecordFound=false,Source=_sourceLabel==LegacySource?"SQLite local ficticio; consulta de existencia completada":_sourceLabel,Sources=Sources(("example.customer",record)) };
-        var movements=await _dispatcher.ExecuteAsync(_profile,_callerGrants,new("example.points",parameters),cancellation);
-        var orders=await _dispatcher.ExecuteAsync(_profile,_callerGrants,new("example.last-order",parameters),cancellation);
-        RequireCoherent(record,movements,orders);
-        var sources=Sources(("example.customer",record),("example.points",movements),("example.last-order",orders));
-        var movesComplete=movements.Provenance?.Complete!=false;var ordersComplete=orders.Provenance?.Complete!=false;
+        var movements=readPoints?await _dispatcher.ExecuteAsync(_profile,_callerGrants,new("example.points",parameters),cancellation):null;
+        var orders=readOrders?await _dispatcher.ExecuteAsync(_profile,_callerGrants,new("example.last-order",parameters),cancellation):null;
+        var reads=new List<(string Query,RemoteQueryResult Result)>{("example.customer",record)};
+        if(movements is not null)reads.Add(("example.points",movements));
+        if(orders is not null)reads.Add(("example.last-order",orders));
+        RequireCoherent(reads.Select(r=>r.Result).ToArray());
+        var sources=Sources(reads.ToArray());
+        var movesComplete=movements?.Provenance?.Complete!=false;var ordersComplete=orders?.Provenance?.Complete!=false;
         ExampleFactCitation Cite(string query,string key,string column,object? value)=>new(query,_fingerprints.GetQueryFingerprint(query),key,column,value){Source=sources?.GetValueOrDefault(query)};
-        var entries=movements.Rows.Select(r=>
+        var entries=(movements?.Rows??[]).Select(r=>
         {
             var id=Convert.ToString(r.Values["movement_id"])!;var points=Convert.ToInt64(r.Values["points"]);var origin=Convert.ToString(r.Values["origin"])!;
             return new ExamplePointsMovement(points,origin,[Cite("example.points",id,"points",points),Cite("example.points",id,"origin",origin)]);
         }).ToList();
         ExampleLastOrder? last=null;
-        if(ordersComplete&&orders.Rows.Count==1)
+        if(ordersComplete&&orders?.Rows.Count==1)
         {
             var row=orders.Rows[0];var id=Convert.ToString(row.Values["order_id"])!;
             last=new(id,Convert.ToString(row.Values["ordered_at"])!,Convert.ToInt64(row.Values["amount_cents"]),Convert.ToString(row.Values["currency"])!,
                 row.Values.Select(p=>Cite("example.last-order",id,p.Key,p.Value)).ToList());
         }
-        return new(customer,true,!movesComplete||entries.Count==0?null:entries.Aggregate(0L,(sum,e)=>checked(sum+e.Points)),
+        return new(customer,true,!readPoints||!movesComplete||entries.Count==0?null:entries.Aggregate(0L,(sum,e)=>checked(sum+e.Points)),
             !movesComplete?"Movimientos parciales: no se calcula saldo ni se infiere cero.":entries.Count==0?"Sin movimientos en la fuente de ejemplo; no se infiere saldo cero.":_sourceLabel==LegacySource?"Suma de todos los movimientos de esta fixture cerrada, no de un historial empresarial.":"Suma de movimientos declarados completos por la fuente HTTP, no de un historial empresarial acreditado.",
-            entries,last,!ordersComplete?"Respuesta de pedidos incompleta; no se atribuye un último pedido.":orders.Rows.Count==0?"No consta un pedido en esta fuente.":orders.Rows.Count>1?"Varios pedidos comparten la última fecha; no se elige uno.":"",
+            entries,last,!readOrders?"":!ordersComplete?"Respuesta de pedidos incompleta; no se atribuye un último pedido.":orders!.Rows.Count==0?"No consta un pedido en esta fuente.":orders.Rows.Count>1?"Varios pedidos comparten la última fecha; no se elige uno.":"",
             DateTimeOffset.UtcNow,_sourceLabel)
-            { Status=record.Provenance?.Complete==false||!movesComplete||!ordersComplete||entries.Count==0||last is null?"Partial":"Available",RecordFound=true,
-                RecordCitations=[Cite("example.customer",customer,"customer_id",customer)],Sources=sources,MovementsComplete=movements.Provenance is null?null:movesComplete };
+            { Status=record.Provenance?.Complete==false||!movesComplete||!ordersComplete||(readPoints&&entries.Count==0)||(readOrders&&last is null)?"Partial":"Available",RecordFound=true,
+                RecordCitations=[Cite("example.customer",customer,"customer_id",customer)],Sources=sources,MovementsComplete=movements?.Provenance is null?null:movesComplete };
     }
     private sealed class PointsSourceChangedException : Exception;
     private sealed class ExampleSecret:IRemoteSecretResolver

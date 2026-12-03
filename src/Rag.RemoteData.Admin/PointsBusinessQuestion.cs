@@ -30,8 +30,9 @@ public static class PointsBusinessQuestion
         if(index<0)
             return new("points-business/1",question,"UnsupportedQuestion",
                 "No puedo responder esa pregunta con las consultas de este ejemplo. Elige una pregunta disponible; no se infieren hechos faltantes.",[],null);
-        var facts=await reader.ReadAsync(customer,cancellation);
         string[] requested=index switch {1=>["balance"],2=>["movements"],3=>["lastOrder"],_=>["balance","movements","lastOrder"]};
+        var facts=await reader.ReadSelectedAsync(customer,requested.Contains("balance")||requested.Contains("movements"),requested.Contains("lastOrder"),cancellation);
+        if(!requested.Contains("balance"))facts=facts with{Balance=null,BalanceBasis=""};
         return new("points-business/1",question,facts.Status,
             "Respuesta de la fuente ficticia; el último pedido es un dato independiente del saldo.",requested,facts);
     }

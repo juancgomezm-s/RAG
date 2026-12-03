@@ -48,33 +48,55 @@ public sealed partial class PointsExampleReader
     }
 }
 
-/// <summary>One explicit Spanish question shape; no fuzzy identity matching, LLM or generated SQL.</summary>
+/// <summary>Bounded personal loyalty intents; no fuzzy identity, inference, generated SQL or documentary substitution.</summary>
+public sealed record PointsNameIntent(string? Name,string BusinessQuestion,string[] RequestedFacts);
 public static class PointsNameQuestion
 {
     public const string Example="¿Cuántos puntos tiene Juan Carlos, cómo los consiguió y cuál fue su último pedido?";
+    public static PointsNameIntent? Parse(string question)
+    {
+        if(question.Length is <1 or >2048)return null;
+        var text=PointsExampleReader.NameKey(question).Trim('¿','?',' ');
+        // Explicit code references remain documentary, not account identities.
+        if(text.Contains('`')||Regex.IsMatch(text,@"\b[a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*\b",RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(50)))return null;
+        (string Pattern,int Question)[] forms=[
+            (@"^cuantos puntos tiene (?<name>[^,]+),\s*como los (?:consiguio|gano) y cual fue su ultimo pedido$",0),
+            (@"^como (?:gano|consiguio) sus puntos (?<name>.+)$",2),
+            (@"^como (?:gano|consiguio) (?<name>.+) sus puntos$",2),
+            (@"^cuantos puntos tiene (?<name>.+)$",1)];
+        foreach(var form in forms)
+        {
+            var match=Regex.Match(text,form.Pattern,RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(50));
+            if(!match.Success)continue;
+            string? name=match.Groups["name"].Value.Trim();
+            // General subjects, manuals and rules are not a person selected from the authorized source.
+            if(Regex.IsMatch(name,@"^(?:el|la|los|las|un|una|unos|unas|cada|manual|criterio|criterios|codigo|documento|guia|regla|reglas)\b",RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(50)))return null;
+            if(question.Length>240||name.Length is <1 or >80||name.Any(c=>!char.IsLetter(c)&&c is not(' ' or '-' or '\''))
+                ||Regex.IsMatch(name,@"\b(?:segun|en|sobre) (?:el |la |los |las )?(?:manual|criterios?|codigo|documento|guia|reglas?)\b",RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(50)))name=null;
+            string[] requested=form.Question switch{1=>["balance"],2=>["movements"],_=>["balance","movements","lastOrder"]};
+            return new(name,PointsBusinessQuestion.Examples[form.Question],requested);
+        }
+        return null;
+    }
     public static async Task<PointsNamedResponse> AnswerAsync(PointsExampleReader reader,string question,string? choice=null,CancellationToken cancellation=default)
     {
         cancellation.ThrowIfCancellationRequested();
         PointsNamedResponse No(string state,string message,IReadOnlyList<PointsNameMatch>? choices=null)=>new("points-name/1",question,state,message,choices??[],null,null);
-        if(question.Length is <1 or >240)return No("UnsupportedQuestion","Escribe la pregunta disponible, hasta 240 caracteres.");
+        var intent=Parse(question);
+        if(intent is null)return No("UnsupportedQuestion","Esta pregunta no es una consulta personal admitida de puntos.");
+        if(intent.Name is null)return No("NeedsQuestionClarification","Indica sólo el nombre exacto de la persona (hasta 80 caracteres) y el dato que necesitas: saldo, movimientos o consulta completa. No se envía esta pregunta a inferencia.");
         if(choice is {Length:>16})return No("InvalidSelection","La selección no tiene una forma admitida.");
-        var normalized=PointsExampleReader.NameKey(question).Trim('¿','?',' ');
-        var match=Regex.Match(normalized,@"^cuantos puntos tiene (?<name>[^,]+),\s*como los consiguio y cual fue su ultimo pedido$",RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(50));
-        if(!match.Success)return No("UnsupportedQuestion","Usa: ¿Cuántos puntos tiene NOMBRE, cómo los consiguió y cuál fue su último pedido? No se infieren otras preguntas.");
-        var name=match.Groups["name"].Value.Trim();
-        if(name.Length is <1 or >80||name.Any(c=>!char.IsLetter(c)&&c is not(' ' or '-' or '\'')))return No("UnsupportedQuestion","El nombre no tiene una forma admitida.");
-        var found=await reader.FindByNameAsync(name,cancellation);
-        if(found.Status=="SourceUnavailable")return No("SourceUnavailable","Fuente no disponible: no se puede resolver el nombre ni determinar cifras.");
-        if(found.Status=="IncompleteSource")return No("IncompleteSource","Fuente incompleta: no se puede confirmar una coincidencia única ni atribuir cifras.");
+        var found=await reader.FindByNameAsync(intent.Name,cancellation);
+        if(found.Status=="SourceUnavailable")return No("SourceUnavailable","Fuente no disponible: no se puede resolver el nombre ni determinar los datos solicitados.");
+        if(found.Status=="IncompleteSource")return No("IncompleteSource","Fuente incompleta: no se puede confirmar una coincidencia única ni atribuir datos.");
         if(found.Matches.Count==0)return No("NotFound","No hay una coincidencia exacta disponible en el alcance autorizado. No se atribuyen saldos ni pedidos.");
         var selected=choice is null?(found.Matches.Count==1?found.Matches[0]:null):found.Matches.SingleOrDefault(m=>m.Customer==choice);
         if(choice is not null&&selected is null)return No("InvalidSelection","La selección ya no está disponible para esta pregunta en el alcance autorizado. Consulta de nuevo.");
         if(selected is null)return No("NeedsClarification","Hay varias coincidencias autorizadas. Elige la referencia de ejemplo; no se muestran cifras hasta aclarar.",found.Matches);
-        var business=await PointsBusinessQuestion.AnswerAsync(reader,selected.Customer,PointsBusinessQuestion.Combined,cancellation);
-        if(business.Disposition=="SourceChanged")return No("SourceChanged","La versión o el corte cambió durante la lectura; consulta de nuevo. No se atribuyen cifras de cortes distintos.");
+        var business=await PointsBusinessQuestion.AnswerAsync(reader,selected.Customer,intent.BusinessQuestion,cancellation);
+        if(business.Disposition=="SourceChanged")return No("SourceChanged","La versión o el corte cambió durante la lectura; consulta de nuevo. No se atribuyen datos de cortes distintos.");
         var identitySource=selected.Citations.FirstOrDefault()?.Source;
-        var dataSource=business.Facts?.Sources?.GetValueOrDefault("example.customer")
-            ??business.Facts?.RecordCitations.FirstOrDefault()?.Source;
+        var dataSource=business.Facts?.Sources?.GetValueOrDefault("example.customer")??business.Facts?.RecordCitations.FirstOrDefault()?.Source;
         if(identitySource is not null&&dataSource is not null&&(identitySource.SourceId!=dataSource.SourceId||identitySource.SourceVersion!=dataSource.SourceVersion))
             return No("SourceChanged","La fuente cambió durante la resolución; consulta de nuevo. No se mezclan identidad y datos de versiones distintas.");
         return new("points-name/1",question,business.Disposition,"Identidad resuelta con la fuente ficticia. Los orígenes son declaraciones de movimientos, no una inferencia causal.",[],selected,business);

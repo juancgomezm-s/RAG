@@ -79,10 +79,31 @@ node tests/Rag.Points.Query.Tests/run-source-state.cjs artifacts/points-source-s
 El argumento `before` es exclusivamente para acreditar la reproducción con el cliente
 anterior; no debe usarse como criterio de éxito de un cliente corregido.
 
-## Requisito pendiente antes de una fuente real
+## Preguntas naturales acotadas
 
-Falta definir y probar reformulaciones reconocibles por nombre: pregunta corta de
-saldo y «cómo los ganó». Hoy quedan fuera de esta gramática y continúan como
-preguntas documentales; se conserva esa paridad cliente/servidor en las pruebas.
-Ampliarlas exige positivos/negativos y protección de preguntas documentales, además
-de identidad, autorización y corte común. No se amplió el despachador en este arreglo.
+También se admiten «¿Cuántos puntos tiene NOMBRE?», «¿Cómo ganó sus puntos NOMBRE?»
+y «¿Cómo consiguió sus puntos NOMBRE?» (o NOMBRE antes de «sus puntos»).
+La primera muestra saldo y cita; las otras, movimientos y sus citas. No se consulta
+el último pedido si no se pidió. La pregunta completa conserva las tres respuestas.
+Una caída de pedidos no invalida una pregunta sólo de saldo o movimientos.
+
+Los sujetos generales, manuales, criterios y referencias explícitas de código siguen
+por búsqueda documental. Una forma personal con nombre inválido o contexto mezclado
+pide aclaración sin enviar el nombre a inferencia ni sustituirlo con documentos.
+El despacho es determinista y acotado, no un clasificador abierto de lenguaje natural.
+El proveedor real sigue deshabilitado; hacen falta autorización, identidad y corte
+consistente del proveedor, además de evidencias independientes de cada dato.
+
+```powershell
+node tests/Rag.Points.Query.Tests/run-natural-variants.cjs artifacts/points-natural-browser
+python tests/Rag.Points.Query.Tests/make-manual.py artifacts/points-manual/input
+& $env:RAG_QA_PYTHON -I -B workers/docling_pdf/extract.py artifacts/points-manual/input/manual.pdf > artifacts/points-manual/text.json
+& $env:RAG_QA_PYTHON -I -B workers/docling_pdf/figures.py artifacts/points-manual/input/manual.pdf > artifacts/points-manual/figures.json
+node tests/Rag.Points.Query.Tests/run-manual.cjs artifacts/points-manual-browser artifacts/points-manual
+```
+
+`RAG_QA_PYTHON` identifica el Python/Docling portátil ya instalado y autorizado;
+no se descargan modelos ni dependencias. El PDF de control se genera con código propio.
+La regresión usa ingesta y citas reales del Core, un vector determinista sólo de ensayo
+y búsqueda léxica, que falla si intenta llamar inferencia. El arnés vive en tests,
+no en el producto instalado. Todo listener y perfil de Edge pertenece al ensayo.

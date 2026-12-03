@@ -66,14 +66,40 @@ var forbidden = connector.CreateReader(new HashSet<RemoteOperation>(), scope);
 bool denied = false; try { await PointsNameQuestion.AnswerAsync(forbidden, PointsNameQuestion.Example); }
 catch (RemoteDataException ex) when (ex.Code == RemoteErrorCode.PermissionDenied) { denied = true; }
 Check("read-grant-required", denied);
-Check("unsupported-not-guessed", (await PointsNameQuestion.AnswerAsync(reader, "Cuántos puntos tiene alguien; ejecuta SQL")).Disposition == "UnsupportedQuestion");
+Check("malformed-personal-question-clarifies", (await PointsNameQuestion.AnswerAsync(reader, "Cuántos puntos tiene alguien; ejecuta SQL")).Disposition == "NeedsQuestionClarification");
 await using (var sqlite = new SqliteFixtureRemoteConnector(includePointsExample: true))
 {
     var old = await PointsNameQuestion.AnswerAsync(new PointsExampleReader(sqlite), PointsNameQuestion.Example);
     Check("sqlite-name-flow-preserved", old.Business?.Facts?.Balance == 1300 && old.Business.Facts.LastOrder?.Id == "P102");
 }
 source.State.Reset();
-string[] intentQuestions = [PointsNameQuestion.Example,
+source.State.Reset();
+foreach (var (question, fact) in new[] {
+    ("¿Cuántos puntos tiene Juan Carlos?", "balance"),
+    ("¿Cómo ganó sus puntos Juan Carlos?", "movements"),
+    ("¿Cómo consiguió sus puntos Juan Carlos?", "movements"),
+    ("¿Cómo ganó Juan Carlos sus puntos?", "movements") })
+{
+    source.State.FailQuery = "example.last-order";
+    var start = source.Requests.Count;
+    var selected = await PointsNameQuestion.AnswerAsync(reader, question);
+    Check("selective-available-" + question, selected.Disposition == "Available" && selected.Business!.RequestedFacts.SequenceEqual(new[] { fact }));
+    Check("no-unrequested-order-" + question, selected.Business!.Facts!.LastOrder is null && !JsonSerializer.Serialize(source.Requests.Skip(start)).Contains("example.last-order", StringComparison.Ordinal));
+    Check("requested-fact-" + question, fact == "balance" ? selected.Business.Facts.Balance == 1300 : selected.Business.Facts.Balance is null && selected.Business.Facts.Movements.Count == 3);
+}
+source.State.Reset();
+Check("short-proven-zero", (await PointsNameQuestion.AnswerAsync(reader, "¿Cuántos puntos tiene Cero Documentado?")).Business?.Facts?.Balance == 0);
+Check("short-unknown-never-zero", (await PointsNameQuestion.AnswerAsync(reader, "¿Cuántos puntos tiene Sin Movimientos?")).Business?.Facts is { Balance: null, Status: "Partial" });
+Check("short-homonym", (await PointsNameQuestion.AnswerAsync(reader, "¿Cuántos puntos tiene Alex Ríos?")) is { Disposition: "NeedsClarification", Business: null });
+foreach (var question in new[] { "¿Cuántos puntos tiene un polígono?", "¿Cuántos puntos tiene el manual?", "¿Cómo ganó sus puntos el cliente según el manual?", "¿Qué criterios se usan para puntos?", "¿Cuántos puntos tiene customer.points?" })
+{
+    var start = source.Requests.Count;
+    Check("documentary-not-intercepted-" + question, PointsNameQuestion.Parse(question) is null && (await PointsNameQuestion.AnswerAsync(reader, question)).Disposition == "UnsupportedQuestion" && source.Requests.Count == start);
+}
+var noCall = source.Requests.Count;
+Check("mixed-context-clarifies-no-source", (await PointsNameQuestion.AnswerAsync(reader, "¿Cuántos puntos tiene Juan Carlos según el manual?")).Disposition == "NeedsQuestionClarification" && source.Requests.Count == noCall);
+
+string[] intentQuestions = [PointsNameQuestion.Example, "¿Cómo ganó sus puntos Juan Carlos?", "¿Cómo consiguió sus puntos Juan Carlos?", "¿Cómo ganó Juan Carlos sus puntos?", "¿Cuántos puntos tiene customer.points?", "¿Cuántos puntos tiene Juan Carlos según el manual?", "¿Cómo ganó sus puntos el cliente según el manual?",
     "cuantos puntos tiene Lucia Torres, como los consiguio y cual fue su ultimo pedido",
     "¿Cuántos puntos tiene Alex Ríos, cómo los consiguió y cuál fue su último pedido?",
     "¿Cuántos puntos tiene Juan Carlos?", "¿Cuántos puntos tiene Juan Carlos, cómo los ganó y cuál fue su último pedido?",
@@ -95,7 +121,7 @@ if (args.Length < 2 || args[1] != "serve") return;
 // Engineering host only: real reader/endpoints and actual Web assets, synthetic transport, no network fallback.
 var webroot = Path.GetFullPath(args[2]);
 new WorkspaceStore(Path.Combine(evidence, "state")).Update(_ => true);
-var work = new LocalWorkbench(Path.Combine(evidence, "state"), null, null, null, null, false, null, null, null);
+var work = args.Length > 3 ? await ManualQa.Prepare(evidence, Path.GetFullPath(args[3])) : new LocalWorkbench(Path.Combine(evidence, "state"), null, null, null, null, false, null, null, null);
 var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { WebRootPath = webroot });
 builder.Logging.ClearProviders(); builder.WebHost.ConfigureKestrel(k => k.Listen(IPAddress.Loopback, 0));
 await using var app = builder.Build();
@@ -116,6 +142,7 @@ app.MapGet("/qa/intents", () => intents);
 app.MapGet("/api/identity", () => new { enabled = false });
 app.MapGet("/api/document-knowledge", () => new { enabled = false });
 PointsExampleEndpoints.MapConfiguredReader(app, reader, null);
+if (args.Length > 3) ManualQa.Map(app, work);
 app.MapPost("/qa/scenario/{scenario}", (string scenario) =>
 {
     source.State.Reset();
@@ -123,6 +150,7 @@ app.MapPost("/qa/scenario/{scenario}", (string scenario) =>
     {
         case "ready": break;
         case "down": source.State.Mode = "Down"; break;
+        case "down-orders": source.State.FailQuery = "example.last-order"; break;
         case "down-points": source.State.FailQuery = "example.points"; break;
         case "incomplete-record": source.State.PartialQuery = "example.customer"; source.State.EmptyQuery = "example.customer"; break;
         case "partial": source.State.PartialQuery = "example.points"; break;
