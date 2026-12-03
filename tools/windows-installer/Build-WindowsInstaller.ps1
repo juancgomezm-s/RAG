@@ -30,6 +30,9 @@ $env:DOTNET_gcServer='0';$env:DOTNET_GCConserveMemory='9'
 $app=Join-Path $payload 'app'
 & dotnet publish (Join-Path $repo 'src/Rag.Web/Rag.Web.csproj') -c Release -r win-x64 --self-contained true --nologo -o $app -m:1 /nodeReuse:false /p:UseSharedCompilation=false /p:ConcurrentBuild=false /p:DebugType=none /p:DebugSymbols=false /p:ContinuousIntegrationBuild=true "/p:PathMap=$repo=/_/src" /p:IncludeBundledOmniIkRuntime=false /t:Rebuild *> (Join-Path $out 'app-build.log')
 if($LASTEXITCODE -ne 0){throw 'Application publish failed; inspect app-build.log'}
+$mcp=Join-Path $payload 'mcp'
+& dotnet publish (Join-Path $repo 'src/Rag.Mcp.LocalReadOnly/Rag.Mcp.LocalReadOnly.csproj') -c Release -r win-x64 --self-contained true --nologo -o $mcp -m:1 /nodeReuse:false /p:UseSharedCompilation=false /p:ConcurrentBuild=false /p:DebugType=none /p:DebugSymbols=false /p:ContinuousIntegrationBuild=true "/p:PathMap=$repo=/_/src" /p:IncludeBundledOmniIkRuntime=false /t:Rebuild *> (Join-Path $out 'mcp-build.log')
+if($LASTEXITCODE -ne 0){throw 'MCP publish failed; inspect mcp-build.log'}
 $setup=Join-Path $out 'setup'
 & dotnet publish (Join-Path $PSScriptRoot 'RagSetup.csproj') -c Release --nologo -o $setup -m:1 /nodeReuse:false /p:UseSharedCompilation=false /p:ConcurrentBuild=false /p:DebugSymbols=false /p:ContinuousIntegrationBuild=true "/p:PathMap=$repo=/_/src" /p:RagProductRevision=$revision /t:Rebuild *> (Join-Path $out 'setup-build.log')
 if($LASTEXITCODE -ne 0){throw 'Setup publish failed; inspect setup-build.log'}

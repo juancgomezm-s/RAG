@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MCP para otro equipo · RAG</title>
+  <link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/admin-directory.css">
+  <script defer src="/mcp-setup.js"></script>
+</head>
+<body class="admin-shell">
+  <a class="skip" href="#main">Saltar al contenido</a>
+  <main id="main" tabindex="-1">
+    <p><a href="/admin.html">Administración</a> · <a href="/#consulta">Consulta</a></p>
+    <h1>MCP para otro equipo</h1>
+    <p>El cliente ejecuta un puente local por STDIO. Ese puente consulta las APIs de lectura del RAG mediante HTTPS. No es un endpoint MCP Streamable HTTP del servidor.</p>
+    <section class="panel">
+      <h2>Requisitos</h2>
+      <ol>
+        <li>En el servidor, el operador debe tener habilitados HTTPS e identidad con credenciales de servicio. Este asistente no publica la red ni cambia el firewall.</li>
+        <li>El certificado debe ser válido para el nombre o IP del servidor y de confianza en el equipo cliente. No se admite omitir la validación TLS ni seguir redirecciones.</li>
+        <li>Un administrador emite una credencial con rol lector y los espacios mínimos necesarios. Guárdala en el mecanismo de secretos del cliente o en una variable de entorno protegida que herede el puente; no en el JSON ni en argumentos.</li>
+        <li>Copia el directorio <code>mcp</code> del paquete Windows al cliente. No copies la biblioteca, el estado ni las credenciales del servidor.</li>
+      </ol>
+    </section>
+    <form id="mcp-config-form" class="panel">
+      <h2>Configuración del cliente</h2>
+      <label for="mcp-origin">Origen HTTPS del RAG</label>
+      <input id="mcp-origin" type="url" placeholder="https://rag.ejemplo.local:5443" required autocomplete="off">
+      <label for="mcp-command">Ruta del puente en el equipo cliente</label>
+      <input id="mcp-command" value="C:\Apps\RAG\mcp\Rag.Mcp.LocalReadOnly.exe" required>
+      <label for="mcp-token-env">Nombre de la variable que contiene la credencial</label>
+      <input id="mcp-token-env" value="RAG_SERVICE_TOKEN" pattern="[A-Za-z0-9_]{1,128}" required autocomplete="off">
+      <p class="compact muted">Aquí se introduce el nombre de la variable, nunca su valor. Reinicia el cliente MCP después de configurar su entorno seguro.</p>
+      <button type="submit">Preparar configuración sin secretos</button>
+      <p id="mcp-config-status" role="status" aria-live="polite"></p>
+      <pre id="mcp-config-output" tabindex="0" aria-label="Configuración MCP sin secretos"></pre>
+      <button id="mcp-copy" type="button" class="secondary" disabled>Copiar configuración</button>
+    </form>
+    <section class="panel">
+      <h2>Comprobación</h2>
+      <p>El cliente debe completar <code>initialize</code> y <code>tools/list</code>. Hay cuatro herramientas: catálogo, enrutado de pregunta, ejecución de una operación aprobada y búsqueda documental con citas. No hay herramientas de administración ni SQL libre.</p>
+      <p>Comprueba una consulta permitida y el rechazo con credencial revocada o sin permiso. Una prueba local no confirma conectividad desde otro equipo. El origen HTTP <code>127.0.0.1</code> sigue disponible para uso en el mismo equipo.</p>
+    </section>
+  </main>
+</body>
+</html>

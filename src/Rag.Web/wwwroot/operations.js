@@ -21,23 +21,25 @@ function operationSummary(r) {
   if ((r.omittedFields ?? []).length) parts.push("campos reservados omitidos: " + r.omittedFields.join(", "));
   return parts.join(" · ");
 }
-async function operationsRequest(path, body) {
-  const response = await fetch(path, body === undefined ? { cache: "no-store" } : { method: "POST", cache: "no-store", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+async function operationsRequest(path, body, signal) {
+  const response = await fetch(path, body === undefined ? { cache: "no-store", signal } : { method: "POST", cache: "no-store", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const value = await response.json().catch(() => ({}));
   return { status: response.status, value };
 }
-async function startOperations(host) {
+async function startOperations(host, knownCatalog) {
   const status = operationsEl("p", "Leyendo el catálogo…", "compact muted"); status.setAttribute("role", "status");
   host.append(operationsEl("h1", "Operaciones de negocio (solo lectura)"), status);
-  const { status: code, value: catalog } = await operationsRequest("/api/operations/catalog");
+  const { status: code, value: catalog } = knownCatalog ? { status: 200, value: knownCatalog } : await operationsRequest("/api/operations/catalog");
   if (code !== 200) { status.textContent = code === 404 ? "Las operaciones no están habilitadas en este servidor." : "No se pudo leer el catálogo (" + code + ")."; return; }
   status.textContent = catalog.statement;
   const select = operationsEl("select"), params = operationsEl("div", null, "code-actions"), result = operationsEl("section", null, "panel"), question = operationsEl("input"), route = operationsEl("p", null, "compact muted");
   select.setAttribute("aria-label", "Operación");
-  for (const op of catalog.operations) { const o = operationsEl("option", op.id + " — " + op.purpose); o.value = op.id; select.append(o); }
+  for (const op of catalog.operations) { const o = operationsEl("option", op.purpose); o.value = op.id; select.append(o); }
   question.placeholder = "Pregunta en lenguaje natural (opcional)"; question.maxLength = 500; question.setAttribute("aria-label", "Pregunta");
   const ask = operationsEl("button", "Sugerir operación", "secondary"); ask.type = "button";
   const run = operationsEl("button", "Consultar"); run.type = "button";
+  let generation = 0, active = null;
+  function invalidate() { generation++; active?.abort(); active = null; run.disabled = ask.disabled = false; result.replaceChildren(); route.textContent = ""; }
   function renderParams() {
     params.replaceChildren();
     const op = catalog.operations.find(o => o.id === select.value);
@@ -46,19 +48,28 @@ async function startOperations(host) {
     }
     params.append(operationsEl("p", `Unidad: ${op.semantics.unit}${op.semantics.currency ? " " + op.semantics.currency : ""} · ${op.semantics.aggregation} · ${op.semantics.exclusions} · frescura máxima ${op.freshnessMaxMinutes} min (${op.freshness === "Block" ? "bloquea" : "avisa"})`, "compact muted"));
   }
-  select.addEventListener("change", () => { renderParams(); result.replaceChildren(); });
+  select.addEventListener("change", () => { invalidate(); renderParams(); });
+  params.addEventListener("input", invalidate); question.addEventListener("input", invalidate);
+  document.addEventListener("rag-query-source-changed", invalidate);
   ask.addEventListener("click", async () => {
-    const { status: c, value } = await operationsRequest("/api/operations/route", { question: question.value });
+    invalidate(); const current = generation, request = new AbortController(); active = request; ask.disabled = true;
+    try {
+    const { status: c, value } = await operationsRequest("/api/operations/route", { question: question.value }, request.signal);
+    if (current !== generation) return;
     if (c !== 200) { route.textContent = value.error ?? "No se pudo enrutar."; return; }
     route.textContent = value.operations.length ? "Operaciones compatibles: " + value.operations.join(", ") : "Ninguna operación compatible: no se consulta la fuente.";
     if (value.operations.length) { select.value = value.operations[0]; renderParams(); }
+    } catch { if (current === generation) route.textContent = "No se pudo comprobar el catálogo. No se consultó la fuente."; }
+    finally { if (current === generation) { ask.disabled = false; active = null; } }
   });
   run.addEventListener("click", async () => {
+    invalidate(); const current = generation, request = new AbortController(); active = request;
     const parameters = {};
     for (const input of params.querySelectorAll("input")) if (input.value.trim()) parameters[input.name] = input.value.trim();
     run.disabled = true; result.replaceChildren(operationsEl("p", "Consultando la fuente…", "compact muted"));
     try {
-      const { status: c, value: r } = await operationsRequest("/api/operations/" + encodeURIComponent(select.value) + "/execute", { parameters });
+      const { status: c, value: r } = await operationsRequest("/api/operations/" + encodeURIComponent(select.value) + "/execute", { parameters }, request.signal);
+      if (current !== generation) return;
       result.replaceChildren();
       if (!r.state) { result.append(operationsEl("p", c === 404 ? "Operación ajena al catálogo." : (r.error ?? "Error " + c), "badge bad")); return; }
       const [, tone] = operationStateText[r.state] ?? ["", "bad"];
@@ -75,10 +86,11 @@ async function startOperations(host) {
         result.append(list);
       }
       result.append(operationsEl("p", "Huella de la respuesta " + (r.responseSha256 || "—").slice(0, 16) + " · " + r.semantics.sourceCalculation, "compact muted"));
-    } finally { run.disabled = false; }
+    } catch { if (current === generation) result.replaceChildren(operationsEl("p", "La fuente no está disponible. No se conserva un saldo anterior.", "badge bad")); }
+    finally { if (current === generation) { run.disabled = false; active = null; } }
   });
   host.append(select, question, ask, route, params, run, result);
   renderParams();
 }
-if (typeof document !== "undefined" && document.getElementById && document.getElementById("operations-root")) void startOperations(document.getElementById("operations-root"));
+if (typeof document !== "undefined" && document.getElementById && document.getElementById("operations-root")?.dataset.inline !== "true" && document.getElementById("operations-root")) void startOperations(document.getElementById("operations-root"));
 if (typeof module !== "undefined") module.exports = { operationSummary, operationStateLabel };

@@ -30,11 +30,13 @@ async function adminRequest(path, body) {
 }
 
 async function startAdmin(root) {
+  window.renderAdminDirectory?.(root);
   const section = (title) => { const s = adminEl("section", null, "panel"); s.append(adminEl("h2", title)); root.append(s); return s; };
   // UX-001: identidad y estado de acceso.
   const me = section("Mi identidad");
   const { status: idStatus, value: identity } = await adminRequest("/api/identity");
-  if (idStatus !== 200 || !identity.enabled) { me.append(adminEl("p", "Sin identidad: el servidor funciona en modo local y esta consola requiere identidad Windows.", "badge warning")); return; }
+  if (idStatus !== 200) { me.append(adminEl("p", "No se pudo comprobar tu identidad. Los mantenimientos verificarán el acceso en el servidor.", "badge warning")); return; }
+  if (!identity.enabled) { me.append(adminEl("p", "Modo local en este equipo. Miembros, permisos por identidad y emisión de credenciales requieren que el operador habilite identidad Windows; los mantenimientos locales siguen disponibles arriba.", "compact muted")); return; }
   me.append(adminEl("p", `${identity.name} · ${identity.package} · política ${identity.policySha256.slice(0, 12)}`),
     adminEl("p", identity.grants.map(g => `${roleLabel(g.role)} en ${g.space === "*" ? "todos los espacios" : g.space}`).join(" · ") || "Sin concesiones.", "compact muted"));
 
@@ -90,8 +92,18 @@ async function startAdmin(root) {
 
   // SEG-005: credenciales de servicio.
   const creds = section("Credenciales de servicio");
-  const credList = adminEl("ul"), credName = adminEl("input"), credDays = adminEl("input"), credRole = adminEl("select"), issue = adminEl("button", "Emitir", "secondary"), tokenBox = adminEl("p");
+  const credList = adminEl("ul"), credName = adminEl("input"), credDays = adminEl("input"), credRole = adminEl("select"), credSpace = adminEl("input"), issue = adminEl("button", "Emitir", "secondary"), tokenBox = adminEl("input"), tokenNotice = adminEl("p"), copyToken = adminEl("button", "Copiar credencial una sola vez", "secondary");
   credName.placeholder = "nombre"; credDays.type = "number"; credDays.min = "1"; credDays.max = "90"; credDays.value = "30"; issue.type = "button";
+  credName.setAttribute("aria-label", "Nombre de la credencial"); credRole.setAttribute("aria-label", "Rol de la credencial"); credDays.setAttribute("aria-label", "Días de vigencia");
+  credSpace.placeholder = "library:ID o code:ID"; credSpace.setAttribute("aria-label", "Espacio autorizado para la credencial");
+  tokenBox.type = "password"; tokenBox.readOnly = true; tokenBox.autocomplete = "new-password"; tokenBox.hidden = true; tokenBox.setAttribute("aria-label", "Credencial emitida, oculta y temporal");
+  tokenNotice.setAttribute("role", "status"); copyToken.type = "button"; copyToken.hidden = true;
+  let tokenTimer;
+  function clearToken() { clearTimeout(tokenTimer); tokenBox.value = ""; tokenBox.hidden = copyToken.hidden = true; }
+  copyToken.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(tokenBox.value); clearToken(); tokenNotice.textContent = "Credencial copiada. Guárdala en el gestor de secretos del cliente y limpia el portapapeles cuando termines."; }
+    catch { tokenNotice.textContent = "No se pudo usar el portapapeles. Revisa el permiso del navegador antes de que caduque la visualización temporal."; }
+  });
   for (const r of ["reader", "contributor"]) { const o = adminEl("option", roleLabel(r)); o.value = r; credRole.append(o); }
   async function loadCreds() {
     const { value } = await adminRequest("/api/admin/service-credentials"); credList.replaceChildren();
@@ -102,11 +114,13 @@ async function startAdmin(root) {
     }
   }
   issue.addEventListener("click", async () => {
-    const { status, value } = await adminRequest("/api/admin/service-credentials", { name: credName.value.trim(), expiresInDays: Number(credDays.value), grants: [{ space: "*", role: credRole.value }] });
-    tokenBox.textContent = status === 200 ? "Token (se muestra una sola vez): " + value.token : (value.error ?? "No se emitió.");
+    clearToken();
+    const { status, value } = await adminRequest("/api/admin/service-credentials", { name: credName.value.trim(), expiresInDays: Number(credDays.value), grants: [{ space: credSpace.value.trim(), role: credRole.value }] });
+    tokenNotice.textContent = status === 200 ? "Credencial emitida y oculta. Cópiala al gestor de secretos; se retira de esta pantalla en 60 segundos." : (value.error ?? "No se emitió.");
+    if (status === 200) { tokenBox.value = value.token; tokenBox.hidden = copyToken.hidden = false; tokenTimer = setTimeout(clearToken, 60000); }
     await loadCreds();
   });
-  creds.append(credName, credRole, credDays, issue, tokenBox, credList); await loadCreds();
+  creds.append(adminEl("p", "Para MCP elige lector y el espacio mínimo necesario. No se concede acceso global automáticamente.", "compact muted"), credName, credRole, credSpace, credDays, issue, tokenNotice, tokenBox, copyToken, credList); await loadCreds();
 
   // UX-035: actividad con filtros y paginación.
   const activity = section("Actividad");

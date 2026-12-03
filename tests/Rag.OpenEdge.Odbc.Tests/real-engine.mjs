@@ -81,9 +81,9 @@ try {
   await cdp('Page.navigate',{url:base});
   // Wait for the ordinary shell's initial refresh, then use its visible navigation.
   await until(`document.querySelector('#workspace-status')?.textContent.includes('Espacio local') && document.querySelector('#reload')?.disabled===false`);
-  await evaluate(`document.querySelector('a[data-nav="mantenimientos"]').click()`);
-  await until(`document.querySelector('#mantenimientos')?.hidden===false`);
-  await evaluate(`document.querySelector('a[data-maintenance-nav="bases-remotas"]').click()`);
+  await evaluate(`document.querySelector('a[href="/admin.html"]').click()`);
+  await until(`!!document.querySelector('[data-maintenance="bases-remotas"]')`);
+  await evaluate(`document.querySelector('[data-maintenance="bases-remotas"]').click()`);
   await until(`!!document.querySelector('#remote-database-maintenance input[name="id"]')`);
   await click(draft.name);
   await click('Ver consultas autorizadas');

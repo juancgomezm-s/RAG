@@ -93,7 +93,7 @@ function setFederatedShell(enabled) {
   byId("open-sources").hidden = enabled;
   byId("query-intro-description").textContent = enabled
     ? "Busca en las bibliotecas permitidas por este host. Los resultados quedan separados por biblioteca y publicación; no se genera una síntesis."
-    : "Recibe una síntesis en el idioma de tu pregunta. Cada cita abre el respaldo en el idioma original de la fuente.";
+    : "Pregunta sobre las fuentes disponibles y abre las citas para comprobar cada respuesta.";
   byId("query").maxLength = enabled ? 512 : 2048;
   byId("query-hint").textContent = enabled
     ? "Escribe una consulta de hasta 512 caracteres. Las posiciones y límites se muestran por biblioteca, sin un ranking combinado."

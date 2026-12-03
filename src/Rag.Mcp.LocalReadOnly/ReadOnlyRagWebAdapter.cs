@@ -14,27 +14,38 @@ public sealed class ReadOnlyRagWebAdapter : IDisposable
     private readonly HttpClient _client;
     private readonly string _origin;
 
-    private ReadOnlyRagWebAdapter(Uri baseAddress, string token)
+    internal ReadOnlyRagWebAdapter(Uri baseAddress, string token, HttpMessageHandler? transport = null)
     {
         _origin = baseAddress.GetLeftPart(UriPartial.Authority);
-        _client = new HttpClient(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false }) { BaseAddress = baseAddress, Timeout = TimeSpan.FromSeconds(20) };
+        _client = new HttpClient(transport ?? new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false }) { BaseAddress = baseAddress, Timeout = TimeSpan.FromSeconds(20) };
         _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
         _client.DefaultRequestHeaders.Add("Origin", _origin);
     }
 
-    /// <summary>Argumentos: --scope personal-local --rag-web http://127.0.0.1:PUERTO --token-env NOMBRE.</summary>
+    /// <summary>Puente STDIO del cliente: HTTP solo en 127.0.0.1, o un origen HTTPS con TLS validado.</summary>
     public static ReadOnlyRagWebAdapter FromArguments(string[] args)
     {
         if (args.Length != 6 || args[0] != "--scope" || args[1] != "personal-local" || args[2] != "--rag-web" || args[4] != "--token-env")
             throw new ArgumentException("Argumentos del modo --rag-web inválidos.");
-        if (!Uri.TryCreate(args[3], UriKind.Absolute, out var uri) || uri.Scheme != "http" || uri.Host != "127.0.0.1" || uri.AbsolutePath != "/"
-            || !string.IsNullOrEmpty(uri.UserInfo) || !string.IsNullOrEmpty(uri.Query))
-            throw new ArgumentException("El RAG Web debe ser http://127.0.0.1:PUERTO/ sin ruta, credenciales ni consulta.");
+        var uri = ValidateOrigin(args[3]);
         var variable = args[5];
         if (variable.Length is < 1 or > 128 || !variable.All(c => char.IsAsciiLetterOrDigit(c) || c == '_')) throw new ArgumentException("Nombre de variable inválido.");
         var token = Environment.GetEnvironmentVariable(variable);
-        if (token is null || !token.StartsWith("rag_", StringComparison.Ordinal)) throw new ArgumentException("La variable no contiene una credencial de servicio.");
+        if (token is null || !token.StartsWith("rag_", StringComparison.Ordinal) || token.Length is < 20 or > 100
+            || token.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('_' or '-')))
+            throw new ArgumentException("La variable no contiene una credencial de servicio.");
         return new ReadOnlyRagWebAdapter(uri, token);
+    }
+
+    internal static Uri ValidateOrigin(string value)
+    {
+        if (!Uri.TryCreate(value, UriKind.Absolute, out var uri)
+            || !(uri.Scheme == "https" || uri.Scheme == "http" && uri.Host == "127.0.0.1")
+            || uri.HostNameType is not (UriHostNameType.Dns or UriHostNameType.IPv4 or UriHostNameType.IPv6)
+            || uri.AbsolutePath != "/" || !string.IsNullOrEmpty(uri.UserInfo)
+            || !string.IsNullOrEmpty(uri.Query) || !string.IsNullOrEmpty(uri.Fragment))
+            throw new ArgumentException("Usa un origen HTTPS con certificado confiable, o http://127.0.0.1:PUERTO/, sin ruta, credenciales, consulta ni fragmento.");
+        return uri;
     }
 
     public LocalToolResult Call(string name, JsonElement arguments, CancellationToken cancellation)

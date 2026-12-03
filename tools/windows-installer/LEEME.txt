@@ -25,6 +25,9 @@ Lo que incluye
 • Un adaptador de índice local autenticado y aislado en 127.0.0.1. Usa hashing reproducible
   de palabras, no es un modelo semántico y no redacta respuestas. No hay envío a nube ni
   servicio externo para el modo inicial. El modo recomendado de consulta es Léxica.
+• Puente MCP STDIO autocontenido en mcp/Rag.Mcp.LocalReadOnly.exe. Configuración sin secretos
+  en Administración → MCP para otro equipo. Accede por HTTPS validado y token de lectura;
+  no publica un endpoint MCP en red ni configura certificados, identidad o firewall.
 
 No incluye una biblioteca ni documentos de ejemplo. La ingesta inicial no usa OCR para PDFs
 escaneados sin texto; tampoco hay LLM, pesos, OpenEdge/ODBC ni binarios OmniIk preinstalados.

@@ -1,0 +1,8 @@
+.admin-shell { display: block; }
+.admin-shell main { max-width: 78rem; margin: auto; padding: 1.25rem; }
+.admin-directory { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: .8rem; margin-block: 1rem; }
+.admin-directory a { display: block; color: inherit; text-decoration: none; min-width: 0; }
+.admin-directory a:hover, .admin-directory a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.admin-directory h3 { margin-top: 0; }
+.admin-shell pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.admin-shell input, .admin-shell textarea, .admin-shell select { max-width: 100%; }

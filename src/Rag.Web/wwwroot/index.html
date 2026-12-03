@@ -10,6 +10,8 @@
   <script defer src="/campaigns.js"></script>
   <script defer src="/points-example-nav.js"></script>
   <script defer src="/operations-nav.js"></script>
+  <script defer src="/operations.js"></script>
+  <script defer src="/common-query.js"></script>
   <script defer src="/identity-status.js"></script>
   <script defer src="/library-catalog.js"></script>
   <script defer src="/code-evaluation-review.js"></script>
@@ -94,21 +96,13 @@
     <nav aria-label="Secciones">
       <a href="#consulta" data-nav="consulta" aria-current="page">Consulta</a>
       <a id="points-example-nav" href="/points-example" hidden>Puntos (ejemplo ficticio)</a>
-      <a id="operations-nav" href="/operations.html" hidden>Operaciones (ejemplo ficticio)</a>
       <a href="/admin.html">Administración</a>
       <a href="/resources.html">Recursos</a>
-      <a href="/reader.html">Preguntar (lector)</a>
-      <a href="/studio.html">Agentes y experiencias</a>
-      <a href="/flows.html">Flujos</a>
-      <a href="/setup.html">Alta de espacio</a>
-      <a href="/pilot.html">Piloto</a>
-      <a href="/invitations-admin.html">Invitaciones</a>
       <a href="/invitation">Mis invitaciones</a>
       <a id="knowledge-nav" href="#conocimiento" data-nav="conocimiento" hidden>Conocimiento</a>
       <a href="#revision" data-nav="revision">Revisión</a>
       <a href="#campanas" data-nav="campanas">Campañas</a>
       <a href="#fuentes" data-nav="fuentes">Fuentes</a>
-      <a href="#mantenimientos" data-nav="mantenimientos">Mantenimientos</a>
       <a href="#actividad" data-nav="actividad">Actividad</a>
     </nav>
     <div class="rail-footer"><span class="local-dot" aria-hidden="true"></span> <span id="workspace-kind">Espacio local</span></div>
@@ -123,20 +117,20 @@
     <section id="consulta" data-page>
       <header class="page-intro">
         <p class="eyebrow">Explorar el corpus</p>
-        <h1>Consulta documental</h1>
-        <p id="query-intro-description">Recibe una síntesis en el idioma de tu pregunta. Cada cita abre el respaldo en el idioma original de la fuente.</p>
+        <h1>Consulta</h1>
+        <p id="query-intro-description">Pregunta sobre las fuentes disponibles y abre las citas para comprobar cada respuesta.</p>
       </header>
-      <div class="query-grid">
+      <nav id="common-query-sources" class="maintenance-type-nav" aria-label="Fuente de la consulta" hidden>
+        <a href="#consulta" id="query-documents-tab" aria-current="page">Documentos</a>
+        <a href="#consulta?fuente=operaciones" id="query-business-tab">Operaciones (ejemplo ficticio)</a>
+      </nav>
+      <section id="operations-root" data-inline="true" aria-label="Consulta de operaciones de ejemplo" hidden></section>
+      <div id="document-query" class="query-grid">
         <div>
           <form id="query-form" class="panel query">
             <label for="query">Pregunta o términos de búsqueda</label>
             <textarea id="query" rows="3" maxlength="2048" placeholder="¿Qué documento explica este procedimiento?" aria-describedby="query-hint" required></textarea>
             <p id="query-hint" class="muted compact">Usa hasta 16 términos distintos. Conserva los nombres o identificadores relevantes.</p>
-            <div class="controls">
-              <div><label for="mode">Modo</label><select id="mode" disabled></select></div>
-              <div id="scope-control"><label for="scope">Alcance</label><select id="scope" disabled></select></div>
-              <button type="submit" id="submit" disabled>Consultar</button>
-            </div>
             <section id="federated-library-search" class="federated-library-search panel" aria-labelledby="federated-library-search-title" hidden>
               <h2 id="federated-library-search-title">Bibliotecas para consultar</h2>
               <p id="federated-library-search-description" class="muted compact">Selecciona únicamente bibliotecas habilitadas por este host. Cada biblioteca se consulta por separado; los rangos no se comparan entre fuentes y no se genera una respuesta.</p>
@@ -145,6 +139,13 @@
               <p id="federated-library-search-status" class="compact" role="status" aria-live="polite">Cargando bibliotecas disponibles.</p>
               <button id="federated-query-cancel" class="secondary" type="button" hidden disabled>Cancelar consulta</button>
             </section>
+            <details class="query-options">
+              <summary>Opciones de búsqueda</summary>
+              <p class="compact muted">Elige cómo recuperar la evidencia. Síntesis requiere un motor configurado; las demás opciones conservan los pasajes originales.</p>
+              <div class="controls">
+              <div><label for="mode">Modo</label><select id="mode" disabled></select></div>
+              <div id="scope-control"><label for="scope">Alcance</label><select id="scope" disabled></select></div>
+              </div>
             <p id="scope-detail" class="muted compact"></p>
             <div id="docx-row-label" hidden><label>Términos distintos en pregunta (1–64) <input id="query-terms" type="number" min="1" max="64" value="16"></label><label class="check-label"><input type="checkbox" id="docx-row"> Incluir celdas de la misma fila DOCX</label>
               <label>Fragmentos (1–16) <input id="docx-row-segments" type="number" min="1" max="16" value="3" disabled></label>
@@ -152,6 +153,8 @@
               <small>Presupuesto total del contexto, no por fila. Se conservan 3 recursos como máximo. Las omisiones y el límite del generador pueden dejar filas incompletas; consulta la traza.</small>
             </div>
             <label id="save-review-label" class="check-label" hidden><input type="checkbox" id="save-review"> Guardar respuesta y citas para revisión</label>
+            </details>
+            <button type="submit" id="submit" disabled>Consultar</button>
             <a id="open-sources" href="#mantenimientos?tipo=documentos&amp;vista=publicar" hidden>Ir a Publicar en Mantenimientos</a>
           </form>
           <div id="query-status" class="results-status" role="status">Las citas aparecerán aquí después de la consulta.</div>
