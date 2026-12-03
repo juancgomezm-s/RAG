@@ -94,7 +94,8 @@ Con .NET 10 y los componentes ya disponibles:
 ```powershell
 dotnet build tests/Rag.Mcp.Bridge.Tests/Rag.Mcp.Bridge.Tests.csproj -c Release -m:1 /nodeReuse:false /p:UseSharedCompilation=false /p:ConcurrentBuild=false /p:IncludeBundledOmniIkRuntime=false /p:DebugType=none /p:DebugSymbols=false
 dotnet publish src/Rag.Mcp.LocalReadOnly/Rag.Mcp.LocalReadOnly.csproj -c Release -r win-x64 --self-contained true -o artifacts/mcp-client -m:1 /nodeReuse:false /p:UseSharedCompilation=false /p:ConcurrentBuild=false /p:IncludeBundledOmniIkRuntime=false /p:DebugType=none /p:DebugSymbols=false
-dotnet artifacts/bin/Rag.Mcp.Bridge.Tests/Release/net10.0/Rag.IntegrationTests.dll artifacts/mcp-proart-qa artifacts/mcp-client/Rag.Mcp.LocalReadOnly.exe
+dotnet publish src/Rag.Mcp.HttpsReadOnly/Rag.Mcp.HttpsReadOnly.csproj -c Release -r win-x64 --self-contained true -o artifacts/mcp-reader-server -m:1 /nodeReuse:false /p:UseSharedCompilation=false /p:ConcurrentBuild=false /p:IncludeBundledOmniIkRuntime=false /p:DebugType=none /p:DebugSymbols=false
+dotnet artifacts/bin/Rag.Mcp.Bridge.Tests/Release/net10.0/Rag.IntegrationTests.dll artifacts/mcp-proart-qa artifacts/mcp-client/Rag.Mcp.LocalReadOnly.exe artifacts/mcp-reader-server/Rag.Mcp.HttpsReadOnly.exe
 ```
 
 Usar evidencia nueva y aprobación normal de sockets loopback cuando corresponda.
@@ -164,3 +165,11 @@ un lock exclusivo; nunca se comparte el almacén de credenciales del 5079. Si la
 preparación cifrada falla, revocar su ID antes de reintentar. La revocación se aplica
 al siguiente acceso sin reiniciar el receptor. Después de revocar, retirar sólo
 el archivo DPAPI propio si ya no se necesita. No editar el JSON a mano.
+
+Con el tercer argumento de la suite se ejecutan ambos paquetes como PIDs separados:
+cliente STDIO → HTTPS → receptor → biblioteca Core real de ensayo, con cita literal.
+El PFX cifrado de prueba sólo existe temporalmente en el TEMP local y se retira al
+cerrar; no se escribe una clave privada en los artefactos de entrega o OneDrive.
+El receptor de ensayo se cierra por su stdin local con `stop` (no es una ruta HTTP
+ni una herramienta MCP). En producción, el supervisor local conserva ese canal de
+cierre o detiene exclusivamente el PID del receptor; nunca 5079.
