@@ -35,8 +35,14 @@ window.pointsQuery = (() => {
       NotFound: "Persona no encontrada", SourceUnavailable: "Fuente no disponible", IncompleteSource: "Fuente incompleta",
       SourceChanged: "Cambió la versión o el corte", PermissionDenied: "Acceso no permitido", UnsupportedQuestion: "Pregunta no admitida", InvalidSelection: "Selección no vigente" };
     const facts = value.business?.facts;
-    card.append(node("h2", facts && value.identity ? value.identity.name : labels[value.disposition] ?? "Información no disponible"));
+    const unavailable = ["SourceChanged", "SourceUnavailable", "IncompleteSource"].includes(value.disposition);
+    card.append(node("h2", facts && value.identity && !unavailable ? value.identity.name : labels[value.disposition] ?? "Información no disponible"));
     if (!facts) card.append(node("p", value.message));
+    else if (unavailable) {
+      if (value.identity) card.append(node("p", "Nombre resuelto: " + value.identity.name + ". La lectura de los datos no se completó."));
+      card.append(node("p", facts.balanceBasis || value.message));
+      if (facts.missingOrderReason) card.append(node("p", facts.missingOrderReason));
+    }
     function cite(citations, label, parent = card) {
       if (!citations?.length) return;
       const button = node("button", "Ver cita de " + label, "secondary points-citation"); button.type = "button";
@@ -62,7 +68,7 @@ window.pointsQuery = (() => {
         button.addEventListener("click", () => { if (current()) choose(choice.customer); }); card.append(button);
       }
     }
-    if (facts && !["SourceChanged", "SourceUnavailable", "IncompleteSource"].includes(value.disposition)) {
+    if (facts && !unavailable) {
       if (facts.balance != null) {
         card.append(node("p", "Saldo documentado: " + new Intl.NumberFormat("es-MX").format(facts.balance) + " puntos.", "points-balance"));
         cite(facts.movements.flatMap(m => m.citations), "saldo");
@@ -87,7 +93,9 @@ window.pointsQuery = (() => {
       card.append(node("p", cuts.length ? "Fuente y versión/corte: " + cuts.join("; ") : "Fixture local cerrada; sin corte externo declarado.", "compact"));
     }
     host.append(card);
-    if (!evidence.childNodes.length) evidence.textContent = "Abre una cita de esta respuesta para ver el dato y su procedencia.";
+    if (!evidence.childNodes.length) evidence.textContent = card.querySelector(".points-citation")
+      ? "Abre una cita de esta respuesta para ver el dato y su procedencia."
+      : "No hay citas de saldo, movimientos ni pedido disponibles para esta consulta.";
     return labels[value.disposition] ?? "Información no disponible";
   }
   return { matches, read, render };

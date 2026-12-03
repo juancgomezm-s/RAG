@@ -64,3 +64,25 @@ No se probaron teléfono físico, proveedor de fidelización real ni datos empre
 El futuro proveedor real queda desactivado: no se agrega una opción para activarlo
 ni se conecta la fixture con OpenEdge. Este cambio no publica ni configura la instancia
 de usuario y no cierra F2.
+
+## Fallo después de resolver el nombre
+
+`run-source-state.cjs` comprueba desde Consulta que un 503 de `example.points`
+tras resolver el nombre y un `example.customer` vacío con cobertura incompleta
+muestren el fallo, sin cifras/citas anteriores ni una invitación a una cita inexistente.
+Una consulta posterior exitosa vuelve a mostrar sus datos y cita propia.
+
+```powershell
+node tests/Rag.Points.Query.Tests/run-source-state.cjs artifacts/points-source-states after
+```
+
+El argumento `before` es exclusivamente para acreditar la reproducción con el cliente
+anterior; no debe usarse como criterio de éxito de un cliente corregido.
+
+## Requisito pendiente antes de una fuente real
+
+Falta definir y probar reformulaciones reconocibles por nombre: pregunta corta de
+saldo y «cómo los ganó». Hoy quedan fuera de esta gramática y continúan como
+preguntas documentales; se conserva esa paridad cliente/servidor en las pruebas.
+Ampliarlas exige positivos/negativos y protección de preguntas documentales, además
+de identidad, autorización y corte común. No se amplió el despachador en este arreglo.

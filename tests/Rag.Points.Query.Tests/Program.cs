@@ -36,6 +36,14 @@ source.State.Allowed.Remove("E006");
 Check("scope-before-name-resolution", (await Ask("Alex Ríos")) is { Identity.Customer: "E005", Choices.Count: 0 });
 source.State.Reset(); source.State.Mode = "Down";
 Check("source-outage-no-facts", (await Ask("Juan Carlos")) is { Disposition: "SourceUnavailable", Business: null });
+source.State.Reset(); source.State.FailQuery = "example.points";
+var failedAfterIdentity = await Ask("Juan Carlos");
+Check("identity-success-then-points-failure-has-no-figures", failedAfterIdentity is { Identity.Customer: "E001", Disposition: "SourceUnavailable" }
+    && failedAfterIdentity.Business?.Facts is { Balance: null, LastOrder: null, RecordFound: null });
+source.State.Reset(); source.State.PartialQuery = "example.customer"; source.State.EmptyQuery = "example.customer";
+var incompleteAfterIdentity = await Ask("Juan Carlos");
+Check("identity-success-then-incomplete-empty-record", incompleteAfterIdentity is { Identity.Customer: "E001", Disposition: "IncompleteSource" }
+    && incompleteAfterIdentity.Business?.Facts is { Balance: null, LastOrder: null, RecordFound: null });
 source.State.Reset(); source.State.PartialQuery = "example.customer-name";
 Check("partial-identity-no-resolution", (await Ask("Juan Carlos")).Disposition == "IncompleteSource");
 source.State.Reset(); source.State.PartialQuery = "example.points";
@@ -68,6 +76,7 @@ source.State.Reset();
 string[] intentQuestions = [PointsNameQuestion.Example,
     "cuantos puntos tiene Lucia Torres, como los consiguio y cual fue su ultimo pedido",
     "¿Cuántos puntos tiene Alex Ríos, cómo los consiguió y cuál fue su último pedido?",
+    "¿Cuántos puntos tiene Juan Carlos?", "¿Cuántos puntos tiene Juan Carlos, cómo los ganó y cuál fue su último pedido?",
     "¿Cuántos puntos tiene un polígono?", "Cuántos puntos tiene Juan Carlos", "¿Qué documento explica los puntos?",
     "¿Cuántos puntos tiene E001, cómo los consiguió y cuál fue su último pedido?",
     "¿Cuántos puntos tiene 𐐀, cómo los consiguió y cuál fue su último pedido?",
@@ -114,6 +123,8 @@ app.MapPost("/qa/scenario/{scenario}", (string scenario) =>
     {
         case "ready": break;
         case "down": source.State.Mode = "Down"; break;
+        case "down-points": source.State.FailQuery = "example.points"; break;
+        case "incomplete-record": source.State.PartialQuery = "example.customer"; source.State.EmptyQuery = "example.customer"; break;
         case "partial": source.State.PartialQuery = "example.points"; break;
         case "changed-identity": source.State.FlipAfterQuery = "example.customer-name"; break;
         case "changed-data": source.State.FlipAfterQuery = "example.points"; break;

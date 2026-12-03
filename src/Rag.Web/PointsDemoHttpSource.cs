@@ -20,10 +20,10 @@ internal sealed class PointsDemoSourceState
 {
     internal PointsDemoDataset Current=PointsDemoDataset.First();
     internal HashSet<string> Allowed=["E001","E003","E004","E005","E006","E777"];
-    internal string? PartialQuery,EmptyQuery,HangQuery,FlipAfterQuery;
+    internal string? PartialQuery,EmptyQuery,HangQuery,FlipAfterQuery,FailQuery;
     internal string Mode="Ready";
     internal TaskCompletionSource Entered=new(TaskCreationOptions.RunContinuationsAsynchronously);
-    internal void Reset(){Current=PointsDemoDataset.First();Allowed=["E001","E003","E004","E005","E006","E777"];PartialQuery=EmptyQuery=HangQuery=FlipAfterQuery=null;Mode="Ready";Entered=new(TaskCreationOptions.RunContinuationsAsynchronously);}
+    internal void Reset(){Current=PointsDemoDataset.First();Allowed=["E001","E003","E004","E005","E006","E777"];PartialQuery=EmptyQuery=HangQuery=FlipAfterQuery=FailQuery=null;Mode="Ready";Entered=new(TaskCreationOptions.RunContinuationsAsynchronously);}
 }
 internal sealed class PointsDemoHttpSource:IAsyncDisposable
 {
@@ -42,7 +42,7 @@ internal sealed class PointsDemoHttpSource:IAsyncDisposable
         {
             var request=await JsonSerializer.DeserializeAsync<PointsHttpRequest>(http.Request.Body,PointsHttpReadConnector.Json,ct)??throw new Exception("Missing synthetic request");
             Requests.Add(new{uri=http.Request.Scheme+"://"+http.Request.Host+http.Request.Path,method=http.Request.Method,request.QueryId,authorization=http.Request.Headers.Authorization.ToString(),cookie=http.Request.Headers.Cookie.ToString()});
-            if(State.Mode=="Down")return Results.StatusCode(503);
+            if(State.Mode=="Down"||State.FailQuery==request.QueryId)return Results.StatusCode(503);
             if(State.Mode=="Forbidden")return Results.StatusCode(403);
             if(State.Mode=="Redirect")return Results.Redirect("https://other.synthetic.test/never-follow");
             if(State.HangQuery==request.QueryId){State.Entered.TrySetResult();await Task.Delay(Timeout.Infinite,ct);}
