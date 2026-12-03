@@ -63,3 +63,19 @@ try {
 ```
 
 Antes de la corrección, en Main `80d3770`, el encabezado quedaba en y=1604,55 px (escritorio) y y=3854,44 px (móvil), fuera del viewport; Tab volvía al comienzo. El modo `before` preserva esa medición al probar una copia de la base anterior. Después pasan 14/14: el encabezado está visible, Tab sigue dentro de la sección, se conserva el foco que el usuario movió y el lector no obtiene el destino. Un observador espera la existencia del fragmento autorizado, abre el bloque y enfoca su encabezado sólo si la persona no ha interactuado o cambiado de foco desde esa navegación. No depende de terminar todas las peticiones del panel.
+
+## Carreras de Preguntar y conversaciones
+
+`race-run.cjs` arranca el Program real con estado, texto y personas ficticios en un puerto propio 5185–5193. Sólo necesita Python y el proveedor de hashing local ya instalado; no usa Docling, modelos reales ni 5079. `race-edge.cjs` usa Edge con perfil propio y barreras de promesas alrededor de fetch. Los éxitos llegan a los endpoints reales de sesiones/Core; se inyecta un 503 antes de crear y una pérdida de entrega de respuesta después de que el servidor haya contestado. La cancelación de la prueba deja terminar una petición ya completada en el servidor y comprueba que el sondeo informa su estado, sin confundir dejar de esperar con cancelar el trabajo.
+
+```powershell
+node tests/Rag.F7.Product.Tests/race-run.cjs artifacts/ask-race-after <python-instalado> <offline_embeddings.py> after
+```
+
+Compilar Web con las opciones indicadas al principio antes de ejecutar. Usar una salida nueva; no ejecutar los arneses de navegador simultáneamente. El modo `before` sirve para reproducir sobre una copia de Main `03fef2e`, antes de modificar `ask.js`.
+
+La base falló 24 de 32 controles: dos creaciones/preguntas al pulsar Enter mientras se crea, B tardía reemplazando A, recarga/sondeos ligados a B, navegación rápida obsoleta, foco robado, ausencia de Detener durante creación y sustitución de Puntos. El fallo confirmado de creación y su reintento ya conservaban el borrador y siguen cubiertos; no se atribuye ese comportamiento a la corrección. Después pasan esos 32 y dos controles adicionales: tras detener la creación, reutilizar la conversación confirmada y enviar una única pregunta en el reintento.
+
+El envío se reserva antes del primer await y conserva su sesión y requestId hasta completar la recarga. Una nueva selección, nueva conversación o envío (también Puntos) invalida aperturas anteriores. El refresco no enfoca el cuadro y conserva los botones de sesión cuando es posible; no borra un borrador distinto del texto enviado. Detener durante creación suprime la pregunta, conserva el borrador y espera la confirmación del alta; no promete deshacer una creación que ya pudo llegar al servidor. Si no se confirma el alta, informa el resultado incierto y no la repite automáticamente. No añade idempotencia durable al contrato de creación ni cambios de permisos.
+
+Recibos de llamadas/render/foco, capturas sintéticas y huella del asset probado quedan en la salida local. Es una prueba de navegador de escritorio y endpoints reales con proveedor ficticio, no de un teléfono, un LLM ni una fuente empresarial. La regresión general de producto continúa en `run.cjs` y cubre PDF con imagen/cita, Puntos, Configuración y MCP.

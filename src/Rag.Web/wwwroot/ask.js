@@ -21,7 +21,7 @@
     if (!pointsStatus?.enabled) return;
   }
 
-  let current = null, sending = null;
+  let current = null, sending = null, navigation = 0, listing = 0;
   const form = el("form", { class: "ask-form panel" });
   const question = el("textarea", { id: "ask-question", rows: "3", maxlength: "2048", placeholder: "Escribe tu pregunta. Por ejemplo: ¿en cuántos días se reportan los viáticos?" });
   const send = el("button", { type: "submit", text: "Preguntar" });
@@ -39,15 +39,31 @@
   function lock(on) { question.disabled = send.disabled = fresh.disabled = on; stop.disabled = !on; }
 
   async function loadSessions() {
+    const ticket = ++listing;
     const r = await uxFetch("/api/sessions?pageSize=12");
-    list.replaceChildren();
-    if (r.outcome.kind !== "ok") { list.append(el("li", { class: "compact muted", text: r.outcome.message })); return; }
-    for (const s of r.value.items) {
-      const open = el("button", { type: "button", class: "link-button", "aria-current": current?.id === s.id ? "true" : null, text: s.title });
-      open.addEventListener("click", () => void openSession(s.id));
-      list.append(el("li", {}, open));
+    if (ticket !== listing) return;
+    if (r.outcome.kind !== "ok") { list.replaceChildren(el("li", { class: "compact muted", text: r.outcome.message })); return; }
+    const focused = list.contains(document.activeElement) ? document.activeElement : null;
+    const existing = new Map([...list.children].filter(li => li.dataset.sessionId).map(li => [li.dataset.sessionId, li]));
+    const keep = new Set();
+    for (const [index, session] of r.value.items.entries()) {
+      let li = existing.get(session.id);
+      if (!li) {
+        const open = el("button", { type: "button", class: "link-button" });
+        open.addEventListener("click", () => void openSession(session.id));
+        li = el("li", {}, open); li.dataset.sessionId = session.id;
+      }
+      const open = li.firstElementChild;
+      open.textContent = session.title;
+      if (current?.id === session.id) open.setAttribute("aria-current", "true");
+      else open.removeAttribute("aria-current");
+      if (list.children[index] !== li) list.insertBefore(li, list.children[index] || null);
+      keep.add(li);
     }
+    for (const li of [...list.children]) if (!keep.has(li)) li.remove();
     if (!r.value.items.length) list.append(el("li", { class: "compact muted", text: "Aún no tienes conversaciones." }));
+    // Restore only focus lost by this synchronous list reorder, never focus after a network wait.
+    if (focused?.isConnected && document.activeElement === document.body) focused.focus({ preventScroll: true });
   }
 
   function citationList(view) {
@@ -84,7 +100,7 @@
   // The same bounded resolver as Consulta. Names never enter a documentary session or inference.
   async function askPoints(text, choice) {
     if (sending) return;
-    const job = { controller: new AbortController(), stopping: false }; sending = job; lock(true);
+    const job = { kind: "points", controller: new AbortController(), stopping: false }; ++navigation; sending = job; lock(true);
     const host = el("div"), evidence = el("aside", { class: "panel" });
     thread.replaceChildren(host, evidence); phase.textContent = "Consultando la fuente de puntos.";
     try {
@@ -129,35 +145,65 @@
 
   async function openSession(id) {
     if (sending) return;
+    const ticket = ++navigation;
     const r = await uxFetch("/api/sessions/" + encodeURIComponent(id));
+    if (ticket !== navigation || sending) return;
     if (r.outcome.kind !== "ok") { phase.textContent = r.outcome.message; return; }
-    current = r.value; renderSession(); void loadSessions(); question.focus();
+    current = r.value; renderSession(); void loadSessions();
   }
 
-  async function ensureSession(text) {
-    if (current && !current.retiredUtc) return true;
-    const r = await post("/api/sessions", { title: text.length > 60 ? text.slice(0, 57) + "…" : text });
-    if (r.outcome.kind !== "ok") { phase.textContent = r.outcome.message; return false; }
-    current = r.value; return true;
+  async function ensureSession(job) {
+    if (job.sessionId) return true;
+    phase.textContent = "Creando la conversación.";
+    // Stop suppresses the question, but does not pretend to undo a create already sent to the server.
+    // Await its confirmation so an acknowledged session can be reused rather than duplicated.
+    const r = await post("/api/sessions", { title: job.text.length > 60 ? job.text.slice(0, 57) + "…" : job.text });
+    if (sending !== job) return false;
+    if (r.outcome.kind !== "ok" || typeof r.value.id !== "string") {
+      phase.textContent = r.outcome.message || "No se pudo confirmar la creación de la conversación. Revisa tus conversaciones antes de repetir.";
+      return false;
+    }
+    job.sessionId = r.value.id; job.created = true;
+    current = r.value; renderSession();
+    return true;
+  }
+
+  async function refreshSession(job) {
+    const r = await uxFetch("/api/sessions/" + encodeURIComponent(job.sessionId));
+    if (sending !== job || navigation !== job.navigation) return;
+    if (r.outcome.kind !== "ok") {
+      phase.textContent += " No se pudo actualizar la conversación: " + r.outcome.message;
+      return;
+    }
+    current = r.value; renderSession();
   }
 
   async function ask(requestId, text) {
-    if (!(await ensureSession(text))) return;
-    const controller = new AbortController();
-    sending = { requestId, text, controller, stopping: false }; lock(true);
-    phase.textContent = "Buscando en los documentos…";
-    thread.prepend(renderTurn({ question: text, state: "Running", citations: [] }));
-    const r = await post(`/api/sessions/${current.id}/ask`, { requestId, question: text }, controller.signal);
-    const job = sending; sending = null; lock(false);
-    if (job.stopping || r.outcome.kind === "aborted") {
-      const check = await uxFetch(`/api/sessions/${current.id}/turns/${job.requestId}`);
-      phase.textContent = cancellationOutcome(check.status === 200 ? check.value : null).text;
-    } else if (r.status === null) {
-      const check = await uxFetch(`/api/sessions/${current.id}/turns/${job.requestId}`);
-      phase.textContent = uncertainResolution(check.status, check.value).text;
-    } else if (r.outcome.kind !== "ok") phase.textContent = r.outcome.kind === "quota" ? "Hay otra consulta en curso. Inténtalo de nuevo en unos segundos." : r.outcome.message;
-    else { phase.textContent = ""; question.value = ""; }
-    await openSession(current.id);
+    if (sending) return;
+    const job = { kind: "document", requestId, text, sessionId: current && !current.retiredUtc ? current.id : null,
+      navigation: ++navigation, controller: new AbortController(), stopping: false, askStarted: false };
+    sending = job; lock(true); // Reserve before the first await, including conversation creation.
+    try {
+      if (!(await ensureSession(job))) return;
+      if (job.stopping) { phase.textContent = "Conversación creada; no se envió la pregunta. El borrador se conserva."; return; }
+      phase.textContent = "Buscando en los documentos…";
+      thread.prepend(renderTurn({ question: text, state: "Running", citations: [] }));
+      job.askStarted = true;
+      const base = "/api/sessions/" + encodeURIComponent(job.sessionId);
+      const r = await post(base + "/ask", { requestId: job.requestId, question: job.text }, job.controller.signal);
+      if (sending !== job) return;
+      if (job.stopping || r.outcome.kind === "aborted") {
+        const check = await uxFetch(base + "/turns/" + encodeURIComponent(job.requestId));
+        phase.textContent = cancellationOutcome(check.status === 200 ? check.value : null).text;
+      } else if (r.status === null) {
+        const check = await uxFetch(base + "/turns/" + encodeURIComponent(job.requestId));
+        phase.textContent = uncertainResolution(check.status, check.value).text;
+      } else if (r.outcome.kind !== "ok") phase.textContent = r.outcome.kind === "quota" ? "Hay otra consulta en curso. Inténtalo de nuevo en unos segundos." : r.outcome.message;
+      else { phase.textContent = ""; if (question.value === job.text) question.value = ""; }
+      await refreshSession(job);
+    } finally {
+      if (sending === job) { sending = null; lock(false); void loadSessions(); }
+    }
   }
 
   form.addEventListener("submit", (event) => {
@@ -169,8 +215,13 @@
     else void ask(newRequestId(), text);
   });
   question.addEventListener("keydown", (event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); form.requestSubmit(); } });
-  stop.addEventListener("click", () => { if (sending) { sending.stopping = true; sending.controller.abort(); } });
-  fresh.addEventListener("click", () => { if (sending) return; current = null; renderSession(); void loadSessions(); phase.textContent = ""; question.focus(); });
+  stop.addEventListener("click", () => {
+    if (!sending) return;
+    sending.stopping = true; sending.controller.abort(); stop.disabled = true;
+    phase.textContent = sending.kind === "document" && !sending.askStarted
+      ? "Deteniendo el envío; esperando la confirmación de la conversación." : "Comprobando el resultado de la consulta interrumpida.";
+  });
+  fresh.addEventListener("click", () => { if (sending) return; ++navigation; current = null; renderSession(); void loadSessions(); phase.textContent = ""; question.focus(); });
   await loadSessions();
-  question.focus();
+  if (document.activeElement === document.body) question.focus();
 })();
