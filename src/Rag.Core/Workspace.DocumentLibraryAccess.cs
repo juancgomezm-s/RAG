@@ -146,11 +146,12 @@ public sealed partial class Workspace
             { ReviewScope = scope, EmbeddingSpace = publication.Manifest.Space };
         var allowedSegments = visible.SelectMany(x => x.SegmentIds).ToHashSet(StringComparer.Ordinal);
         var staging = LibraryWorkspace();
-        var index = staging.BuildDocumentHybridIndex(publication.Index!.Spec with
+        var storedIndex = ReadLibraryIndex(publication) ?? throw new InvalidOperationException("La publicación no tiene índice.");
+        var index = staging.BuildLibraryHybridIndex(storedIndex.Spec with
         {
             CorpusResultIds = visible.Select(x => x.ResultId).Order(StringComparer.Ordinal).ToList(),
-            Vectors = publication.Index.Spec.Vectors.Where(x => allowedSegments.Contains(x.SegmentId)).ToList()
-        }, cancellation);
+            Vectors = storedIndex.Spec.Vectors.Where(x => allowedSegments.Contains(x.SegmentId)).ToList()
+        }, library.Storage == ExternalLibraryStorage, cancellation);
         var context = await staging.BuildDocumentEmbeddingContextAsync(index, spec, embeddings, cancellation).ConfigureAwait(false);
         if (spec.ExpandDocxTableRows) ValidateRowContext();
         void ValidateRowContext()

@@ -24,10 +24,17 @@ public sealed record LibrarySync(string Id, DocumentVectorSpace Space, List<Libr
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public LibraryIngestionBudgetProfile? IngestionBudget { get; init; }
 }
-public sealed record LibraryPublication(LibrarySync Manifest, DocumentHybridIndex? Index, DateTimeOffset PublishedUtc);
+public sealed record LibraryIndexFile(string Sha256, long Bytes, string IndexSha256, string LibraryId);
+public sealed record LibraryPublication(LibrarySync Manifest, DocumentHybridIndex? Index, DateTimeOffset PublishedUtc)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public LibraryIndexFile? IndexFile { get; init; }
+}
 public sealed record DocumentLibraryState(string Id, string Root, LibrarySync? Pending, LibraryPublication? Published,
     List<string> Revoked, string? Blocked)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Storage { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public LibraryIngestionBudgetConfiguration? IngestionBudget { get; init; }
 

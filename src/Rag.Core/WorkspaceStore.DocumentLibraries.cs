@@ -13,6 +13,7 @@ public sealed partial class WorkspaceStore
                 && library.Revoked.SequenceEqual(library.Revoked.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)),
                 "Estado de biblioteca documental inválido.");
             Workspace.ValidateIngestionBudgetConfiguration(library.IngestionBudget);
+            var capacity = Workspace.LibraryCapacity(library);
             Wire.Require(library.ReadAudiences is null || library.ReadAudiences.Count is >= 1 and <= 100000
                 && library.ReadAudiences.All(item => Workspace.LibraryDigest(item.Key) && item.Value is { Count: >= 1 and <= 16 }
                     && item.Value.All(DocumentReaderScope.ValidAudience)
@@ -32,18 +33,26 @@ public sealed partial class WorkspaceStore
                     && maintenance.KnownPaths.All(pair => Workspace.ValidDocumentPath(pair.Key) && maintenance.Documents.ContainsKey(pair.Value)),
                     "Identidades o historial de mantenimiento documental inválidos.");
             }
-            if (library.Pending is { } pending) ValidateLibrarySync(id, pending);
+            if (library.Pending is { } pending) ValidateLibrarySync(id, pending, capacity);
             if (library.Published is not { } publication) continue;
-            ValidateLibrarySync(id, publication.Manifest);
+            ValidateLibrarySync(id, publication.Manifest, capacity);
             Wire.Require(publication.Manifest.Completed.Count == publication.Manifest.Documents.Count,
                 "La publicación documental contiene trabajo pendiente.");
             Workspace.ValidateLibraryIndexBudget(publication.Manifest.Completed, publication.Manifest.Space);
             var withText = publication.Manifest.Completed.Where(x => x.SegmentIds.Count > 0).ToList();
             if (withText.Count == 0)
             {
-                Wire.Require(publication.Index is null, "Una publicación sin texto no puede tener índice.");
+                Wire.Require(publication.Index is null && publication.IndexFile is null, "Una publicación sin texto no puede tener índice.");
                 continue;
             }
+            if (library.Storage == Workspace.ExternalLibraryStorage)
+            {
+                Wire.Require(publication.Index is null && publication.IndexFile is { } file
+                    && file.LibraryId == id && Workspace.LibraryDigest(file.Sha256) && Workspace.LibraryDigest(file.IndexSha256)
+                    && file.Bytes is > 0 and <= Workspace.ExternalLibraryIndexByteLimit, "Referencia de índice externo inválida.");
+                continue;
+            }
+            Wire.Require(publication.IndexFile is null, "Una biblioteca legada no admite un índice externo.");
             var index = publication.Index;
             Wire.Require(index is not null && index.Spec is not null && index.Spec.Space == publication.Manifest.Space
                 && index.Spec.CorpusResultIds.SequenceEqual(withText.Select(x => x.ResultId).Order(StringComparer.Ordinal))
@@ -53,9 +62,9 @@ public sealed partial class WorkspaceStore
         }
     }
 
-    private static void ValidateLibrarySync(string library, LibrarySync sync)
+    private static void ValidateLibrarySync(string library, LibrarySync sync, int capacity)
     {
-        Wire.Require(sync.Space is not null && sync.Documents is { Count: <= Workspace.LibraryMaximumDocuments }
+        Wire.Require(sync.Space is not null && sync.Documents is not null && sync.Documents.Count <= capacity
             && sync.Completed is not null
             && (sync.IngestionBudget is null || Workspace.ValidIngestionBudgetProfile(sync.IngestionBudget)
                 && sync.IngestionBudget.MaxSegmentsPerDocument != Workspace.LibraryDefaultMaxSegmentsPerDocument)

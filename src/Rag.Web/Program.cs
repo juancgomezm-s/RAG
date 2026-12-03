@@ -88,7 +88,7 @@ try
     for (var i = 0; i < args.Length; i += 2)
     {
         Wire.Require(i + 1 < args.Length && args[i] is "--state" or "--index" or "--library" or "--provider" or "--generator" or "--code-generator" or "--port" or "--query-libraries"
-                or "--manage-library" or "--source" or "--python" or "--worker" or "--code-root" or "--managed-code-root" or "--code-workspace-root"
+                or "--manage-library" or "--source" or "--python" or "--worker" or "--code-root" or "--managed-code-root" or "--code-workspace-root" or "--library-storage"
                 or "--snapshot-fixture" or "--snapshot-fixture-provider-port"
                 or "--repository-catalog" or "--enable-repository-sync" or "--repository-fixture"
                 or "--code-analysis-source" or "--code-analysis-state-copy" or "--remote-database-fixture" or "--openedge-odbc-host" or "--editorial-fixture"
@@ -157,6 +157,10 @@ try
     }
     else Wire.Require(!options.ContainsKey("--activity-retention-days"), "--activity-retention-days requiere --activity-journal true.");
     federatedMode = options.TryGetValue("--query-libraries", out var federatedList);
+    Wire.Require(!options.ContainsKey("--library-storage") || !federatedMode
+        && options.GetValueOrDefault("--library-storage") == "external-v1" && options.GetValueOrDefault("--manage-library") == "true"
+        && options.ContainsKey("--source") && options.ContainsKey("--library"),
+        "--library-storage external-v1 requiere un estado nuevo, --library, --source y --manage-library true, sin federación.");
     Wire.Require(!options.ContainsKey("--document-page-evidence")||!federatedMode&&options.ContainsKey("--library"),"El expediente de páginas requiere una biblioteca explícita, sin federación.");
     if (federatedMode)
     {
@@ -289,6 +293,11 @@ try
         options.GetValueOrDefault("--generator"), options.GetValueOrDefault("--library"), manageLibrary,
         options.GetValueOrDefault("--source"), options.GetValueOrDefault("--python"), options.GetValueOrDefault("--worker"), snapshotFixtures,
         providers: inferenceProviders);
+    if (options.TryGetValue("--library-storage", out var libraryStorage))
+    {
+        Wire.Require(libraryStorage == "external-v1", "El modo de almacenamiento admite external-v1 para bibliotecas nuevas.");
+        workbench.UseExternalIndexStorage();
+    }
     if(options.TryGetValue("--document-page-evidence",out var sourcePageEvidence))workbench.ConfigureSourcePages(sourcePageEvidence);
     if (webSearch is not null) workbench.UseWebSearch(new WebSearchClient(webSearch));
     knowledgeWorkspace = new Workspace(state);

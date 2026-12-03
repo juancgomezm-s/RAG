@@ -24,10 +24,11 @@ public sealed partial class Workspace
     // New or changed segments still require the real configured provider; no placeholder vectors.
     private async Task<DocumentHybridIndex> BuildIncrementalLibraryEmbeddingIndexAsync(List<string> corpusResultIds,
         IDocumentEmbeddings provider, DocumentVectorSpace space, DocumentHybridIndex? previous,
-        CancellationToken cancellation)
+        CancellationToken cancellation, bool external = false)
     {
         var scope = _store.Read(state => CollectHybridScope(state, corpusResultIds, false,
-            Math.Min(HybridMaxSegments, HybridMaxComponents / space.Dimensions), cancellation));
+            Math.Min(HybridMaxSegments, HybridMaxComponents / space.Dimensions), cancellation,
+            external ? ExternalLibraryDocumentLimit : LibraryMaximumDocuments));
         var segments = scope.Segments.Values.Select(s => s.Segment).OrderBy(s => s.Id, StringComparer.Ordinal).ToList();
         var old = previous is not null && previous.Spec.Space == space
             ? _store.Read(state => RequireHybridIndex(state, previous, cancellation).Spec.Vectors)
@@ -45,8 +46,8 @@ public sealed partial class Workspace
                 added.Add(missing[i].Id, new(missing[i].Id, missing[i].Sha256, batch.Vectors[i]));
         }
         cancellation.ThrowIfCancellationRequested();
-        return BuildDocumentHybridIndex(new(scope.CorpusIds, space, segments.Select(s =>
-            added.TryGetValue(s.Id, out var v) ? v : old[s.Id] with { Values = old[s.Id].Values.ToArray() }).ToList()), cancellation);
+        return BuildLibraryHybridIndex(new(scope.CorpusIds, space, segments.Select(s =>
+            added.TryGetValue(s.Id, out var v) ? v : old[s.Id] with { Values = old[s.Id].Values.ToArray() }).ToList()), external, cancellation);
     }
 
     public async Task<DocumentHybridContextReport> BuildDocumentEmbeddingContextAsync(DocumentHybridIndex index,
@@ -74,7 +75,7 @@ public sealed partial class Workspace
         Wire.Require(spec is not null, "Falta el contexto de embeddings.");
         ValidateHybridOptions(spec.Search);
         Wire.Require(spec.Search.Space is null && spec.Search.QueryVector is null, "La consulta de embeddings recibe texto, sin vectores ni espacio manual.");
-        DocumentContextProjection.Validate(state, WithContextLimits(HybridScope(input, spec.Search), spec));
+        DocumentContextProjection.Validate(state, WithContextLimits(HybridScope(input, spec.Search), spec), input.CorpusLimit);
     }
 
     public async Task<DocumentEmbeddingBenchmarkReport> EvaluateDocumentEmbeddingsAsync(DocumentHybridIndex index,

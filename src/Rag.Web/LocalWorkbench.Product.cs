@@ -10,6 +10,12 @@ internal sealed partial class LocalWorkbench
 {
     private const string ProductSourceTitle = "Documentos";
     private const int ProductSyncRounds = 16;
+    public int LibraryCapacity => _library is null ? Workspace.LibraryDocumentLimit : _workspace.DocumentLibraryDocumentLimit(_library);
+    public void UseExternalIndexStorage()
+    {
+        Wire.Require(ProductManageable, "El almacenamiento externo requiere una biblioteca nueva gestionada y una carpeta explícita.");
+        _workspace.CreateExternalIndexDocumentLibrary(_library!, _librarySource!);
+    }
 
     public bool HasGeneration => _generator is not null;
 
@@ -105,7 +111,8 @@ internal sealed partial class LocalWorkbench
     {
         var limits = new
         {
-            maxDocuments = Workspace.LibraryDocumentLimit,
+            maxDocuments = LibraryCapacity,
+            maxUploadDocuments = Workspace.LibraryDocumentLimit,
             maxFileBytes = Workspace.LibraryFileByteLimit,
             extensions = Workspace.LibraryFileExtensions.Where(e => e != ".pdf" || _extractPdf is not null).ToArray()
         };
@@ -130,7 +137,7 @@ internal sealed partial class LocalWorkbench
             active = maintenance.Maintenance?.Active ?? true,
             published = published ?? [],
             folderFiles = inFolder.Count,
-            remaining = Math.Max(0, Workspace.LibraryDocumentLimit - inFolder.Count),
+            remaining = Math.Max(0, LibraryCapacity - inFolder.Count),
             plan,
             problem
         };
@@ -155,8 +162,8 @@ internal sealed partial class LocalWorkbench
         var maintenance = _workspace.DocumentMaintenance(_library!, _librarySource);
         var files = _workspace.PreviewDocumentSource(_library!, _librarySource, token);
         Wire.Require(maintenance.Maintenance?.Active != false, "La fuente está desactivada. Actívala en Herramientas avanzadas › Mantenimientos.");
-        Wire.Require(files.Count <= Workspace.LibraryDocumentLimit,
-            $"La carpeta tiene {files.Count} archivos y la biblioteca admite {Workspace.LibraryDocumentLimit}. Quita archivos antes de publicar.");
+        Wire.Require(files.Count <= LibraryCapacity,
+            $"La carpeta tiene {files.Count} archivos y la biblioteca admite {LibraryCapacity}. Quita archivos antes de publicar.");
         List<string> add, update = [], remove = [];
         string refreshId = "";
         if (maintenance.Maintenance is null)

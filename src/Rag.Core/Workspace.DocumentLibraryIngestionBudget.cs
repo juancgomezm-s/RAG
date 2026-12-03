@@ -161,7 +161,7 @@ public sealed partial class Workspace
         var requiresReingestion = library.Published is not null && published!.Id != configured.Id
             || library.Pending is not null && pending!.Id != configured.Id;
         return new(library.Id, revision, configured, published, pending, requiresReingestion,
-            LibraryMaximumDocuments, LibraryMaximumBytes, LibraryMaxSegmentBytes, LibraryMaxTotalDerivedBytes,
+            LibraryCapacity(library), LibraryMaximumBytes, LibraryMaxSegmentBytes, LibraryMaxTotalDerivedBytes,
             HybridMaxSegments, HybridMaxComponents, dimensions, maxSegments);
     }
 

@@ -9,7 +9,7 @@ public sealed partial class Workspace
 
     private sealed record HybridSegment(string CorpusResultId, string SourceId, string ResourceId, string UnitPath, DocumentSegment Segment);
     private sealed record HybridInput(DocumentHybridIndexSpec Spec, List<DocumentContextCorpus> Corpora,
-        Dictionary<string, HybridSegment> Segments);
+        Dictionary<string, HybridSegment> Segments, int CorpusLimit);
 
     public DocumentHybridIndex BuildDocumentHybridIndex(DocumentHybridIndexSpec spec, CancellationToken cancellation = default) =>
         _store.Read(state =>
@@ -25,7 +25,7 @@ public sealed partial class Workspace
     {
         var input = RequireHybridIndex(state, index, cancellation);
         var scope = HybridContextScope(input, spec);
-        DocumentContextProjection.Validate(state, scope);
+        DocumentContextProjection.Validate(state, scope, input.CorpusLimit);
         return RankHybrid(state, index.Sha256, input, spec, cancellation);
     });
 
@@ -41,7 +41,7 @@ public sealed partial class Workspace
     {
         Wire.Require(spec is not null, "Falta la especificación de contexto híbrido.");
         var scope = WithContextLimits(HybridContextScope(input, spec.Search), spec);
-        DocumentContextProjection.Validate(state, scope);
+        DocumentContextProjection.Validate(state, scope, input.CorpusLimit);
         var search = RankHybrid(state, indexSha256, input, spec.Search, cancellation);
         var lexicalTerms = search.Lexical.ToDictionary(h => h.SegmentId, h => h.MatchedTerms, StringComparer.Ordinal);
         var anchors = search.Hits.Select(h => new DocumentContextAnchor(h.Rank, h.CorpusResultId, h.ResourceId, h.Segment.Id,
@@ -66,15 +66,15 @@ public sealed partial class Workspace
 
     private static HybridInput RequireHybridIndex(WorkspaceState state, DocumentHybridIndex index, CancellationToken cancellation)
     {
-        Wire.Require(index is not null && index.Version == HybridVersion, "Versión de índice híbrido no admitida.");
-        var input = ValidateHybridInput(state, index.Spec, cancellation);
-        Wire.Require(index.Sha256 == HybridDigest(input.Spec), "Huella del índice híbrido incompatible con su contenido.");
+        Wire.Require(index is not null && index.Version is HybridVersion or LibraryHybridVersion, "Versión de índice híbrido no admitida.");
+        var input = ValidateHybridInput(state, index.Spec, cancellation, index.Version == LibraryHybridVersion ? ExternalLibraryDocumentLimit : LibraryMaximumDocuments);
+        Wire.Require(index.Sha256 == HybridDigest(input.Spec, index.Version), "Huella del índice híbrido incompatible con su contenido.");
         return input;
     }
 
-    private static string HybridDigest(DocumentHybridIndexSpec spec) => Wire.Id(HybridVersion, Wire.Encode(spec));
+    private static string HybridDigest(DocumentHybridIndexSpec spec, string version = HybridVersion) => Wire.Id(version, Wire.Encode(spec));
 
-    private static HybridInput ValidateHybridInput(WorkspaceState state, DocumentHybridIndexSpec spec, CancellationToken cancellation)
+    private static HybridInput ValidateHybridInput(WorkspaceState state, DocumentHybridIndexSpec spec, CancellationToken cancellation, int corpusLimit = LibraryMaximumDocuments)
     {
         cancellation.ThrowIfCancellationRequested();
         Wire.Require(spec is not null, "Falta la especificación de índice híbrido.");
@@ -86,7 +86,7 @@ public sealed partial class Workspace
             && spec.Vectors.Count * spec.Space.Dimensions <= HybridMaxComponents, "Índice vectorial fuera de presupuesto.");
 
         var (corpusIds, corpora, segments) = CollectHybridScope(state, spec.CorpusResultIds, spec.AllowPartial,
-            spec.Vectors.Count, cancellation);
+            spec.Vectors.Count, cancellation, corpusLimit);
         Wire.Require(segments.Count == spec.Vectors.Count, "El índice necesita un vector por cada fragmento de los corpus seleccionados.");
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var entry in spec.Vectors)
@@ -102,14 +102,14 @@ public sealed partial class Workspace
             CorpusResultIds = corpusIds,
             Vectors = spec.Vectors.OrderBy(v => v.SegmentId, StringComparer.Ordinal).ToList()
         };
-        return new(normalized, corpora, segments);
+        return new(normalized, corpora, segments, corpusLimit);
     }
 
     private static (List<string> CorpusIds, List<DocumentContextCorpus> Corpora, Dictionary<string, HybridSegment> Segments)
-        CollectHybridScope(WorkspaceState state, List<string> selection, bool allowPartial, int maxSegments, CancellationToken cancellation)
+        CollectHybridScope(WorkspaceState state, List<string> selection, bool allowPartial, int maxSegments, CancellationToken cancellation, int corpusLimit = LibraryMaximumDocuments)
     {
-        Wire.Require(selection is { Count: >= 1 and <= 8 } && selection.All(id => !string.IsNullOrWhiteSpace(id))
-            && selection.Distinct(StringComparer.Ordinal).Count() == selection.Count, "Seleccione de 1 a 8 resultados de corpus distintos.");
+        Wire.Require(selection is { Count: >= 1 } && selection.Count <= corpusLimit && selection.All(id => !string.IsNullOrWhiteSpace(id))
+            && selection.Distinct(StringComparer.Ordinal).Count() == selection.Count, $"Seleccione de 1 a {corpusLimit} resultados de corpus distintos.");
         var corpusIds = selection.Order(StringComparer.Ordinal).ToList();
         var corpora = new List<DocumentContextCorpus>();
         var segments = new Dictionary<string, HybridSegment>(StringComparer.Ordinal);

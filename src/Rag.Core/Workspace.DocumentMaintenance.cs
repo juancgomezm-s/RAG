@@ -23,7 +23,7 @@ public sealed partial class Workspace
         Wire.Require(library.Maintenance is { Active: true }, "Registra o reactiva la fuente antes de previsualizar esta publicación.");
         try
         {
-            var observed = ScanLibrary(id, library.Root, cancellation, structuredPdf);
+            var observed = ScanLibrary(id, library.Root, cancellation, structuredPdf, LibraryCapacity(library));
             var eligible = EligibleLibraryDocuments(library, observed, structuredPdf);
             var before = (library.Published?.Manifest.Documents ?? []).ToDictionary(item => item.ResourceId);
             var after = eligible.ToDictionary(item => item.ResourceId);
@@ -68,7 +68,7 @@ public sealed partial class Workspace
         LibraryPdfPreviewCandidate candidate;
         try
         {
-            var observed = ScanLibrary(id, library.Root, cancellation, structuredPdf);
+            var observed = ScanLibrary(id, library.Root, cancellation, structuredPdf, LibraryCapacity(library));
             eligible = EligibleLibraryDocuments(library, observed, structuredPdf);
             RequirePendingPdfMode(library, eligible, structuredPdf);
             if (RefreshId(library, eligible) != refreshId) throw new LibraryPdfPreviewStaleException();
@@ -116,7 +116,7 @@ public sealed partial class Workspace
         Wire.Require(latestLibrary.Maintenance is { Active: true }, "La fuente cambió durante la vista previa. Genera un nuevo diff.");
         try
         {
-            var latestObserved = ScanLibrary(id, latestLibrary.Root, cancellation, structuredPdf);
+            var latestObserved = ScanLibrary(id, latestLibrary.Root, cancellation, structuredPdf, LibraryCapacity(latestLibrary));
             var latestEligible = EligibleLibraryDocuments(latestLibrary, latestObserved, structuredPdf);
             RequirePendingPdfMode(latestLibrary, latestEligible, structuredPdf);
             if (RefreshId(latestLibrary, latestEligible) != refreshId
@@ -149,7 +149,7 @@ public sealed partial class Workspace
         List<LibraryDocument> eligible;
         try
         {
-            var observed = ScanLibrary(id, library.Root, cancellation, structuredPdf);
+            var observed = ScanLibrary(id, library.Root, cancellation, structuredPdf, LibraryCapacity(library));
             eligible = EligibleLibraryDocuments(library, observed, structuredPdf);
             RequirePendingPdfMode(library, eligible, structuredPdf);
             if (RefreshId(library, eligible) != refreshId) throw new LibraryPdfPreviewStaleException();
@@ -289,7 +289,7 @@ public sealed partial class Workspace
 
     private List<LibraryDocument> ReadMaintenanceSource(DocumentLibraryState library, CancellationToken cancellation)
     {
-        try { return ScanLibrary(library.Id, library.Root, cancellation); }
+        try { return ScanLibrary(library.Id, library.Root, cancellation, capacity: LibraryCapacity(library)); }
         catch (LibrarySourceChangedException ex) { throw new InvalidOperationException(ex.Message, ex); }
     }
 

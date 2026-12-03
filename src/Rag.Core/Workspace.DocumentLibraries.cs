@@ -147,7 +147,7 @@ public sealed partial class Workspace
             registered ??= new(libraryId, root, null, null, [], null);
             if (registered.Maintenance?.Active == false)
                 throw new LibrarySourceChangedException("La fuente está retirada. Reactívala antes de sincronizar.");
-            var documents = EligibleLibraryDocuments(registered, ScanLibrary(libraryId, root, cancellation, structuredPdf), structuredPdf);
+            var documents = EligibleLibraryDocuments(registered, ScanLibrary(libraryId, root, cancellation, structuredPdf, LibraryCapacity(registered)), structuredPdf);
             RequirePendingPdfMode(registered, documents, structuredPdf);
             var refreshId = registered.Maintenance is { Active: true } ? RefreshId(registered, documents) : null;
             var contentBudget = StoredContentIngestionBudget(IngestionBudgetFor(registered));
@@ -189,7 +189,11 @@ public sealed partial class Workspace
                                 Wire.Encode(document) == Wire.Encode(step.Document))).ToList() ?? [])
                         { IngestionBudget = contentBudget }
             });
-            if (library.Pending is not { } pending) return new(LibrarySyncOutcome.Unchanged, LibraryStatus(library));
+            if (library.Pending is not { } pending)
+            {
+                if (library.Storage == ExternalLibraryStorage) ReadLibraryIndex(library.Published);
+                return new(LibrarySyncOutcome.Unchanged, LibraryStatus(library));
+            }
             var staging = LibraryWorkspace();
             var done = pending.Completed.Select(x => x.Document.ResourceId).ToHashSet(StringComparer.Ordinal);
             foreach (var document in documents.Where(x => !done.Contains(x.ResourceId)).Take(maxDocuments))
@@ -211,12 +215,13 @@ public sealed partial class Workspace
             ValidateLibraryIndexBudget(pending.Completed, selectedSpace);
             var index = selected.Count == 0 ? null
                 : await staging.BuildIncrementalLibraryEmbeddingIndexAsync(selected, embeddings, selectedSpace,
-                    registered.Published?.Index, cancellation).ConfigureAwait(false);
+                    ReadLibraryIndex(registered.Published), cancellation, registered.Storage == ExternalLibraryStorage).ConfigureAwait(false);
+            var indexFile = index is not null && registered.Storage == ExternalLibraryStorage ? WriteLibraryIndex(libraryId, index, cancellation) : null;
             var publishedSpace = index?.Spec.Space ?? selectedSpace;
             var publishedId = LibraryManifestId(libraryId, publishedSpace, documents, contentBudget);
             var completed = pending with { Id = publishedId, Space = publishedSpace };
             cancellation.ThrowIfCancellationRequested();
-            var latest = ScanLibrary(libraryId, root, cancellation, structuredPdf);
+            var latest = ScanLibrary(libraryId, root, cancellation, structuredPdf, LibraryCapacity(registered));
             foreach (var document in pending.Documents)
                 ReadLibraryBytes(LibraryVersionRoot(document), document, Path.GetFileName(document.Path), cancellation);
             using var access = OpenLibraryLock("access");
@@ -227,7 +232,7 @@ public sealed partial class Workspace
                     || LibraryManifestId(libraryId, publishedSpace, EligibleLibraryDocuments(current, latest, structuredPdf), contentBudget) != publishedId)
                     throw new LibrarySourceChangedException("La fuente cambió durante la sincronización. Se conserva la publicación anterior.");
                 PreserveLibraryPublication(current, cancellation);
-                return current with { Pending = null, Published = new(completed, index, Now), Blocked = null };
+                return current with { Pending = null, Published = new(completed, indexFile is null ? index : null, Now) { IndexFile = indexFile }, Blocked = null };
             });
             return new(LibrarySyncOutcome.Published, LibraryStatus(library));
         }
@@ -295,7 +300,7 @@ public sealed partial class Workspace
         return eligible;
     }
 
-    private List<LibraryDocument> ScanLibrary(string id, string root, CancellationToken cancellation, bool structuredPdf = false)
+    private List<LibraryDocument> ScanLibrary(string id, string root, CancellationToken cancellation, bool structuredPdf = false, int capacity = LibraryMaximumDocuments)
     {
         Snapshot snapshot;
         try { snapshot = new InventoryScanner(_clock).Scan(root, id, LibraryProfile, LibraryExtensions, cancellation); }
@@ -306,8 +311,8 @@ public sealed partial class Workspace
             || x.Reason?.StartsWith("Enlace/reparse point", StringComparison.Ordinal) == true))
             throw new LibrarySourceChangedException("La enumeración documental quedó incompleta o contiene enlaces.");
         var units = snapshot.Entries.Where(x => x.State == EntryState.Incluida).OrderBy(x => x.Path, StringComparer.Ordinal).ToList();
-        if (units.Count > LibraryMaximumDocuments || units.Any(x => x.Bytes > LibraryMaximumBytes))
-            throw new LibrarySourceChangedException("La carpeta excede el límite de ocho documentos o 1 MiB por archivo.");
+        if (units.Count > capacity || units.Any(x => x.Bytes > LibraryMaximumBytes))
+            throw new LibrarySourceChangedException($"La carpeta excede el límite de {capacity} documentos o 1 MiB por archivo.");
         return units.Select(unit =>
         {
             var resource = LibraryResourceId(id, unit.Path);

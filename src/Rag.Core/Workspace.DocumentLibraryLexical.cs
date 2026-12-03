@@ -29,14 +29,14 @@ public sealed partial class Workspace
         if (visible.Count == 0) return new(publication.Manifest.Id, null);
 
         var allowedSegments = visible.SelectMany(x => x.SegmentIds).ToHashSet(StringComparer.Ordinal);
-        var index = publication.Index
+        var index = ReadLibraryIndex(publication)
             ?? throw new InvalidOperationException("The current publication has no document index.");
         var staging = LibraryWorkspace();
-        var filteredIndex = staging.BuildDocumentHybridIndex(index.Spec with
+        var filteredIndex = staging.BuildLibraryHybridIndex(index.Spec with
         {
             CorpusResultIds = visible.Select(x => x.ResultId).Order(StringComparer.Ordinal).ToList(),
             Vectors = index.Spec.Vectors.Where(x => allowedSegments.Contains(x.SegmentId)).ToList()
-        }, cancellation);
+        }, library.Storage == ExternalLibraryStorage, cancellation);
         var search = staging.SearchDocumentHybrid(filteredIndex, spec, cancellation);
         return new(publication.Manifest.Id, search);
     }

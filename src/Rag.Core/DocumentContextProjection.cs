@@ -7,13 +7,13 @@ internal static class DocumentContextProjection
     internal const string Version = "document-context/1";
     internal const string Kind = "local.document-context.v1";
 
-    internal static void Validate(WorkspaceState state, DocumentContextSpec spec)
+    internal static void Validate(WorkspaceState state, DocumentContextSpec spec, int corpusLimit = 8)
     {
         Wire.Require(spec is not null && spec.Key is { Length: >= 1 and <= 128 }
             && spec.Key.All(c => char.IsLetterOrDigit(c) || c is '-' or '_'), "Clave de contexto inválida.");
-        Wire.Require(spec.CorpusResultIds is { Count: >= 1 and <= 8 }
+        Wire.Require(spec.CorpusResultIds is { Count: >= 1 } && spec.CorpusResultIds.Count <= corpusLimit
             && spec.CorpusResultIds.SequenceEqual(spec.CorpusResultIds.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
-            && spec.CorpusResultIds.All(state.DocumentCorpusResults.ContainsKey), "Seleccione de 1 a 8 resultados documentales distintos y ordenados.");
+            && spec.CorpusResultIds.All(state.DocumentCorpusResults.ContainsKey), $"Seleccione de 1 a {corpusLimit} resultados documentales distintos y ordenados.");
         Wire.Text(spec.Query, "consulta de contexto");
         Wire.Require(spec.Query.Length <= 2048 && spec.Match is "all" or "any" && spec.MaxHits is >= 1 and <= 50
             && spec.NeighborRadius is >= 0 and <= 5 && spec.MaxResources is >= 1 and <= 32

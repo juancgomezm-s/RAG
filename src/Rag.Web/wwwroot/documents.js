@@ -25,36 +25,51 @@
 
     // Subir archivos.
     const limits = data.limits;
-    const input = el("input", { type: "file", id: "doc-files", multiple: true, accept: limits.extensions.join(",") });
+    const input = el("input", { type: "file", id: "doc-files", multiple: true, accept: limits.extensions.join(","), disabled: true });
     const upload = el("button", { type: "button", text: "Subir archivos", disabled: true });
     const drop = el("div", { class: "doc-drop" },
       el("p", {}, el("strong", { text: "Arrastra archivos aquí" }), " o elígelos:"), input,
       el("p", { class: "compact muted", text: `Formatos: ${limits.extensions.join(" ")}. Hasta ${limits.maxDocuments} documentos de hasta ${mib(limits.maxFileBytes)} cada uno. ` +
-        (data.remaining > 0 ? `Quedan ${data.remaining} lugares.` : "La biblioteca está llena: retira archivos de la carpeta para añadir otros.") }),
+        (data.remaining > 0 ? `Quedan ${data.remaining} lugares.` : "La biblioteca está llena: retira archivos de la carpeta para añadir otros.") +
+        (limits.maxUploadDocuments ? ` Por carga: hasta ${limits.maxUploadDocuments} archivos.` : "") }),
       upload);
     let chosen = [];
+    let busy = true;
+    function setBusy(value) {
+      busy = value; input.disabled = value;
+      const message = status.textContent;
+      choose(chosen);
+      if (!chosen.length) status.textContent = message;
+      for (const control of root.querySelectorAll("[data-document-action]")) control.disabled = value;
+    }
     function choose(files) {
       chosen = [...files];
       const problems = [];
+      if (chosen.length > (limits.maxUploadDocuments ?? limits.maxDocuments)) problems.push(`Cada carga admite hasta ${limits.maxUploadDocuments ?? limits.maxDocuments} archivos. Divídelos en varios lotes.`);
       if (chosen.length > data.remaining) problems.push(`Elegiste ${chosen.length} archivos y quedan ${data.remaining} lugares.`);
       const big = chosen.filter((f) => f.size > limits.maxFileBytes).map((f) => f.name);
       if (big.length) problems.push(`Superan ${mib(limits.maxFileBytes)}: ${big.join(", ")}.`);
       const bad = chosen.filter((f) => !limits.extensions.some((e) => f.name.toLowerCase().endsWith(e))).map((f) => f.name);
       if (bad.length) problems.push(`Formato no admitido: ${bad.join(", ")}.`);
-      upload.disabled = chosen.length === 0 || problems.length > 0;
+      upload.disabled = busy || chosen.length === 0 || problems.length > 0;
       status.textContent = problems.length ? problems.join(" ") : chosen.length ? `${chosen.length} archivo(s) listos para subir.` : "";
     }
     input.addEventListener("change", () => choose(input.files));
     drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("dragging"); });
     drop.addEventListener("dragleave", () => drop.classList.remove("dragging"));
-    drop.addEventListener("drop", (e) => { e.preventDefault(); drop.classList.remove("dragging"); choose(e.dataTransfer.files); });
+    drop.addEventListener("drop", (e) => {
+      e.preventDefault(); drop.classList.remove("dragging");
+      if (busy) { status.textContent = "Espera a que termine la operación actual antes de soltar más archivos."; return; }
+      choose(e.dataTransfer.files);
+    });
     upload.addEventListener("click", async () => {
-      upload.disabled = true; status.textContent = "Subiendo…";
+      if (busy) return;
+      setBusy(true); status.textContent = "Subiendo…";
       const form = new FormData();
       for (const f of chosen) form.append("files", f, f.name);
       form.append("language", (navigator.language || "es").split("-")[0]);
       const u = await uxFetch("/api/documents/upload", { method: "POST", body: form });
-      if (u.outcome.kind !== "ok") { status.textContent = u.outcome.message; upload.disabled = false; return; }
+      if (u.outcome.kind !== "ok") { setBusy(false); status.textContent = u.outcome.message; return; }
       await render(`Subidos: ${u.value.uploaded.join(", ")}. Revisa la vista previa y publica.`);
     });
     root.append(el("section", { class: "doc-section", "aria-labelledby": "doc-upload-title" }, el("h2", { id: "doc-upload-title", text: "Añadir documentos" }), drop));
@@ -74,13 +89,14 @@
         for (const [label, items] of lists) if (items.length) planBox.append(el("p", { class: "compact" }, el("strong", { text: label + ": " }), items.map((x) => x.split("/").pop()).join(", ")));
         const visible = el("input", { type: "checkbox", id: "doc-visible", checked: isAdmin, disabled: !isAdmin });
         if (plan.add.length) planBox.append(el("label", { class: "settings-check", for: "doc-visible" }, visible, "Los documentos nuevos quedan visibles para los lectores al publicar"),
-          isAdmin ? null : el("p", { class: "compact muted", text: "Un administrador decidirá cuándo hacerlos visibles." }));
-        const publish = el("button", { type: "button", text: "Publicar" });
+          ...(isAdmin ? [] : [el("p", { class: "compact muted", text: "Un administrador decidirá cuándo hacerlos visibles." })]));
+        const publish = el("button", { type: "button", text: "Publicar", "data-document-action": "publish" });
         planBox.append(el("div", { class: "settings-actions" }, publish));
         publish.addEventListener("click", async () => {
-          publish.disabled = true; status.textContent = "Publicando… puede tardar unos segundos por documento.";
+          if (busy) return;
+          setBusy(true); status.textContent = "Publicando… puede tardar unos segundos por documento.";
           const res = await post("/api/documents/publish", { planId: plan.planId, visible: plan.add.length ? visible.checked : false });
-          if (res.outcome.kind !== "ok") { status.textContent = res.outcome.message; publish.disabled = false; return; }
+          if (res.outcome.kind !== "ok") { setBusy(false); status.textContent = res.outcome.message; return; }
           await render(res.value.message);
         });
       }
@@ -94,9 +110,10 @@
       const row = el("tr", {}, el("td", { text: d.path }), el("td", { text: kib(d.bytes) }),
         el("td", {}, el("span", { class: "doc-badge" + (d.visible ? "" : " hidden-doc"), text: d.visible ? "Visible" : d.hiddenReason || "Oculto" })));
       if (isAdmin) {
-        const toggle = el("button", { type: "button", class: "secondary", text: d.visible ? "Ocultar" : "Hacer visible" });
+        const toggle = el("button", { type: "button", class: "secondary", text: d.visible ? "Ocultar" : "Hacer visible", "data-document-action": "visibility" });
         toggle.addEventListener("click", async () => {
-          toggle.disabled = true;
+          if (busy) return;
+          setBusy(true);
           const v = await post(`/api/documents/${encodeURIComponent(d.resourceId)}/visibility`, { visible: !d.visible });
           await render(v.outcome.kind === "ok" ? (v.value.visible ? `${d.path} ya es visible para los lectores.` : `${d.path} quedó oculto a los lectores.`) : v.outcome.message);
         });
@@ -105,6 +122,7 @@
       body.append(row);
     }
     if (!data.published.length) body.append(el("tr", {}, el("td", { colspan: isAdmin ? "4" : "3", class: "muted", text: "Aún no hay documentos publicados." })));
+    setBusy(false);
     table.append(body);
     root.append(el("section", { class: "doc-section", "aria-labelledby": "doc-list-title" }, el("h2", { id: "doc-list-title", text: "Documentos publicados" }), table));
   }

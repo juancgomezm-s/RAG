@@ -168,7 +168,7 @@ internal static class OperationalStatusEndpoints
         var pendingRemaining = library.Pending is { } pending
             ? Math.Max(0, pending.Documents.Count - pending.Completed.Count) : 0;
         return new(published is not null, publishedDocuments, accessible, pendingRemaining,
-            library.Blocked is not null, published?.Index is not null);
+            library.Blocked is not null, published?.Index is not null || published?.IndexFile is not null);
     }
 
     private static bool IsAccessible(DocumentLibraryState library, LibraryDocument document)
