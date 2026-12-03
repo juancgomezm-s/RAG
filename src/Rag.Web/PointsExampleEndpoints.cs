@@ -6,19 +6,21 @@ internal static class PointsExampleEndpoints
 {
     internal static void Map(WebApplication app,bool enabled)
         =>MapWithVisual(app,enabled,null);
-    internal static void MapConfiguredReader(WebApplication app,PointsExampleReader reader,PointsVisualEvidence? visual)
+    internal static PointsSourceReadiness MapConfiguredReader(WebApplication app,PointsExampleReader reader,PointsVisualEvidence? visual)
     {
         app.MapGet("/api/points-example/status",()=>Results.Ok(new{enabled=true,isFictional=true}));
         MapReaderRoutes(app,reader,visual);
+        return PointsSourceReadiness.Unverified();
     }
-    internal static void MapWithVisual(WebApplication app,bool enabled,PointsVisualEvidence? visual)
+    internal static PointsSourceReadiness MapWithVisual(WebApplication app,bool enabled,PointsVisualEvidence? visual)
     {
         app.MapGet("/api/points-example/status",()=>Results.Ok(new{enabled,isFictional=true}));
-        if(!enabled)return; // No fixture, grants or business routes in the ordinary host.
+        if(!enabled)return PointsSourceReadiness.Disabled(); // No fixture, grants or business routes in the ordinary host.
         var connector=new SqliteFixtureRemoteConnector(includePointsExample:true);
         var reader=new PointsExampleReader(connector,new HashSet<RemoteOperation>{RemoteOperation.DataRead});
         app.Lifetime.ApplicationStopped.Register(()=>connector.DisposeAsync().AsTask().GetAwaiter().GetResult());
         MapReaderRoutes(app,reader,visual);
+        return PointsSourceReadiness.ClosedSqlite(reader);
     }
     internal static void MapReaderRoutes(WebApplication app,PointsExampleReader reader,PointsVisualEvidence? visual)
     {

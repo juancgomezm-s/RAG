@@ -494,7 +494,7 @@ if (federatedMode)
 if (editorialMode == "editor")
     EditorialPublicationEndpoints.Map(app, knowledgeWorkspace, profileStateDirectory!, editorialMode, workbench);
 app.MapRemoteDatabaseAdministration(profileStateDirectory!, remoteDatabaseExecution);
-PointsExampleEndpoints.MapWithVisual(app, pointsExampleEnabled, pointsVisualEvidence);
+var pointsReadiness = PointsExampleEndpoints.MapWithVisual(app, pointsExampleEnabled, pointsVisualEvidence);
 ConnectorEndpoints.Map(app, profileStateDirectory!, workbench, args);
 InferenceSettingsEndpoints.Map(app, profileStateDirectory!, workbench, new DocumentInferenceProviders(omniIkLifetime), args);
 if (remoteDatabaseCancellationFixture is { } cancellationFixture)
@@ -649,6 +649,7 @@ app.MapGet("/api/review-campaigns/{left}/compare/{right}", (string left, string 
 VisualEvidenceEndpoints.MapQuery(app,workbench,authority,queryGate);
 // F5 UX-H3: conversaciones de consulta por propietario; el administrador puede inspeccionar las de todos.
 Func<HttpContext, bool> studioAdmin = http => accessPolicy is null || OperatingSystem.IsWindows() && WindowsIdentityAccess.IsAdministrator(http, accessPolicy, identityLibrarySpace);
+PointsSourceReadinessEndpoints.Map(app, pointsReadiness, authority, studioAdmin);
 if (profileStateDirectory is not null)
 {
     var querySessions = new QuerySessionStore(profileStateDirectory) { Visibility = workbench.CitationVisibility };

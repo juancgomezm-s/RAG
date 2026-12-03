@@ -1,6 +1,7 @@
 "use strict";
 // Navigation only. Every target API retains its own server-side authorization.
 const adminDestinations = [
+  ["fidelizacion", "Fuente de fidelización", "#points-source-readiness", "Disponibilidad declarada, cobertura y coherencia de corte antes de consultar.", "Administrador. Verificación de datos sólo para el control sintético cerrado."],
   ["documentos", "Documentos e indexación", "/#mantenimientos?tipo=documentos", "Alta, metadatos, permisos, publicación y reingesta.", "Contribuidor para contenido; administrador para acceso y esquema."],
   ["conectores", "Conectores y conexión", "/#mantenimientos?tipo=conectores", "Configurar referencias de credenciales, probar conexión, descubrir y sincronizar.", "Administrador para configuración; sincronización según permisos del servidor."],
   ["codigo", "Fuentes de código", "/#mantenimientos?tipo=codigo", "Fuentes autorizadas, perfil efectivo, carga y actualización.", "Administrador para altas; contribuidor para análisis."],

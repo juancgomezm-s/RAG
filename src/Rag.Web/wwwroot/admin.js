@@ -31,6 +31,7 @@ async function adminRequest(path, body) {
 
 async function startAdmin(root) {
   window.renderAdminDirectory?.(root);
+  window.renderPointsSourceAdmin?.(root);
   const section = (title) => { const s = adminEl("section", null, "panel"); s.append(adminEl("h2", title)); root.append(s); return s; };
   // UX-001: identidad y estado de acceso.
   const me = section("Mi identidad");
