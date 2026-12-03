@@ -193,7 +193,9 @@ internal sealed partial class LocalWorkbench
             update = refresh.Changes.Where(c => c.Kind != "Añadida" && c.Kind != "Retirada de la publicación").Select(c => c.Path).ToList();
             remove = refresh.Changes.Where(c => c.Kind == "Retirada de la publicación").Select(c => c.Path).ToList();
             // Un archivo registrado pero aún no publicado también se publica.
-            add.AddRange(refresh.Changes.Where(c => c.Kind == "Añadida").Select(c => c.Path).Where(p => !add.Contains(p, StringComparer.Ordinal)));
+            var addedPaths = add.ToHashSet(StringComparer.Ordinal);
+            foreach (var path in refresh.Changes.Where(c => c.Kind == "Añadida").Select(c => c.Path))
+                if (addedPaths.Add(path)) add.Add(path);
         }
         add.Sort(StringComparer.Ordinal); update.Sort(StringComparer.Ordinal); remove.Sort(StringComparer.Ordinal);
         var id = Wire.Id("product-documents-plan/1", _library!, (maintenance.Maintenance?.Revision ?? -1).ToString(System.Globalization.CultureInfo.InvariantCulture),
@@ -263,7 +265,7 @@ internal sealed partial class LocalWorkbench
     }
 
     private async Task<object> FinishProductPublishAsync(ProductPlan plan, List<string> added, bool makeVisible, int rounds,
-        CancellationToken token)
+        CancellationToken token, Action<int>? publicationReady = null)
     {
         var indexed = _workspace.IsIndexedDocumentLibrary(_library!);
         DocumentLibrarySyncReport? report = null;
@@ -275,6 +277,8 @@ internal sealed partial class LocalWorkbench
         }
         Wire.Require(report is not null && report.Outcome is LibrarySyncOutcome.Published or LibrarySyncOutcome.Unchanged,
             report?.Library.Blocked is { } blocked ? "La publicación quedó bloqueada: " + blocked : "La publicación no terminó. Vuelve a intentarlo.");
+        // Sealing clears Pending. Retain the actual published count before visual preparation finishes.
+        publicationReady?.Invoke(report!.Library.PublishedDocuments);
         var shown = new List<string>();
         if (makeVisible && report!.Library.PublishedId is { } publication)
         {
@@ -316,6 +320,7 @@ internal sealed partial class LocalWorkbench
         public required string Id { get; init; }
         public required DateTimeOffset StartedUtc { get; init; }
         public required int Planned { get; init; }
+        public volatile int PublishedDocuments = -1;
         public volatile string State = "Running";
         public object? Result;
         public string? Error;
@@ -357,7 +362,8 @@ internal sealed partial class LocalWorkbench
             try
             {
                 // Not tied to the request: closing the page must not stop the ingestion. Rounds continue while it advances.
-                job.Result = await FinishProductPublishAsync(plan, added, makeVisible, int.MaxValue, CancellationToken.None);
+                job.Result = await FinishProductPublishAsync(plan, added, makeVisible, int.MaxValue, CancellationToken.None,
+                    count => job.PublishedDocuments = count);
                 job.State = "Done";
             }
             catch (Exception ex)
@@ -382,10 +388,12 @@ internal sealed partial class LocalWorkbench
         lock (_publishJobGate) job = _publishJob;
         if (job is null || _library is null) return null;
         var status = _workspace.DocumentLibraries().SingleOrDefault(l => l.Id == _library);
+        var publishedDocuments = job.PublishedDocuments;
         return new
         {
             job = job.Id, state = job.State, startedUtc = job.StartedUtc, finishedUtc = job.FinishedUtc, planned = job.Planned,
-            completed = status?.Completed ?? 0, remaining = status?.Remaining ?? 0, blocked = status?.Blocked,
+            completed = publishedDocuments >= 0 ? publishedDocuments : status?.Completed ?? 0,
+            remaining = publishedDocuments >= 0 ? 0 : status?.Remaining ?? 0, blocked = status?.Blocked,
             error = job.Error, result = job.State == "Done" ? job.Result : null
         };
     }
