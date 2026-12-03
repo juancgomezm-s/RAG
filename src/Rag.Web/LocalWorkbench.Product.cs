@@ -38,6 +38,9 @@ internal sealed partial class LocalWorkbench
         // F8-W: la web solo entra cuando los documentos no tienen coincidencias o no sostienen una respuesta, o si la persona la pide.
         if (_web is null) return result;
         var trigger = web ? "requested" : NeedsWeb(result) ? "fallback" : null;
+        if (trigger is not null && !WebSearchAllowed)
+            return result with { Web = new(_web.Configuration.Provider, _web.Configuration.Label, "", "blocked",
+                "La búsqueda web no está permitida para esta biblioteca. Solo se consultaron tus documentos.", DateTimeOffset.UtcNow, trigger, []) };
         return trigger is null ? result : result with { Web = await _web.SearchAsync(question, trigger, token) };
     }
 
@@ -64,9 +67,11 @@ internal sealed partial class LocalWorkbench
     private WebSearchClient? _web;
     public void UseWebSearch(WebSearchClient client) => _web = client;
     public WebSearchConfiguration? WebSearch => _web?.Configuration;
+    public bool WebSearchAllowed => _web is not null && _web.Configuration.AllowsLibrary(_library);
     /// <summary>F8-W: prueba del proveedor desde Mantenimientos; no toca los documentos ni las conversaciones.</summary>
     public Task<WebSearchOutcome> TestWebSearchAsync(string question, CancellationToken token) =>
-        (_web ?? throw new InvalidOperationException("La búsqueda web está desactivada.")).SearchAsync(question, "requested", token);
+        WebSearchAllowed ? _web!.SearchAsync(question, "requested", token)
+            : throw new InvalidOperationException("La búsqueda web no está permitida para esta biblioteca.");
 
     /// <summary>Documentos publicados que la persona de esta petición puede leer.</summary>
     public List<object> ProductReadableDocuments()

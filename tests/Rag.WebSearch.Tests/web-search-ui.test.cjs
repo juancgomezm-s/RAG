@@ -21,6 +21,10 @@ test("sin coincidencias en los documentos, la consulta muestra la web aparte y s
 });
 
 const { webSearchStatus, webSearchBraveGuide, webSearchSafeUrl, webSearchTestView, webSearchSuggestedBraveVariable } = require(path.join(web, "web-search-maintenance-view.js"));
+test("biblioteca excluida no ofrece probar aunque el proveedor esté configurado", () => {
+  const v=webSearchStatus({enabled:true,libraryAllowed:false,label:"SearXNG",host:"127.0.0.1"});
+  assert.equal(v.ready,false);assert.match(v.title,/No permitida/);assert.match(v.detail,/bibliotecas autorizadas/);
+});
 
 test("el estado distingue desactivada, sin clave y activa", () => {
   assert.equal(webSearchStatus({ enabled: false }).ready, false);

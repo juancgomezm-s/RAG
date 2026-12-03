@@ -76,7 +76,11 @@ El servidor **no arranca** si la configuración es inválida, y explica el motiv
 ## Límites conocidos
 
 - **Sin síntesis.** Los resultados web se listan; el modelo no redacta con ellos.
-- **Un solo ajuste.** Es un ajuste global, no por biblioteca. Con varias bibliotecas, cada una debería decidir si sus preguntas pueden salir a la web.
+- **Ámbito por biblioteca.** En Administración → Configuración → Búsqueda web se puede activar «Limitar la búsqueda web a bibliotecas autorizadas» y escribir sus IDs exactos. La biblioteca actual se muestra como ayuda. Con la restricción activada y la lista vacía, ninguna biblioteca consulta el proveedor. Incluye SearXNG, las peticiones explícitas, las conversaciones y la prueba de Mantenimientos. La búsqueda documental y sus permisos siguen independientes.
+
+La vista previa muestra el cambio de bibliotecas antes de guardar; se aplica al reiniciar. Los archivos anteriores sin `web.allowedLibraries` conservan el permiso global existente: no se activan proveedores ni se alteran preferencias al actualizar. Una lista explícita usa `"allowedLibraries": ["manuales-publicos"]`; `[]` bloquea todas. Son como máximo 32 IDs distintos, sensibles a mayúsculas, sin comodines. No implica permisos de lectura: las ACL siguen siendo obligatorias.
+
+El host puede fijarlo con `--web-search-libraries manuales-publicos,soporte` o `--web-search-libraries '[]'`. Como las demás opciones de arranque del grupo, prevalece sobre la configuración guardada y la pantalla muestra que lo controla el host. Un contexto sin una biblioteca identificada no queda autorizado por una lista explícita; el modo federado necesita una decisión específica antes de consultar la web.
 
 ## Pruebas
 

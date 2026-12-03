@@ -29,6 +29,16 @@ El control C# hace 51 comprobaciones:
 
 La prueba Node cubre la vista de resultados web en Preguntar, la miniguía de Brave y la presentación de la búsqueda de prueba.
 
+El control de bibliotecas utiliza dos bibliotecas sintéticas reales de Core con un mismo proveedor local. Comprueba denegación antes de enviar la pregunta (automática, explícita, conversación y mantenimiento), conservación de las citas documentales, IDs exactos, lista vacía, persistencia/reinicio y permiso de administración. No consulta personas ni servicios externos.
+
+Para verificar además el recorrido real en Edge instalado, con perfil temporal propio y capturas locales:
+
+```powershell
+dotnet artifacts/bin/Rag.WebSearch.Tests/Release/net10.0/Rag.IntegrationTests.dll artifacts/websearch-library-edge --edge
+```
+
+Abre Preguntar y Configuración por sus rutas reales. Excluye la biblioteca, conserva sus citas locales, revisa y guarda su autorización; un host nuevo aplica ese mismo archivo y muestra resultados web separados. Cierra sus procesos. Esta prueba no activa MCP, LAN ni el servidor habitual, ni acredita un buscador real. El control histórico de 51 comprobaciones se amplía: la cifra efectiva queda en `result.json` y las verificaciones visuales en `edge-*/result.json`.
+
 **Prueba real opcional.** Hace falta un SearXNG propio con JSON habilitado:
 
 ```powershell

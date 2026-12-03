@@ -147,8 +147,9 @@
   // F8-W: resultados web aparte de los documentos, con enlace y aviso; nunca como respuesta.
   function webList(web) {
     if (!web) return null;
-    const box = el("section", { class: "ask-web", "aria-label": "Resultados de la web" });
-    box.append(el("h3", { text: "De la web · " + web.provider }));
+    const blocked = web.status === "blocked";
+    const box = el("section", { class: "ask-web", "aria-label": blocked ? "Estado de la búsqueda web" : "Resultados de la web" });
+    box.append(el("h3", { text: blocked ? "Búsqueda web no realizada" : "De la web · " + web.provider }));
     if (!web.results.length) { box.append(el("p", { class: web.status === "failed" ? "product-notice warning" : "compact muted", text: web.message })); return box; }
     box.append(el("p", { class: "compact muted", text: "No proceden de tus documentos. Comprueba la fuente antes de usarlos" + (web.retrieved ? ` (consultado ${web.retrieved}).` : ".") }));
     const ol = el("ol", { class: "ask-web-results" });

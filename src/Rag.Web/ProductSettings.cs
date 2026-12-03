@@ -21,7 +21,7 @@ internal sealed record ProductBusinessSettings(bool Fixture, string? ScopePolicy
 internal sealed record ProductMcpSettings(bool Enabled);
 /// <summary>F8-W: búsqueda web de respaldo. Las claves se guardan por NOMBRE de variable de entorno, nunca su valor.</summary>
 internal sealed record ProductWebSettings(bool Enabled, string? Provider, string? Endpoint, string? KeyEnv, string? EngineEnv,
-    string? AllowedDomains, string? ExcludedDomains, string? Freshness, int? MaxResults);
+    string? AllowedDomains, string? ExcludedDomains, string? Freshness, int? MaxResults, List<string>? AllowedLibraries = null);
 internal sealed record ProductSettingsDocument(string? Version, string? Ui, ProductIdentitySettings? Identity, ProductNetworkSettings? Network,
     ProductActivitySettings? Activity, ProductBusinessSettings? Business, ProductMcpSettings? Mcp, ProductWebSettings? Web = null);
 internal sealed record ProductSettingsChangeInput(ProductSettingsDocument? Settings, string? PreviewId);
@@ -125,7 +125,8 @@ internal sealed class ProductSettings
             Apply("web", [("--web-search", web.Provider), ("--web-search-endpoint", web.Endpoint), ("--web-search-key-env", web.KeyEnv),
                 ("--web-search-engine-env", web.EngineEnv), ("--web-search-allowed-domains", web.AllowedDomains),
                 ("--web-search-excluded-domains", web.ExcludedDomains), ("--web-search-freshness", web.Freshness),
-                ("--web-search-max-results", web.MaxResults?.ToString(System.Globalization.CultureInfo.InvariantCulture))]);
+                ("--web-search-max-results", web.MaxResults?.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+                ("--web-search-libraries", web.AllowedLibraries is null ? null : web.AllowedLibraries.Count == 0 ? "[]" : string.Join(',', web.AllowedLibraries))]);
         else if (document.Web is { Enabled: false } && Origins["web"] != "arranque") Origins["web"] = "archivo";
     }
 
@@ -144,8 +145,8 @@ internal sealed class ProductSettings
         input.Web is null ? null : input.Web.Enabled
             ? new(true, Trim(input.Web.Provider), Trim(input.Web.Endpoint), input.Web.Provider == "searxng" ? null : Trim(input.Web.KeyEnv),
                 input.Web.Provider == "google" ? Trim(input.Web.EngineEnv) : null, Trim(input.Web.AllowedDomains), Trim(input.Web.ExcludedDomains),
-                Trim(input.Web.Freshness), input.Web.MaxResults)
-            : new(false, null, null, null, null, null, null, null, null));
+                Trim(input.Web.Freshness), input.Web.MaxResults, input.Web.AllowedLibraries)
+            : new(false, null, null, null, null, null, null, null, null, input.Web.AllowedLibraries));
 
     private static string? Trim(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
@@ -228,7 +229,7 @@ internal sealed class ProductSettings
             try
             {
                 WebSearchConfiguration.Create(web.Provider, web.Endpoint, web.KeyEnv, web.EngineEnv, web.AllowedDomains, web.ExcludedDomains,
-                    web.Freshness, web.MaxResults);
+                    web.Freshness, web.MaxResults, allowedLibraries: web.AllowedLibraries);
             }
             catch (ArgumentException ex) { Fail("web", ex.Message); }
         }
@@ -288,7 +289,7 @@ internal sealed class ProductSettings
         static string Web(ProductWebSettings? v)
         {
             if (v is not { Enabled: true }) return "desactivada";
-            try { var c = WebSearchConfiguration.Create(v.Provider, v.Endpoint, v.KeyEnv, v.EngineEnv, v.AllowedDomains, v.ExcludedDomains, v.Freshness, v.MaxResults, requireSecrets: false);
+            try { var c = WebSearchConfiguration.Create(v.Provider, v.Endpoint, v.KeyEnv, v.EngineEnv, v.AllowedDomains, v.ExcludedDomains, v.Freshness, v.MaxResults, requireSecrets: false, allowedLibraries: v.AllowedLibraries);
                   return c.Describe() + (c.External ? " (la pregunta sale a " + c.Endpoint.Host + ")" : ""); }
             catch (ArgumentException) { return "activa (" + v.Provider + ")"; }
         }

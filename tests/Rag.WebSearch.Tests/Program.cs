@@ -71,11 +71,11 @@ using (var embeddings = new ConstantEmbeddings(DocumentInferenceProviders.Defaul
     for (var round = 0; round < 4; round++)
         if ((await workspace.SyncDocumentLibraryAsync("synthetic", input, embeddings)).Outcome == LibrarySyncOutcome.Published) break;
 
-async Task Host(WebSearchConfiguration? web, Func<HttpClient, Task> exercise)
+async Task Host(WebSearchConfiguration? web, Func<HttpClient, Task> exercise, string library = "synthetic", bool administrator = true)
 {
     var port = FreePort();
     var authority = "127.0.0.1:" + port;
-    var work = new LocalWorkbench(state, null, profile, null, "synthetic", false, null, null, null);
+    var work = new LocalWorkbench(state, null, profile, null, library, false, null, null, null);
     if (web is not null) work.UseWebSearch(new WebSearchClient(web));
     var settings = new ProductSettings { StateDirectory = state };
     settings.Overlay(new() { ["--state"] = state });
@@ -87,9 +87,11 @@ async Task Host(WebSearchConfiguration? web, Func<HttpClient, Task> exercise)
     using var gate = new SemaphoreSlim(1);
     var ctx = new ProductContext
     {
-        Workbench = work, Settings = settings, Authority = authority, Port = port, Gate = gate, IsAdmin = _ => true, CanContribute = _ => true,
+        Workbench = work, Settings = settings, Authority = authority, Port = port, Gate = gate, IsAdmin = _ => administrator, CanContribute = _ => administrator,
         IdentityEnabled = false, Ui = "product", McpEnabled = true, NetworkAuthority = null, BusinessExample = false, ActivityJournal = false
     };
+    app.UseStaticFiles(new StaticFileOptions { FileProvider = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(Path.GetFullPath("src/Rag.Web/wwwroot")) });
+    app.MapGet("/qa-marker", () => Results.Ok(new { synthetic = true, kind = "web-library-policy" }));
     ProductEndpoints.Map(app, ctx);
     McpHttpEndpoint.Map(app, ctx);
     QuerySessionEndpoints.Map(app, work, new QuerySessionStore(state) { Visibility = work.CitationVisibility }, authority, gate, _ => true);
@@ -235,6 +237,86 @@ await Host(google, async client =>
     Check("google-request-key-cx-date-num", fake.LastWeb is { } req && req.Path == "/customsearch/v1" && req.Query["key"] == Key && req.Query["cx"] == Cx
         && req.Query["dateRestrict"] == "m1" && req.Query["num"] == "5" && req.Query["safe"] == "active", fake.LastWeb?.Raw ?? "sin petición");
 });
+
+// ---- Library policy: same provider and state, exact library identity. No provider request on denial.
+Rejects(() => WebSearchConfiguration.ValidateLibraries(["*"]), "comodines", "library-policy-rejects-wildcard");
+Rejects(() => WebSearchConfiguration.ValidateLibraries(["x", "x"]), "distintos", "library-policy-rejects-duplicates");
+Rejects(() => WebSearchConfiguration.ValidateLibraries(Enumerable.Range(0, 33).Select(n => "lib" + n).ToArray()), "32", "library-policy-bounded");
+var restricted = WebSearchConfiguration.Create("searxng", fake.Root, null, null, null, null, null, null, allowedLibraries: ["other"]);
+Check("library-policy-exact-not-prefix-case-or-unknown", !restricted.AllowsLibrary("other-2") && !restricted.AllowsLibrary("Other") && !restricted.AllowsLibrary(null));
+Check("library-policy-legacy-remains-global", searx.AllowsLibrary("synthetic") && searx.AllowsLibrary("other"));
+await Host(restricted, async client =>
+{
+    fake.Clear();
+    var answer = await Ok(client, "/api/ask", new { question = "ZZQXNOEXISTE" });
+    Check("excluded-library-fallback-never-calls-provider", answer.GetProperty("web").GetProperty("status").GetString() == "blocked" && fake.WebRequests == 0);
+    var requested = await Ok(client, "/api/ask", new { question = "TEMA", web = true });
+    Check("excluded-library-explicit-request-keeps-documents", requested.GetProperty("citations").GetArrayLength() > 0 && requested.GetProperty("web").GetProperty("status").GetString() == "blocked" && fake.WebRequests == 0);
+    var info = await Ok(client, "/api/product");
+    Check("excluded-library-no-web-button-capability", !info.GetProperty("web").GetProperty("enabled").GetBoolean());
+    var probe = await Send(client, "/api/web-search/test", new { question = "ZZQXNOEXISTE" });
+    Check("excluded-library-maintenance-cannot-bypass", probe.Status == HttpStatusCode.Conflict && fake.WebRequests == 0);
+    var session = await Ok(client, "/api/sessions", new { title = "Synthetic library policy" });
+    await Ok(client, "/api/sessions/" + session.GetProperty("id").GetString() + "/ask", new { question = "ZZQXNOEXISTE", requestId = Guid.NewGuid().ToString("N"), web = true });
+    Check("excluded-library-session-never-calls-provider", fake.WebRequests == 0);
+    var mcp = await Ok(client, "/mcp", new { jsonrpc = "2.0", id = 1, method = "tools/call", @params = new { name = "rag_ask", arguments = new { question = "ZZQXNOEXISTE" } } });
+    Check("excluded-library-MCP-never-calls-provider", fake.WebRequests == 0 && !mcp.ToString().Contains("[W1]", StringComparison.Ordinal));
+});
+await Host(restricted, async client =>
+{
+    var r = await Send(client, "/api/settings/preview", new { settings = new { version = "rag-settings/1" } });
+    Check("reader-cannot-change-library-egress-policy", r.Status == HttpStatusCode.Forbidden);
+}, administrator: false);
+var otherInput = Path.Combine(output, "other-input"); Directory.CreateDirectory(otherInput);
+File.WriteAllText(Path.Combine(otherInput, "otra.md"), "FICTICIO OTRA biblioteca independiente.");
+using (var embeddings = new ConstantEmbeddings(DocumentInferenceProviders.Default.ReadEmbeddings(profileJson).Space))
+    for (var round = 0; round < 4; round++) if ((await workspace.SyncDocumentLibraryAsync("other", otherInput, embeddings)).Outcome == LibrarySyncOutcome.Published) break;
+await Host(restricted, async client =>
+{
+    fake.Clear();
+    var answer = await Ok(client, "/api/ask", new { question = "ZZQXNOEXISTE" });
+    Check("second-library-same-provider-explicitly-allowed", answer.GetProperty("web").GetProperty("status").GetString() == "results" && fake.WebRequests == 1);
+}, library: "other");
+var nobody = WebSearchConfiguration.Create("searxng", fake.Root, null, null, null, null, null, null, allowedLibraries: []);
+Check("explicit-empty-policy-denies-all", !nobody.AllowsLibrary("synthetic") && !nobody.AllowsLibrary("other"));
+var disabledScope = ProductSettings.Normalize(new(null, null, null, null, null, null, null, new(false, null, null, null, null, null, null, null, null, [])));
+Check("disabling-web-retains-library-restriction", disabledScope.Web?.AllowedLibraries is { Count: 0 });
+await Host(null, async client =>
+{
+    var invalid = await Ok(client, "/api/settings/preview", new { settings = new { version = "rag-settings/1", web = new { enabled = true, provider = "searxng", endpoint = fake.Root, allowedLibraries = new[] { "*" } } } });
+    Check("invalid-policy-preview-cannot-be-saved", !invalid.GetProperty("valid").GetBoolean());
+    var emptyProposal = new { version = "rag-settings/1", web = new { enabled = true, provider = "searxng", endpoint = fake.Root, allowedLibraries = Array.Empty<string>() } };
+    var emptyPreview = await Ok(client, "/api/settings/preview", new { settings = emptyProposal });
+    await Ok(client, "/api/settings/apply", new { settings = emptyProposal, previewId = emptyPreview.GetProperty("previewId").GetString() });
+    var emptyOptions = new Dictionary<string, string>(); new ProductSettings { StateDirectory = state }.Overlay(emptyOptions);
+    Check("explicit-empty-policy-save-restart-denies-all", !WebSearchConfiguration.FromOptions(emptyOptions)!.AllowsLibrary("synthetic"));
+    var proposal = new { version = "rag-settings/1", web = new { enabled = true, provider = "searxng", endpoint = fake.Root, allowedLibraries = new[] { "other" } } };
+    var p = await Ok(client, "/api/settings/preview", new { settings = proposal });
+    Check("library-policy-preview-describes-scope", p.GetProperty("valid").GetBoolean() && p.GetProperty("changes").ToString().Contains("bibliotecas: other", StringComparison.Ordinal));
+    await Ok(client, "/api/settings/apply", new { settings = proposal, previewId = p.GetProperty("previewId").GetString() });
+});
+var scopedOptions = new Dictionary<string, string>(); new ProductSettings { StateDirectory = state }.Overlay(scopedOptions);
+var scoped = WebSearchConfiguration.FromOptions(scopedOptions)!;
+Check("library-policy-save-restart-preserves-denial", scoped.AllowsLibrary("other") && !scoped.AllowsLibrary("synthetic"));
+scopedOptions["--web-search-libraries"] = "[]";
+Check("library-policy-cli-explicit-empty", !WebSearchConfiguration.FromOptions(scopedOptions)!.AllowsLibrary("other"));
+scopedOptions["--web-search-libraries"] = "none";
+Check("literal-none-library-is-not-empty-sentinel", WebSearchConfiguration.FromOptions(scopedOptions)!.AllowsLibrary("none"));
+if (args.Contains("--edge"))
+{
+    await Host(scoped, client => RunEdge(client, "blocked"));
+    var afterUi = new Dictionary<string, string>(); new ProductSettings { StateDirectory = state }.Overlay(afterUi);
+    Check("Edge-policy-saved-for-restart", WebSearchConfiguration.FromOptions(afterUi)!.AllowsLibrary("synthetic"));
+    await Host(WebSearchConfiguration.FromOptions(afterUi), client => RunEdge(client, "allowed"));
+}
+async Task RunEdge(HttpClient client, string phase)
+{
+    var start = new System.Diagnostics.ProcessStartInfo("node") { UseShellExecute = false, CreateNoWindow = true };
+    foreach (var arg in new[] { "tests/Rag.WebSearch.Tests/library-policy-edge.cjs", client.BaseAddress!.GetLeftPart(UriPartial.Authority), Path.Combine(output, "edge-" + phase), phase }) start.ArgumentList.Add(arg);
+    using var child = System.Diagnostics.Process.Start(start)!;
+    try { using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(90)); await child.WaitForExitAsync(limit.Token); Check("Edge-library-policy-" + phase, child.ExitCode == 0); }
+    finally { if (!child.HasExited) { child.Kill(true); await child.WaitForExitAsync(); } }
+}
 
 // ---- Opcional: un SearXNG real del operador (sale a Internet a través de él).
 if (Environment.GetEnvironmentVariable("RAG_TEST_WEB_REAL_SEARXNG") is { Length: > 0 } real)

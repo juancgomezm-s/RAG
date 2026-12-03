@@ -20,7 +20,7 @@ internal sealed partial class WebSearchConfiguration
     public static readonly string[] Providers = ["searxng", "brave", "google"];
     public static readonly string[] Freshnesses = ["day", "week", "month", "year"];
     public static readonly string[] OptionNames = ["--web-search", "--web-search-endpoint", "--web-search-key-env", "--web-search-engine-env",
-        "--web-search-allowed-domains", "--web-search-excluded-domains", "--web-search-freshness", "--web-search-max-results"];
+        "--web-search-allowed-domains", "--web-search-excluded-domains", "--web-search-freshness", "--web-search-max-results", "--web-search-libraries"];
 
     public required string Provider { get; init; }
     public required Uri Endpoint { get; init; }
@@ -30,6 +30,20 @@ internal sealed partial class WebSearchConfiguration
     public IReadOnlyList<string> ExcludedDomains { get; init; } = [];
     public string? Freshness { get; init; }
     public int MaxResults { get; init; } = DefaultMaxResults;
+    // null preserves an existing global configuration; an explicit empty list denies every library.
+    public IReadOnlyList<string>? AllowedLibraries { get; init; }
+    public bool AllowsLibrary(string? library) => AllowedLibraries is null
+        || library is not null && AllowedLibraries.Contains(library, StringComparer.Ordinal);
+
+    public static string[]? ValidateLibraries(IReadOnlyList<string>? libraries)
+    {
+        if (libraries is null) return null;
+        if (libraries.Count > 32 || libraries.Any(id => id is not { Length: >= 1 and <= 64 }
+            || !id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_'))
+            || libraries.Distinct(StringComparer.Ordinal).Count() != libraries.Count)
+            throw new ArgumentException("Indica hasta 32 IDs de bibliotecas distintos, de 1 a 64 letras ASCII, dígitos, - o _. No se admiten comodines.");
+        return libraries.Order(StringComparer.Ordinal).ToArray();
+    }
 
     /// <summary>Externo: la pregunta sale de la organización hacia el proveedor.</summary>
     public bool External => Provider != "searxng";
@@ -58,7 +72,9 @@ internal sealed partial class WebSearchConfiguration
         return Create(provider, options.GetValueOrDefault("--web-search-endpoint"), options.GetValueOrDefault("--web-search-key-env"),
             options.GetValueOrDefault("--web-search-engine-env"), options.GetValueOrDefault("--web-search-allowed-domains"),
             options.GetValueOrDefault("--web-search-excluded-domains"), options.GetValueOrDefault("--web-search-freshness"),
-            options.TryGetValue("--web-search-max-results", out var max) ? ParseMax(max) : null, requireSecrets);
+            options.TryGetValue("--web-search-max-results", out var max) ? ParseMax(max) : null, requireSecrets,
+            options.TryGetValue("--web-search-libraries", out var libraries)
+                ? libraries == "[]" ? [] : libraries.Split(',', StringSplitOptions.TrimEntries) : null);
     }
 
     private static int ParseMax(string value) =>
@@ -66,7 +82,7 @@ internal sealed partial class WebSearchConfiguration
             : throw new ArgumentException("El número de resultados web debe ser un entero entre 1 y 10.");
 
     public static WebSearchConfiguration Create(string? provider, string? endpoint, string? keyEnv, string? engineEnv, string? allowed,
-        string? excluded, string? freshness, int? maxResults, bool requireSecrets = true)
+        string? excluded, string? freshness, int? maxResults, bool requireSecrets = true, IReadOnlyList<string>? allowedLibraries = null)
     {
         if (provider is null || !Providers.Contains(provider)) throw new ArgumentException("El proveedor de búsqueda web admite searxng, brave o google.");
         Uri uri;
@@ -92,7 +108,8 @@ internal sealed partial class WebSearchConfiguration
         return new()
         {
             Provider = provider, Endpoint = uri, KeyEnv = provider == "searxng" ? null : keyEnv, EngineEnv = provider == "google" ? engineEnv : null,
-            AllowedDomains = allow, ExcludedDomains = deny, Freshness = freshness, MaxResults = max
+            AllowedDomains = allow, ExcludedDomains = deny, Freshness = freshness, MaxResults = max,
+            AllowedLibraries = ValidateLibraries(allowedLibraries)
         };
     }
 
@@ -137,6 +154,7 @@ internal sealed partial class WebSearchConfiguration
         if (ExcludedDomains.Count > 0) parts.Add("sin " + string.Join(", ", ExcludedDomains));
         if (Freshness is not null) parts.Add(Freshness switch { "day" => "último día", "week" => "última semana", "month" => "último mes", _ => "último año" });
         parts.Add($"{MaxResults} resultados");
+        if (AllowedLibraries is not null) parts.Add(AllowedLibraries.Count == 0 ? "ninguna biblioteca autorizada" : "bibliotecas: " + string.Join(", ", AllowedLibraries));
         return string.Join(" · ", parts);
     }
 }

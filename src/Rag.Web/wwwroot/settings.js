@@ -83,6 +83,10 @@
 
   // Búsqueda web (F8-W)
   const web = s.web || {};
+  const webRestrict = check("web-restrict-libraries", "Limitar la búsqueda web a bibliotecas autorizadas", web.allowedLibraries != null);
+  const webLibraries = field("web-libraries", "IDs de bibliotecas autorizadas (separados por comas)", (web.allowedLibraries || []).join(", "), {},
+    "Con la restricción activada, dejarlo vacío bloquea todas las bibliotecas. Biblioteca actual: " + (product.library?.id || "sin biblioteca") + ".");
+  const webScopeHelp = el("p", { class: "compact muted", text: "Sin esta restricción se conserva el permiso global existente. El control también se aplica a SearXNG, que puede reenviar la pregunta a otros buscadores. Los cambios guardados requieren reiniciar RAG." });
   const webOn = check("web-on", "Buscar en la web cuando tus documentos no tengan la respuesta", web.enabled ?? Boolean(data.effective.web));
   const webProvider = el("select", { id: "web-provider" },
     el("option", { value: "searxng", text: "SearXNG interno (en la red de la organización, sin clave)" }),
@@ -103,12 +107,14 @@
   const webMax = field("web-max", "Número de resultados (1 a 10)", web.maxResults ?? 5, { inputmode: "numeric" });
   const webNotice = el("p", { class: "product-notice warning", hidden: true, text: "Con un proveedor externo, la pregunta de la persona sale de la organización hacia ese servicio." });
   function syncWeb() {
+    webLibraries.node.hidden = !webRestrict.input.checked;
     const p = webProvider.value;
     webKey.node.hidden = p === "searxng"; webEngine.node.hidden = p !== "google"; webNotice.hidden = !webOn.input.checked || p === "searxng";
   }
   webProvider.addEventListener("change", syncWeb); webOn.input.addEventListener("change", syncWeb); syncWeb();
+  webRestrict.input.addEventListener("change", syncWeb);
   form.append(group("web", "Búsqueda web", "Solo se consulta cuando tus documentos no tienen coincidencias o no alcanzan para responder, o cuando la persona lo pide. Los resultados se muestran aparte, con su enlace.",
-    webOn.node, webProviderNode, webEndpoint.node, webKey.node, webEngine.node, webAllowed.node, webExcluded.node, webFreshNode, webMax.node, webNotice));
+    webOn.node, webRestrict.node, webLibraries.node, webScopeHelp, webProviderNode, webEndpoint.node, webKey.node, webEngine.node, webAllowed.node, webExcluded.node, webFreshNode, webMax.node, webNotice));
 
   const previewButton = el("button", { type: "button", text: "Revisar cambios" });
   const save = el("button", { type: "button", text: "Guardar", hidden: true });
@@ -128,7 +134,8 @@
     if (origin.mcp !== "arranque") doc.mcp = { enabled: mcpOn.input.checked };
     if (origin.web !== "arranque") doc.web = { enabled: webOn.input.checked, provider: webProvider.value, endpoint: webEndpoint.input.value,
       keyEnv: webKey.input.value, engineEnv: webEngine.input.value, allowedDomains: webAllowed.input.value, excludedDomains: webExcluded.input.value,
-      freshness: webFresh.value || null, maxResults: num(String(webMax.input.value)) };
+      freshness: webFresh.value || null, maxResults: num(String(webMax.input.value)),
+      allowedLibraries: webRestrict.input.checked ? webLibraries.input.value.split(",").map(id => id.trim()).filter(Boolean) : null };
     return doc;
   }
   let reviewed = null;

@@ -11,6 +11,10 @@ function webSearchStatus(data) {
     return { tone: "muted", title: "Desactivada", detail: "El RAG no consulta la web. Sigue la guía para activar Brave o usa SearXNG interno.", ready: false };
   }
   const missing = [data.key, data.engine].filter((v) => v && !v.defined).map((v) => v.name);
+  if (data.libraryAllowed === false) {
+    return { tone: "muted", title: "No permitida para esta biblioteca",
+      detail: "El proveedor está configurado, pero esta biblioteca no puede consultar la web. Revisa las bibliotecas autorizadas en Configuración.", ready: false };
+  }
   if (missing.length) {
     return { tone: "warn", title: data.label + " sin clave",
       detail: "La variable " + missing.join(" y ") + " no está definida para este servidor. Defínela y reinicia el RAG.", ready: false };

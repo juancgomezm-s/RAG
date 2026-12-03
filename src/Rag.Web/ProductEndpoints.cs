@@ -145,7 +145,7 @@ internal static class ProductEndpoints
                 },
                 library = workbench.ProductLibrary(),
                 web = workbench.WebSearch is { } webSearch
-                    ? new { enabled = true, provider = webSearch.Provider, label = webSearch.Label, external = webSearch.External, description = admin ? webSearch.Describe() : null }
+                    ? new { enabled = workbench.WebSearchAllowed, provider = webSearch.Provider, label = webSearch.Label, external = webSearch.External, description = admin ? webSearch.Describe() : null }
                     : (object)new { enabled = false },
                 can = new { ask = workbench.HasLibrary, documents = contribute && workbench.ManagesLibrary, configure = admin, connect = admin && ctx.McpEnabled, advanced = admin },
                 settings = new { pendingRestart = ctx.Settings.Applies && current != ctx.Settings.LoadedSha256, issues = admin ? ctx.Settings.StartupIssues : [] }
@@ -235,7 +235,7 @@ internal static class ProductEndpoints
             var web = workbench.WebSearch;
             return Results.Ok(new
             {
-                enabled = web is not null, provider = web?.Provider, label = web?.Label, external = web?.External ?? false,
+                enabled = web is not null, libraryAllowed = workbench.WebSearchAllowed, provider = web?.Provider, label = web?.Label, external = web?.External ?? false,
                 host = web?.Endpoint.Host, description = web?.Describe(), key = Variable(web?.KeyEnv), engine = Variable(web?.EngineEnv),
                 probe = Variable(probe)
             });
@@ -247,6 +247,8 @@ internal static class ProductEndpoints
             if (problem is not null) return problem;
             if (workbench.WebSearch is null)
                 return Results.Conflict(new { error = "La búsqueda web está desactivada. Actívala en Configuración › Búsqueda web y reinicia el RAG." });
+            if (!workbench.WebSearchAllowed)
+                return Results.Conflict(new { error = "La búsqueda web no está permitida para esta biblioteca. Revisa las bibliotecas autorizadas en Configuración." });
             var question = input!.Question?.Trim();
             if (question is not { Length: >= 1 and <= WebSearchClient.MaxQuestionChars })
                 return Results.BadRequest(new { error = $"Escribe una búsqueda de prueba de entre 1 y {WebSearchClient.MaxQuestionChars} caracteres." });
