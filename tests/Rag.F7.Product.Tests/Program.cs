@@ -50,9 +50,11 @@ static async Task Run(string output) {
  var contributorProduct=JsonDocument.Parse(await contributorClient.GetStringAsync("/api/product")).RootElement.GetProperty("can");
  Check("contributor-documents-without-administration",contributorProduct.GetProperty("documents").GetBoolean()&&!contributorProduct.GetProperty("configure").GetBoolean()&&!contributorProduct.GetProperty("advanced").GetBoolean());
  foreach(var route in new[]{"/api/settings","/api/connect"})Check("contributor-admin-denied-"+route,(await contributorClient.GetAsync(route)).StatusCode==HttpStatusCode.Forbidden);
- if(Environment.GetEnvironmentVariable("RAG_MENU_EDGE_QA")=="1"){
+ if(Environment.GetEnvironmentVariable("RAG_MENU_EDGE_QA")=="1" || Environment.GetEnvironmentVariable("RAG_FRAGMENT_EDGE_QA") is "before" or "after"){
   var start=new System.Diagnostics.ProcessStartInfo("node"){UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true};
-  start.ArgumentList.Add(Path.Combine(Directory.GetCurrentDirectory(),"tests/Rag.F7.Product.Tests/menu-edge.cjs"));start.ArgumentList.Add(origin);start.ArgumentList.Add(Path.Combine(root,"menu-edge"));
+  var fragment=Environment.GetEnvironmentVariable("RAG_FRAGMENT_EDGE_QA");
+  start.ArgumentList.Add(Path.Combine(Directory.GetCurrentDirectory(),"tests/Rag.F7.Product.Tests/"+(fragment is "before" or "after" ? "fragment-edge.cjs" : "menu-edge.cjs")));start.ArgumentList.Add(origin);start.ArgumentList.Add(Path.Combine(root,fragment is "before" or "after" ? "fragment-edge" : "menu-edge"));
+  if(fragment is "before" or "after")start.ArgumentList.Add(fragment);
   using var child=System.Diagnostics.Process.Start(start)!;
   await child.StandardInput.WriteAsync(JsonSerializer.Serialize(new{reader=token,contributor=contributorToken,administrator=(string?)null}));child.StandardInput.Close();
   var stdout=child.StandardOutput.ReadToEndAsync();var stderr=child.StandardError.ReadToEndAsync();

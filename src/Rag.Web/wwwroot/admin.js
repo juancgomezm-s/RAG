@@ -146,20 +146,49 @@ async function startAdmin(root) {
 }
 if (typeof document !== "undefined" && document.getElementById && document.getElementById("admin-root")) {
   const root = document.getElementById("admin-root");
-  if (typeof window !== "undefined" && window.ragProduct) void window.ragProduct.then(product => {
-    if (!product?.can?.advanced) return;
-    const maintenance = document.getElementById("administration-maintenance");
-    if (maintenance) maintenance.hidden = false;
-    void startAdmin(root).then(() => {
-      function revealLinkedSection() {
-        let id; try { id = decodeURIComponent(location.hash.slice(1)); } catch { return; }
-        const target = id && document.getElementById(id);
-        if (maintenance && target && root.contains(target)) maintenance.open = true;
+  const maintenance = document.getElementById("administration-maintenance");
+  let allowed = false, interaction = 0;
+  let pending = { hash: location.hash, interaction, source: document.activeElement, initial: true };
+  // Observe intent before awaiting capabilities. Late content must not take focus back from the user.
+  for (const type of ["keydown", "pointerdown", "touchstart", "wheel"])
+    document.addEventListener(type, event => { if (event.isTrusted) interaction++; }, { capture: true, passive: true });
+  function followFragment() {
+    if (!allowed || !pending) return;
+    const request = pending;
+    let id; try { id = decodeURIComponent(request.hash.slice(1)); } catch { return; }
+    const target = id && document.getElementById(id);
+    if (!target || !root.contains(target)) return;
+    if (maintenance) maintenance.open = true;
+    requestAnimationFrame(() => {
+      if (pending !== request) return;
+      pending = null;
+      const active = document.activeElement;
+      if (request.interaction !== interaction || active !== request.source
+          || request.initial && request.source !== document.body && request.source !== document.documentElement && !target.contains(request.source)) return;
+      const heading = target.matches("h1,h2,h3,h4,h5,h6") ? target : target.querySelector("h1,h2,h3,h4,h5,h6") || target;
+      const temporary = !heading.hasAttribute("tabindex");
+      if (temporary) {
+        heading.setAttribute("tabindex", "-1");
+        heading.addEventListener("blur", () => { if (heading.getAttribute("tabindex") === "-1") heading.removeAttribute("tabindex"); }, { once: true });
       }
-      revealLinkedSection();
-      window.addEventListener("hashchange", revealLinkedSection);
+      heading.focus({ preventScroll: true });
+      heading.scrollIntoView({ block: "start", behavior: "instant" });
     });
+  }
+  new MutationObserver(followFragment).observe(root, { childList: true, subtree: true });
+  window.addEventListener("hashchange", () => {
+    pending = { hash: location.hash, interaction, source: document.activeElement, initial: false };
+    followFragment();
   });
-  else void startAdmin(root);
+  function begin() {
+    allowed = true;
+    if (maintenance) maintenance.hidden = false;
+    void startAdmin(root).then(followFragment);
+    followFragment();
+  }
+  if (typeof window !== "undefined" && window.ragProduct) void window.ragProduct.then(product => {
+    if (product?.can?.advanced) begin();
+  });
+  else begin();
 }
 if (typeof module !== "undefined") module.exports = { parseBatchGrants, describePolicyChange, roleLabel };

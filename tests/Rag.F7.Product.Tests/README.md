@@ -48,3 +48,18 @@ try {
 `menu-edge.cjs` es lanzado por el host de ensayo y recibe sus credenciales efímeras por stdin, sin archivos de tokens ni argumentos secretos. Prueba lector/aportador con Bearer y administrador con Negotiate de Windows en loopback. El permiso de autenticación automática se limita al perfil Edge propio y a `127.0.0.1`. No cambia la política del equipo ni del servidor. Las ocho combinaciones de `configure/connect/advanced` se prueban interceptando únicamente la respuesta `/api/product` del host de ensayo: son controles de presentación independientes de los rechazos reales de API.
 
 Cobertura: 60 controles Edge (1440×1000 y 390×844 emulado), teclado Tab/Enter, `aria-current`, rutas anteriores, ausencia de desbordes y capacidades parciales. El control C# añade tres verificaciones del aportador y una del recorrido Edge a las 20 anteriores. El flujo completo de producto cubre además entrada a herramientas desde Administración, ausencia de destinos duplicados en su menú y apertura del enlace guardado de fidelización dentro del bloque plegable. Se conservan las capturas y recibos en la salida local elegida, fuera de Git. El móvil es emulado; no acredita un teléfono físico.
+
+## Enlace guardado con render asíncrono
+
+La regresión `fragment-edge.cjs` desactiva la caché y retiene `/api/product` hasta que el documento termina de cargar sin el destino del fragmento. Después libera la solicitud y mide la posición real del encabezado y el siguiente Tab. También sigue el enlace después del render, mueve el foco durante la espera y comprueba un lector autenticado sin permiso. Son 14 controles Edge entre escritorio y móvil emulado, sobre el mismo host aislado de identidad anterior.
+
+```powershell
+$env:RAG_FRAGMENT_EDGE_QA = 'after'
+try {
+  dotnet artifacts/bin/Rag.F7.Product.Tests/Release/net10.0/Rag.IntegrationTests.dll artifacts/fragment-after
+} finally {
+  Remove-Item Env:RAG_FRAGMENT_EDGE_QA
+}
+```
+
+Antes de la corrección, en Main `80d3770`, el encabezado quedaba en y=1604,55 px (escritorio) y y=3854,44 px (móvil), fuera del viewport; Tab volvía al comienzo. El modo `before` preserva esa medición al probar una copia de la base anterior. Después pasan 14/14: el encabezado está visible, Tab sigue dentro de la sección, se conserva el foco que el usuario movió y el lector no obtiene el destino. Un observador espera la existencia del fragmento autorizado, abre el bloque y enfoca su encabezado sólo si la persona no ha interactuado o cambiado de foco desde esa navegación. No depende de terminar todas las peticiones del panel.
