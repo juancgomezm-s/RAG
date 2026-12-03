@@ -188,7 +188,7 @@ internal static class Program
             k.SetValue("NoModify",1,RegistryValueKind.DWord);
             k.SetValue("NoRepair",1,RegistryValueKind.DWord);
         }
-        if(!quiet) MessageBox.Show("RAG OpenEdge quedó instalado. Ábrelo desde el menú Inicio. La consulta inicial es local y léxica.","RAG OpenEdge");
+        if(!quiet) MessageBox.Show("RAG OpenEdge quedó instalado. Ábrelo desde el menú Inicio. Empieza en Documentos: añade y publica; después usa Preguntar.","RAG OpenEdge");
         return 0;
     }
 

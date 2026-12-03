@@ -1,86 +1,114 @@
 RAG OpenEdge | Instalación local para Windows 11 x64
 ===================================================
 
-1. Extrae este ZIP COMPLETO en una carpeta local (no lo abras desde el visor ZIP).
+Primer uso
+----------
+1. Extrae este ZIP COMPLETO en una carpeta local; no lo abras desde el visor ZIP.
 2. Abre «Instalar RAG.exe». Mantén RAG-payload.zip y RAG-payload.sha256 junto al EXE.
 3. Abre «RAG OpenEdge» desde Inicio o el escritorio. El navegador abre http://127.0.0.1:5078/.
-4. En Mantenimientos → Documentos → Configuración, registra la fuente local.
-   Incorpora un PDF, revisa metadatos y permisos, y publica. En Consulta, elige Léxica.
-5. Para parar el servicio, usa el icono RAG de la bandeja del sistema → Detener servidor.
-   Para quitarlo, busca RAG OpenEdge en Configuración → Aplicaciones instaladas.
-   El desinstalador deja tus documentos, índices, configuración e historial.
+4. Entra en «Documentos». En «Añadir documentos», elige un PDF con texto y pulsa
+   «Subir archivos». Revisa la vista previa de «Publicar» y pulsa «Publicar».
+   En la instalación local inicial, deja marcada la opción de hacer visibles los documentos
+   nuevos para los lectores. Espera a que el documento aparezca como «Visible».
+5. Vuelve a «Preguntar», escribe el nombre del producto o tu pregunta y pulsa «Preguntar».
+   La respuesta muestra los pasajes disponibles con sus citas y, cuando hay una asociación
+   verificable, la ilustración y su página. «Ver el pasaje completo» abre la cita.
+   No hace falta elegir Léxica ni otro modo. Sin un modelo generativo no se promete texto redactado.
+6. Para parar el servicio, usa el icono RAG de la bandeja del sistema → «Detener servidor».
+   Para quitarlo, busca RAG OpenEdge en Configuración de Windows → Aplicaciones instaladas.
+   El desinstalador deja documentos, índices, configuración e historial.
+
+La barra principal reúne «Preguntar», «Documentos» y «Administración», según los permisos.
+«Administración» agrupa «Configuración», «Conectar un cliente MCP» y «Herramientas avanzadas».
+Las pantallas y APIs mantienen sus propios controles de acceso.
 
 La app se instala para tu usuario, no solicita administrador, no añade servicios al arranque y
-no cambia el cortafuegos. Si 5078 está ocupado, el instalador no para procesos ni toma 5079.
+no cambia el cortafuegos. Si 5078 está ocupado, no detiene procesos ni toma 5079.
 Se requiere un navegador instalado y aproximadamente 1 GiB libre para extracción/instalación.
-No se necesita instalar .NET, Python, redistribuibles de Visual C++, Ollama, ni descargar pesos
-para el flujo local de búsqueda, ilustraciones y citas de documentos PDF con texto nativo.
+No necesitas instalar .NET, Python, Visual C++, Ollama ni descargar pesos para el flujo inicial
+local de documentos PDF con texto, ilustraciones y citas.
 
-Lo que incluye
-----------------
-• RAG integrado, base REVISION_SELLADA_EN_PAYLOAD_JSON, con marcado de este paquete.
-• .NET 10.0.14, ASP.NET Core y Windows Desktop autocontenidos para x64.
-• Python privado 3.12.10, Docling NativePdf (sin modelos) y dependencias con DLL locales:
-  docling-slim 2.139.0, docling-core 2.99.0, docling-parse 7.22.1; inventario y avisos en third-party.
-• Un adaptador de índice local autenticado y aislado en 127.0.0.1. Usa hashing reproducible
-  de palabras, no es un modelo semántico y no redacta respuestas. No hay envío a nube ni
-  servicio externo para el modo inicial. El modo recomendado de consulta es Léxica.
-• Puente MCP STDIO autocontenido en mcp/Rag.Mcp.LocalReadOnly.exe. Configuración sin secretos
-  en Administración → MCP para otro equipo. Accede por HTTPS validado y token de lectura;
-  no publica un endpoint MCP en red ni configura certificados, identidad o firewall.
-
-No incluye una biblioteca ni documentos de ejemplo. La ingesta inicial no usa OCR para PDFs
-escaneados sin texto; tampoco hay LLM, pesos, OpenEdge/ODBC ni binarios OmniIk preinstalados.
-Si necesitas inferencia semántica o generativa, primero configura un servicio local separado.
-Instalación y actualización de motores y modelos son independientes de este kit.
-
-Datos (se conservan al desinstalar)
-----------------------------------
-%LOCALAPPDATA%\RAG OpenEdge\Data\documentos — originales incorporados
-%LOCALAPPDATA%\RAG OpenEdge\Data\estado     — índices y estado
-%LOCALAPPDATA%\RAG OpenEdge\Data\config     — perfiles de inferencia opcionales
-
-Perfiles opcionales
+Contenido y alcance
 -------------------
-Si quieres pasar a un modelo semántico local, detén RAG y guarda un perfil de embeddings válido
-en Data\config\embeddings.json; opcionalmente añade Data\config\generacion.json. Para usar un
-puerto distinto, abre en PowerShell, desde la carpeta extraída:
-  & '.\Instalar RAG.exe' install --port 5080
+- Revisión REVISION_SELLADA_EN_PAYLOAD_JSON; manifiesto de archivos en payload.json.
+- .NET 10.0.14, ASP.NET Core y Windows Desktop autocontenidos para x64.
+- Python privado 3.12.10, Docling NativePdf sin modelos y DLL locales: docling-slim 2.139.0,
+  docling-core 2.99.0 y docling-parse 7.22.1. Inventario y licencias en third-party.
+- Adaptador de índice autenticado y aislado en 127.0.0.1, con hashing reproducible de palabras.
+  No es un modelo semántico, no redacta respuestas ni envía documentos a nube. Preguntar elige
+  automáticamente el modo disponible; no requiere opciones técnicas en el primer uso.
+- Cliente MCP STDIO autocontenido: mcp/Rag.Mcp.LocalReadOnly.exe. Su modo de estado local
+  es de sólo lectura y fija una biblioteca existente. No sirve HTTP desde ese ejecutable.
+- El RAG Web incluye además /mcp por HTTP, de sólo lectura. En la instalación inicial sólo
+  escucha en loopback. «Administración» → «Conectar un cliente MCP» ofrece su configuración.
+  El acceso desde otro equipo requiere configuración explícita de HTTPS, identidad y credencial
+  lectora; este instalador no publica LAN/Internet, instala confianza TLS ni cambia firewall.
+  El cliente STDIO contra Web y el endpoint HTTP son transportes distintos; no se acreditó aquí
+  una conexión física desde otro equipo.
 
-Ejemplo de embeddings, ajusta el puerto, elemento model, huella/revisión y dimensión reales:
-{
-  "provider":"openai-compatible",
-  "endpoint":"http://127.0.0.1:11434",
-  "model":"nombre-exacto-del-modelo-cargado",
-  "modelRevision":"revision-verificada-del-modelo",
-  "dimensions":768,
-  "remote":false
-}
-El servicio local debe atender GET /v1/models y POST /v1/embeddings. Si el servicio requiere
-credenciales, el campo apiKeyVariable indica el nombre de una variable de entorno, nunca la clave.
-Al cambiar de motor/modelo, vuelve a publicar/reindexar la biblioteca: los vectores viejos no son
-compatibles con el nuevo espacio. Para regresar al modo inicial quita embeddings.json y
-generacion.json, reinicia y vuelve a publicar. El lanzador mantiene desactivada la inferencia remota.
+No se incluye biblioteca ni documentos de ejemplo. La biblioteca admite hasta 8 documentos de
+hasta 1 MiB por archivo; la pantalla muestra esos límites antes de subir. Un PDF escaneado sin
+texto necesita OCR, que no forma parte del flujo inicial incluido. Una ilustración ambigua o
+sin asociación verificable puede quedar sin imagen; no se inventa. No hay LLM, pesos ni runtime
+nativo OmniIk preinstalados. La inferencia semántica/generativa requiere un proveedor local
+configurado aparte. Instalar motores o modelos es independiente de este kit.
 
-Alcance de la prueba y distribución
------------------------------------
-Verificado en la Zephyrus con ruta de instalación de prueba, estado vacío y los runtimes del
-paquete, sin SDK/Python en PATH. No se instaló sobre 5079 ni sobre el catálogo de Juan.
-No se probó en otra PC limpia. Este EXE de entrega interna no tiene firma digital de editor.
-No desactives Windows Defender/SmartScreen si tu equipo lo bloquea; usa el canal de confianza
-y verifica SHA-256 antes de instalar. El runtime 3.12.10 es el probado aquí; no equivale a una
-auditoría de seguridad, ni a soporte para PDF sin confianza o publicación por Internet.
+Datos conservados al desinstalar
+-------------------------------
+%LOCALAPPDATA%\RAG OpenEdge\Data\documentos - originales incorporados
+%LOCALAPPDATA%\RAG OpenEdge\Data\estado     - índices e historial
+%LOCALAPPDATA%\RAG OpenEdge\Data\config     - perfiles opcionales
 
-Microsoft .NET Windows: https://learn.microsoft.com/dotnet/core/install/windows
-Microsoft VC CRT: https://learn.microsoft.com/visualstudio/releases/2022/redistribution
-PSF Python 3.12.10: https://www.python.org/downloads/release/python-31210/
-Código RAG: https://github.com/juancgomezm-s/RAG
+Rutas locales, puerto y diagnóstico
+----------------------------------
+Si el perfil está redirigido o una ruta contiene enlaces, el instalador falla sin cambiarla.
+Elige una carpeta privada en un disco local fijo donde tengas escritura, fuera de carpetas
+sincronizadas o enlazadas. No cambies permisos del sistema ni protecciones para forzar el ensayo.
+Ejemplo desde PowerShell, en la carpeta extraída, sustituyendo la base por una ruta permitida:
 
+  $base = 'C:\RAG-Local'
+  & '.\Instalar RAG.exe' install --root "$base\App" --data "$base\Data" --port 5080 --no-shortcuts
+  & "$base\App\RAG OpenEdge.exe" launch --root "$base\App"
+  & "$base\App\RAG OpenEdge.exe" stop --root "$base\App"
+
+Aplicación y datos deben ser carpetas separadas y nuevas; no apuntes a una biblioteca existente.
+La instalación con rutas explícitas no crea accesos directos ni sustituye otra instalación.
+Si la base no es escribible, elige otra carpeta permitida o pide que se prepare una carpeta
+local privada; no se presupone que puedas escribir C:\RAG-Local. Para diagnóstico sin cuadros:
+
+  & '.\Instalar RAG.exe' install --root "$base\App" --data "$base\Data" --port 5080 --no-shortcuts --quiet --error-log "$base\instalacion-error.txt"
+
+Consulta ese archivo local si el proceso devuelve error; no publiques perfiles, claves ni documentos.
+Un puerto ocupado no se libera automáticamente. Conserva EXE, payload y hash juntos y comprueba
+el SHA-256 del ZIP antes de extraer. Si Windows bloquea el ejecutable sin firma de esta entrega,
+no desactives Defender/SmartScreen: utiliza el canal de confianza de tu organización.
+
+Perfiles de inferencia opcionales
+--------------------------------
+Para pasar a un modelo semántico local, detén RAG y guarda un perfil válido en
+Data\config\embeddings.json; opcionalmente añade Data\config\generacion.json.
+El perfil debe declarar endpoint loopback, modelo, revisión/huella y dimensiones reales.
+El proveedor de embeddings debe atender GET /v1/models y POST /v1/embeddings. apiKeyVariable
+indica el nombre de una variable de entorno, nunca la clave. No escribas secretos en argumentos.
+Al cambiar el espacio de embeddings debes volver a publicar/reindexar; los vectores anteriores
+no son compatibles. Para regresar al adaptador inicial retira esos perfiles opcionales, reinicia
+y vuelve a publicar. El lanzador mantiene desactivada la inferencia remota.
 
 OpenEdge opt-in
-----------------
-El auxiliar workers/openedge_odbc/read.ps1 se incluye bajo app. No se incluye ni instala OpenEdge, su driver ODBC, credenciales, certificados o bases. Solo si el administrador configura expresamente Data/config/openedge-odbc-host.json, el lanzador añade ese proveedor. El helperScript debe apuntar a la copia instalada app/workers/openedge_odbc/read.ps1 y su helperSha256 debe coincidir con el manifiesto. Requiere el driver 11.7 x86 legítimo ya instalado y TLS válido; no actives una cuenta de laboratorio para una biblioteca normal. Configuración, helper, truststore y carpetas padre: escritura solo del administrador de despliegue.
+---------------
+Se incluye app/workers/openedge_odbc/read.ps1. No se instala OpenEdge, driver ODBC, credenciales,
+certificados ni bases. Sólo si un administrador configura expresamente
+Data/config/openedge-odbc-host.json, el lanzador añade ese proveedor. helperScript debe apuntar
+al auxiliar instalado y helperSha256 coincidir con el manifiesto. Requiere driver 11.7 x86
+legítimo ya instalado, TLS válido y cuenta de sólo lectura. No actives credenciales de laboratorio
+para una biblioteca normal. Configuración, helper, truststore y sus carpetas deben tener escritura
+restringida al administrador del despliegue. No hay SQL libre en la consulta del usuario.
 
-El código fuente correspondiente de RAG y del instalador, incluidos scripts de compilación, está en source/RAG-source.zip dentro del payload instalado. Se conserva la licencia GPL v2 del proyecto; los avisos y licencias de las dependencias están en third-party y en sus distribuciones Python.
-
-No se ha probado Windows Server 2016 ni se declara compatible. Este paquete se valida en Windows 11 x64; no modifica otras instalaciones ni el perfil o alcance de red de un despliegue existente.
+Distribución y pruebas
+----------------------
+El código correspondiente de RAG e instalador está en source/RAG-source.zip dentro del payload
+instalado. Se conserva GPL v2 del proyecto; las licencias de dependencias acompañan al paquete.
+La prueba de entrega usa una instalación limpia aislada en la Zephyrus, con runtimes del paquete,
+datos ficticios y sin SDK/Python en PATH. No sustituye una máquina nueva ni valida un cliente
+MCP físico externo. No se ha probado Windows Server 2016 ni se declara compatible: esta entrega
+se comprueba en Windows 11 x64, sin modificar otra instancia ni su alcance de red.
