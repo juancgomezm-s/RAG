@@ -46,5 +46,5 @@ internal static class PointsExampleEndpoints
             catch(RemoteDataException ex) when(ex.Code==RemoteErrorCode.PermissionDenied){return Results.StatusCode(403);}
         });
     }
-    internal static int StatusCode(PointsExampleAnswer answer)=>answer.Status switch{"SourceUnavailable" or "IncompleteSource"=>503,"NotFound"=>404,_=>200};
+    internal static int StatusCode(PointsExampleAnswer answer)=>answer.Status switch{"SourceUnavailable" or "IncompleteSource" or "SourceChanged"=>503,"NotFound"=>404,_=>200};
 }

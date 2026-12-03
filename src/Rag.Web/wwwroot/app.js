@@ -57,6 +57,9 @@ function invalidateQueryDisplay() {
     return;
   }
   state.queryGeneration += 1;
+  if (state.activeSearch?.kind === "points") {
+    state.activeSearch.controller.abort(); state.activeSearch = null; state.querying = false;
+  }
   const hasResult = state.displayedResult || byId("results").childNodes.length > 0;
   const hasSearch = state.activeSearch !== null;
   if (!hasResult && !hasSearch) return;
@@ -380,12 +383,17 @@ function renderScopes() {
   if (allowed.some(item => item.value === previous)) list.value = previous;
   byId("docx-row-label").hidden ||= Boolean(list.value);
   list.disabled = !allowed.length || mode !== "lexical" || state.querying || state.operating;
-  byId("submit").disabled = !allowed.length || state.querying || state.operating;
+  const pointsIntent = window.pointsQuery?.matches(byId("query").value);
+  byId("submit").disabled = (!allowed.length && !pointsIntent) || state.querying || state.operating;
+  byId("query-hint").textContent = pointsIntent
+    ? "Consulta por nombre exacto; se pedirá aclaración si hay varias coincidencias autorizadas."
+    : "Usa hasta 16 términos distintos. Conserva los nombres o identificadores relevantes.";
   byId("save-review-label").hidden = !(workspace?.library && ["synthesis", "answer"].includes(mode));
   byId("save-review").disabled = state.querying || state.operating;
   const detail = byId("scope-detail");
   byId("open-sources").hidden = Boolean(allowed.length || !workspace?.management);
-  if (!allowed.length) detail.textContent = "La consulta estará disponible cuando exista un corpus completo o una publicación vigente.";
+  if (pointsIntent) detail.textContent = "Saldo, movimientos y pedido se leen de su fuente autorizada, con sus propias citas.";
+  else if (!allowed.length) detail.textContent = "La consulta estará disponible cuando exista un corpus completo o una publicación vigente.";
   else if (list.value) detail.textContent = "Búsqueda léxica sobre el corpus seleccionado.";
   else {
     const label = workspace.library ? "Publicación" : "Índice";
@@ -1519,6 +1527,30 @@ async function showReview() {
   }
 }
 
+async function queryPoints(question, choice = null) {
+  const parameters = currentQueryParameters();
+  const request = { kind: "points", controller: new AbortController(), generation: ++state.queryGeneration, parameters };
+  state.activeSearch = request; state.querying = true; state.displayedResult = false; renderModes();
+  const current = () => state.activeSearch === request && request.generation === state.queryGeneration
+    && sameQueryParameters(parameters, currentQueryParameters());
+  byId("results").replaceChildren(); state.evidenceRequest?.abort(); state.evidenceRequest = null;
+  byId("evidence-body").textContent = "Esperando evidencia de esta consulta.";
+  byId("query-status").textContent = "Consultando la fuente autorizada de puntos…";
+  try {
+    const result = await window.pointsQuery.read(question, choice, request.controller.signal);
+    if (!current()) return;
+    // Citation/choice controls remain valid after completion until the next input or query invalidates them.
+    const displayed = () => request.generation === state.queryGeneration && sameQueryParameters(parameters, currentQueryParameters());
+    byId("query-status").textContent = window.pointsQuery.render(result, byId("results"), byId("evidence-body"), displayed,
+      selected => { if (!state.querying && displayed()) void queryPoints(question, selected); });
+    state.displayedResult = true;
+  } catch (error) {
+    if (current() && error.name !== "AbortError") byId("query-status").textContent = "Fuente de puntos no disponible. No se pueden determinar cifras.";
+  } finally {
+    if (state.activeSearch === request) { state.activeSearch = null; state.querying = false; renderModes(); }
+  }
+}
+
 byId("query-form").addEventListener("submit", async event => {
   event.preventDefault();
   if (state.workspace?.mode === "federated") {
@@ -1531,6 +1563,9 @@ byId("query-form").addEventListener("submit", async event => {
     return;
   }
   if (state.querying || state.operating) return;
+  if (window.pointsQuery?.matches(byId("query").value)) {
+    await queryPoints(byId("query").value.trim()); return;
+  }
   const parameters = currentQueryParameters();
   const { query, mode, resultId, expandDocxTableRows, docxRowMaxSegments, docxRowMaxUtf8Bytes, maxQueryTerms } = parameters;
   if (!query) {
@@ -1589,7 +1624,7 @@ byId("review-form").addEventListener("submit", event => {
 
 byId("docx-row").addEventListener("change", () => { invalidateQueryDisplay(); renderScopes(); });
 for (const id of ["docx-row-segments", "docx-row-bytes", "query-terms"]) byId(id).addEventListener("change", invalidateQueryDisplay);
-byId("query").addEventListener("input", invalidateQueryDisplay);
+byId("query").addEventListener("input", () => { invalidateQueryDisplay(); renderScopes(); });
 byId("mode").addEventListener("change", () => {
   invalidateQueryDisplay();
   renderScopes();

@@ -58,6 +58,11 @@ public sealed partial class PointsExampleReader
         if(customer.Length is <1 or >16 || !customer.All(char.IsAsciiLetterOrDigit))throw new ArgumentException("Identificador de ejemplo inválido.");
         if(_authorizedCustomers is not null&&!_authorizedCustomers.Contains(customer))throw new RemoteDataException(RemoteErrorCode.PermissionDenied,"Registro fuera del alcance autorizado.");
         try { return await ReadCoreAsync(customer,cancellation); }
+        catch(PointsSourceChangedException)
+        {
+            return Unavailable(customer) with { Status="SourceChanged", BalanceBasis="La versión o el corte cambió durante la lectura; no se mezclan datos.",
+                MissingOrderReason="No se atribuye un último pedido de otra versión o corte." };
+        }
         catch(RemoteDataException ex) when(ex.Code is RemoteErrorCode.ProviderFailure or RemoteErrorCode.TimedOut)
         {
             return Unavailable(customer);
@@ -74,7 +79,7 @@ public sealed partial class PointsExampleReader
         if(!_requireProvenance&&results.All(r=>r.Provenance is null))return;
         var first=results[0].Provenance;
         if(first is null||results.Any(r=>r.Provenance is null||r.Provenance.SourceId!=first.SourceId||r.Provenance.SourceVersion!=first.SourceVersion))
-            throw new RemoteDataException(RemoteErrorCode.ProviderFailure,"La fuente cambió durante la consulta; no se mezclan versiones.");
+            throw new PointsSourceChangedException();
     }
     private async Task<PointsExampleAnswer> ReadCoreAsync(string customer,CancellationToken cancellation)
     {
@@ -113,6 +118,7 @@ public sealed partial class PointsExampleReader
             { Status=record.Provenance?.Complete==false||!movesComplete||!ordersComplete||entries.Count==0||last is null?"Partial":"Available",RecordFound=true,
                 RecordCitations=[Cite("example.customer",customer,"customer_id",customer)],Sources=sources,MovementsComplete=movements.Provenance is null?null:movesComplete };
     }
+    private sealed class PointsSourceChangedException : Exception;
     private sealed class ExampleSecret:IRemoteSecretResolver
     {public ValueTask<object> ResolveAsync(SecretReference reference,CancellationToken cancellationToken){cancellationToken.ThrowIfCancellationRequested();return ValueTask.FromResult<object>("fictional-local-handle");}}
 }

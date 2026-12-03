@@ -71,8 +71,10 @@ public static class PointsNameQuestion
         if(choice is not null&&selected is null)return No("InvalidSelection","La selección ya no está disponible para esta pregunta en el alcance autorizado. Consulta de nuevo.");
         if(selected is null)return No("NeedsClarification","Hay varias coincidencias autorizadas. Elige la referencia de ejemplo; no se muestran cifras hasta aclarar.",found.Matches);
         var business=await PointsBusinessQuestion.AnswerAsync(reader,selected.Customer,PointsBusinessQuestion.Combined,cancellation);
+        if(business.Disposition=="SourceChanged")return No("SourceChanged","La versión o el corte cambió durante la lectura; consulta de nuevo. No se atribuyen cifras de cortes distintos.");
         var identitySource=selected.Citations.FirstOrDefault()?.Source;
-        var dataSource=business.Facts?.RecordCitations.FirstOrDefault()?.Source;
+        var dataSource=business.Facts?.Sources?.GetValueOrDefault("example.customer")
+            ??business.Facts?.RecordCitations.FirstOrDefault()?.Source;
         if(identitySource is not null&&dataSource is not null&&(identitySource.SourceId!=dataSource.SourceId||identitySource.SourceVersion!=dataSource.SourceVersion))
             return No("SourceChanged","La fuente cambió durante la resolución; consulta de nuevo. No se mezclan identidad y datos de versiones distintas.");
         return new("points-name/1",question,business.Disposition,"Identidad resuelta con la fuente ficticia. Los orígenes son declaraciones de movimientos, no una inferencia causal.",[],selected,business);
