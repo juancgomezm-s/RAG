@@ -1,4 +1,4 @@
-# MCP de ProArt a Zephyrus
+# MCP de ThinkPad a Zephyrus
 
 El cliente ejecuta el puente por **STDIO**. El puente llama a las APIs de lectura
 del RAG por **HTTPS con Bearer**. No es un servidor MCP Streamable HTTP.
@@ -38,14 +38,14 @@ Confiar en una CA no la limita intrínsecamente a una IP; la restricción del pu
 al origen configurado es independiente de la autoridad que tiene esa CA.
 
 El runtime completo del cliente debe copiarse junto al ejecutable, no sólo el EXE.
-`mcp-config.proart.example.json` muestra la forma STDIO sin credenciales ni una
-dirección atribuida por suposición a ProArt. El entorno protegido del programa que
+`mcp-config.client.example.json` muestra la forma STDIO sin credenciales ni una
+dirección atribuida por suposición a ThinkPad. El entorno protegido del programa que
 lanza MCP debe proporcionar `RAG_SERVICE_TOKEN` por el mecanismo autorizado del
 operador; una referencia de entorno no es un almacén de secretos por sí sola.
 
 ## Preflight y activación pendiente
 
-1. Confirmar ProArt conectada mediante el canal de gestión autenticado existente;
+1. Confirmar ThinkPad conectada mediante el canal de gestión autenticado existente;
    comprobar en ella identidad, IP actual y ruta a Zephyrus. No deducir su IP de
    cachés/DHCP históricos ni abrir un rango como sustituto.
 2. Fijar IP/interfaz de Zephyrus, origen HTTPS/SAN y certificado vigente. El kit
@@ -65,19 +65,19 @@ operador; una referencia de entorno no es un almacén de secretos por sí sola.
    cambio de revisión durante la lectura hace descartar la respuesta. Se probó con
    biblioteca sintética real de Core, no se activó contra la biblioteca viva.
 5. Emitir sólo la credencial lectora de ese espacio, con caducidad y revocación.
-   Transferirla por el canal privado autorizado una vez que ProArt esté disponible;
+   Transferirla por el canal privado autorizado una vez que ThinkPad esté disponible;
    no crear ni exportar credenciales productivas hacia un equipo desconectado.
 6. Listener sólo en la IP LAN concreta y cliente exacto `/32` verificado. Si hace
    falta regla de firewall, debe ser específica por proceso, puerto, interfaz e IP
    del cliente mediante el procedimiento de aprobación del sistema. No hacer bind
    a todas las interfaces, ni abrir Internet/router, ni cambiar el perfil completo.
-7. Desde ProArt: initialize/tools/list, consulta permitida con citas; negativos
+7. Desde ThinkPad: initialize/tools/list, consulta permitida con citas; negativos
    anónimo, token inválido/revocado, biblioteca ajena y administración. TLS normal,
    sin omitir nombre/cadena y sin instalar confianza global. Registrar cliente,
    versiones, SHA del ejecutable/DLL, origen, resultados y sólo metadatos del token.
 
 Hasta completar los pasos 1–5 no se abre un listener LAN. No se solicita una nueva
-autorización genérica: Juan ya autorizó MCP por HTTPS de ProArt a Zephyrus. La
+autorización genérica: Juan ya autorizó MCP por HTTPS de ThinkPad a Zephyrus. La
 identidad/dirección del cliente y un receptor que preserve ACL son requisitos
 técnicos concretos, no una ampliación implícita de la exposición.
 
@@ -112,7 +112,7 @@ modificación de 5079, firewall, perfiles, DNS, Tailscale o confianza global.
 Publicar `src/Rag.Mcp.HttpsReadOnly` como aplicación propia (sin sustituir Rag.Web)
 y configurar `mcp-reader-https/1` con estas referencias locales absolutas:
 `bindAddress` (IP privada exacta de Zephyrus), `clientAddress` (IP exacta verificada
-de ProArt), `port` (distinto de 5079/5197), `state` (workspace existente, siempre
+de ThinkPad), `port` (distinto de 5079/5197), `state` (workspace existente, siempre
 abierto en sólo lectura), `library` (ID fijo), `credentialDirectory` (separado del
 workspace), `accessPolicy` (política de audiencia compatible), `certificate` y
 `certificatePasswordEnvironment` (nombre de variable, nunca su valor).
@@ -134,13 +134,13 @@ pero los endpoints de operaciones no se habilitan en este receptor.
 La suite adicional publica un Markdown sintético en Core, consulta su original con
 cita, comprueba que ninguna lectura modifique los hashes del estado, retira acceso y
 cambia audiencia para probar la no exposición, revoca el token y rechaza anónimo,
-otra biblioteca y credencial contribuidora. No es una prueba física de ProArt.
+otra biblioteca y credencial contribuidora. No es una prueba física de ThinkPad.
 
 La preparación local de la credencial se hace con `scripts/mcp/New-ReaderCredential.ps1`
 (PowerShell 7), sólo una vez que se haya verificado el destino y el scope:
 
 ```powershell
-./scripts/mcp/New-ReaderCredential.ps1 -ApplicationDirectory C:\Apps\RAG-MCP-Server -Config C:\Apps\RAG-MCP-Server\reader.json -Name proart-reader
+./scripts/mcp/New-ReaderCredential.ps1 -ApplicationDirectory C:\Apps\RAG-MCP-Server -Config C:\Apps\RAG-MCP-Server\reader.json -Name thinkpad-reader
 ```
 
 El script usa un pipe privado al modo local `--create-reader`, no imprime el token,
@@ -149,7 +149,7 @@ y sólo informa ID, caducidad y ruta del archivo cifrado. La concesión está fi
 `reader` de la biblioteca del config y siete días; no admite administrador, comodín
 ni SQL como parámetros. El almacén del receptor conserva sólo la huella del token.
 No ejecutar el modo interno directamente ni redirigir su salida a archivos/logs.
-El archivo DPAPI es de ese usuario/equipo: copiarlo a ProArt no la configura. La
+El archivo DPAPI es de ese usuario/equipo: copiarlo a ThinkPad no la configura. La
 entrega posterior del token debe usar el canal privado autenticado autorizado y
 terminar en el entorno protegido del cliente; nunca chat/Git/Biblioteca/OneDrive.
 
@@ -173,3 +173,15 @@ cerrar; no se escribe una clave privada en los artefactos de entrega o OneDrive.
 El receptor de ensayo se cierra por su stdin local con `stop` (no es una ruta HTTP
 ni una herramienta MCP). En producción, el supervisor local conserva ese canal de
 cierre o detiene exclusivamente el PID del receptor; nunca 5079.
+
+## Cambio de cliente de esta ronda
+
+La validación física pasó de ProArt a ThinkPad por instrucción de Juan. La ThinkPad
+no aparece aún en el canal de gestión. No se abrió un listener ni una regla para
+ProArt y no se transfirieron credenciales; no hay una ruta ProArt que retirar.
+Las pruebas locales usan clientes genéricos y permanecen válidas como aislamiento,
+no como evidencia de una ThinkPad conectada. Antes de cualquier activación, verificar
+la identidad y dirección actual de ThinkPad por el canal autenticado; nunca usar la
+IP de ProArt ni toda la red como sustituto. El código no reconoce un equipo por su
+nombre escrito en la configuración: IP exacta más credencial lectora y TLS son
+controles adicionales al reconocimiento del equipo por el operador.

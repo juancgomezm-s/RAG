@@ -1,7 +1,7 @@
 param(
     [Parameter(Mandatory)][string]$ApplicationDirectory,
     [Parameter(Mandatory)][string]$Config,
-    [ValidatePattern('^[A-Za-z0-9_-]{3,64}$')][string]$Name = 'proart-reader'
+    [ValidatePattern('^[A-Za-z0-9_-]{3,64}$')][string]$Name = 'thinkpad-reader'
 )
 $ErrorActionPreference = 'Stop'
 # Local provisioning only. No secret in command arguments, terminal output, transcript or a plaintext file.

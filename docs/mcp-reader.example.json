@@ -1,7 +1,7 @@
 {
   "version": "mcp-reader-https/1",
   "bindAddress": "SET-ZEPHYRUS-PRIVATE-IP",
-  "clientAddress": "SET-PROART-VERIFIED-IP",
+  "clientAddress": "SET-CLIENT-VERIFIED-IP",
   "port": 5444,
   "state": "C:\\RAG\\existing-state",
   "library": "SET-FIXED-LIBRARY-ID",
