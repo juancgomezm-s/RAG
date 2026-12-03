@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <ProjectReference Include="../Rag.Inference.OmniIk/Rag.Inference.OmniIk.csproj" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.12" />
     <Content Include="../Rag.Inference.OmniIk/native/source/LICENSE" Link="native/OmniIk-LICENSE"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <InternalsVisibleTo Include="Rag.IntegrationTests" />
