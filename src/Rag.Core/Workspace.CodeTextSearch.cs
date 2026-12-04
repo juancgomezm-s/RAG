@@ -36,7 +36,7 @@ public sealed partial class Workspace
             var unit = input.Units[index];
             if (unit.Bytes <= 1024 * 1024 && unit.Bytes > 8 * 1024 * 1024 - bytesRead) { next = new(index, skip, identity); break; }
             byte[]? verified = null;
-            var observation = EvidenceAuditReader.Read(input.Snapshot.Root, new(unit.Path, unit.Sha256!, unit.Bytes!.Value, []),
+            var observation = EvidenceAuditReader.Read(input.Snapshot.ReadRoot, new(unit.Path, unit.Sha256!, unit.Bytes!.Value, []),
                 new EvidenceAuditLimits(MaxFileBytes: 1024 * 1024), 8 * 1024 * 1024 - bytesRead, cancellation, bytes => verified = bytes);
             bytesRead += observation.BytesRead; readCount++;
             if (observation.Status != EvidenceAuditStatus.VerifiedAtRead || verified is null)

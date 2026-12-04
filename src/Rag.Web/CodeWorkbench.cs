@@ -67,6 +67,9 @@ internal sealed partial class CodeWorkbench
         string? sourceId = null, bool readOnlyAnalysis = false,
         AblCodeSynthesisConfiguration? ablCodeSynthesisConfiguration = null)
     {
+        var recovered = root is null ? null : PortableCodeRecovery.ResolveMount(state, root);
+        if (recovered is not null)
+        { root = recovered.LogicalRoot; analysisStateDirectory = recovered.AnalysisState; readOnlyAnalysis = true; }
         _sourceId = sourceId ?? DefaultSourceId;
         Wire.Require(_sourceId.Length is >= 1 and <= 64 && char.IsAsciiLetterOrDigit(_sourceId[0])
             && _sourceId.All(ch => ch is >= 'a' and <= 'z' or >= '0' and <= '9' or '-' or '_'),
@@ -537,6 +540,7 @@ internal sealed partial class CodeWorkbench
         };
     }
 
+    private string PhysicalRoot => _store is null ? _root! : PortableCodeRecovery.ResolveMountFromSpace(_store.DirectoryPath, _root!);
     private string? Folder => _root is null ? null : Path.GetFileName(_root);
     private string? ConfiguredProfileId => _configuredProfile?.Fingerprint;
     private bool? ProfileConfigured => _configuredProfile is null ? null : _profileExplicit;
@@ -634,8 +638,8 @@ internal sealed partial class CodeWorkbench
     private void RequireReadableUnit(InventoryEntry entry)
     {
         Wire.Require(Paths.SafeRelative(entry.Path) && !entry.Path.Contains(':'), "La ruta de la unidad sale del alcance.");
-        var path = Paths.Full(Path.Combine(_root!, entry.Path));
-        Wire.Require(Paths.Within(path, _root!), "La ruta de la unidad sale del alcance.");
+        var path = Paths.Full(Path.Combine(PhysicalRoot, entry.Path));
+        Wire.Require(Paths.Within(path, PhysicalRoot), "La ruta de la unidad sale del alcance.");
         Paths.NoLinks(Path.GetDirectoryName(path)!);
         Wire.Require((File.GetAttributes(path) & (FileAttributes.ReparsePoint | FileAttributes.Directory)) == 0,
             "La unidad no es un archivo regular accesible.");
@@ -647,9 +651,10 @@ internal sealed partial class CodeWorkbench
         if (_root is null) return "NotConfigured";
         try
         {
-            Paths.NoLinks(_root);
-            if (!File.GetAttributes(_root).HasFlag(FileAttributes.Directory)) return "Missing";
-            using var probe = Directory.EnumerateFileSystemEntries(_root).GetEnumerator();
+            var physical = PhysicalRoot;
+            Paths.NoLinks(physical);
+            if (!File.GetAttributes(physical).HasFlag(FileAttributes.Directory)) return "Missing";
+            using var probe = Directory.EnumerateFileSystemEntries(physical).GetEnumerator();
             _ = probe.MoveNext();
             return "Ready";
         }

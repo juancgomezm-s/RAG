@@ -1,4 +1,4 @@
-# Recuperación portable de bibliotecas publicadas
+# Recuperación portable de bibliotecas y análisis ABL
 
 El formato explícito `rag-portable-library/1` permite restaurar en una raíz nueva
 mediante la CLI de mantenimiento. La huella del binario Core exige la misma compilación en el destino; no se trasladan binarios. El servidor no se reinicia ni se publica desde
@@ -92,7 +92,7 @@ los bloqueos/huellas no sustituyen un snapshot del sistema ni descartan ABA.
   Biblioteca o un servicio externo.
 - Se conservan borradores de conectores y perfiles sin rutas no soportadas. No se activan
   proveedores ni se acredita una conexión real al restaurar sus preferencias.
-- Se bloquean publicaciones pendientes/activas, raíces ABL/repositorios y comprobantes
+- Se bloquean publicaciones pendientes/activas, catálogos de repositorios materializados y comprobantes
   de migración que ligan su reversión a la raíz anterior. No se transforma un rollback
   histórico ni se simula una recuperación integral de esas áreas.
 - Red habilitada en preferencias requiere reautorización local; no se migra ni activa
@@ -103,3 +103,81 @@ los bloqueos/huellas no sustituyen un snapshot del sistema ni descartan ABA.
   Server 2016, RPO/RTO empresarial ni aceptación F2 por esta prueba.
 
 Prueba reproducible: [arnés portable](../tests/Rag.Portable.Recovery.Tests/README.md).
+
+
+## Raíces ABL y copias Git existentes (contrato v2)
+
+Con análisis de código, la exportación usa explícitamente `rag-portable-library/2`.
+Sin código sigue usando v1; el respaldo legacy no cambia. Se conservan los espacios
+`code-analysis`, sus perfiles, resultados, citas y catálogos `managed-code` compatibles.
+También se admite un workspace de análisis independiente sin bibliotecas en su propio
+estado. No se copian ni clonan los árboles de código, `.git`, remotos, credenciales o
+dependencias: se registran las huellas de las raíces y el operador debe disponer de
+copias autorizadas. El estado sí conserva su análisis y citas existentes.
+
+`portable-preview` incluye `code.roots` (id, raíz original, commit si corresponde,
+archivos/bytes/SHA-256 y ACL Windows) y los perfiles de `code.spaces`. Una copia Git
+se identifica por el objeto commit y por todos los bytes locales fuera de `.git`,
+incluidos archivos modificados o no versionados; no por la ruta ni por una URL remota.
+No se solicitan ni registran URLs de remotos. Se exige coincidencia exacta de las ACL; no se traducen
+SIDs ni se cambian permisos. Un clon con el mismo commit y bytes es la misma copia
+según este contrato, sin afirmar identidad de un servidor Git.
+
+Crear un JSON UTF-8 local con **exactamente** un destino existente por id del preview:
+
+```json
+[
+  { "id": "ID_DE_LA_RAIZ_DEL_PREVIEW", "destination": "D:\\FuentesAutorizadas\\source" },
+  { "id": "ID_DE_LA_OTRA_RAIZ_DEL_PREVIEW", "destination": "D:\\IncludesAutorizados" }
+]
+```
+
+Son marcadores para sustituir por los IDs reales; no se generan IDs nuevos. El destino
+de recuperación debe estar ausente y separado tanto de los orígenes como de las copias
+externas. El mapa se comprueba de nuevo al restaurar y antes de publicar el destino:
+
+```powershell
+dotnet $cli pilot portable-check --package C:\Resguardos\portable.zip --destination D:\RAG-recuperado --sha256 SHA256 --root-map C:\Resguardos\roots.json
+dotnet $cli pilot portable-restore --package C:\Resguardos\portable.zip --destination D:\RAG-recuperado --sha256 SHA256 --root-map C:\Resguardos\roots.json --offline-confirmed true
+```
+
+Raíz omitida, desconocida o inexistente; alias duplicado, raíces solapadas, escape,
+enlace, commit/huellas/ACL distintos o perfil incompatible bloquean la operación.
+No se escribe ni siquiera staging bajo una raíz original. Para fuentes administradas,
+conservar los nombres de carpeta de primer nivel y un único ámbito destino por catálogo.
+En el arranque usar `--managed-code-root` con ese ámbito físico autorizado y el `state`
+recuperado. Las rutas anteriores no tienen que existir. No activar red ni cambiar la
+identidad para arrancar. Si faltan dependencias locales, reponerlas por el flujo normal.
+
+La ubicación de lectura es un enlace explícito **interno**, no un symlink: las
+instantáneas y huellas de perfil conservan su identidad y PROPATH original, en el mismo
+orden, junto con defines/codificación/versión. Se verifican también las raíces externas
+del PROPATH absoluto. No se sustituye texto dentro del estado, ni se ejecuta AVM para
+crear un perfil nuevo. La traza histórica sigue siendo de su sesión original; reubicar
+sus fuentes no prueba una ejecución en destino.
+
+Los análisis recuperados quedan en **solo lectura**, también desde Core/CLI; abrir
+Código → Linaje y sus citas usa los bytes verificados de las raíces destino. Los
+controles de acceso vigentes y la retirada de una fuente siguen aplicándose. Para
+analizar una versión nueva hace falta capturar explícitamente un espacio nuevo: no se
+reanuda un productor con las rutas antiguas ni se modifica la identidad histórica.
+Las bibliotecas documentales separadas conservan sus funciones de escritura y permisos.
+
+Límites: Windows/ACL verificadas; hasta 32 raíces, 128 espacios y 4.096 archivos/512 MiB
+agregados de código para verificación, además del límite de manifiesto de 1 MiB.
+Se verifica el conjunto completo en las lecturas recuperadas: no es un montaje para
+corpus grandes o archivos mutables. Mantener las raíces sin escritores durante el
+respaldo/restauración; un cambio posterior se rechaza al leer, no se oculta con caché.
+No se admiten gitfiles/worktrees, catálogos remotos materializados, revisiones históricas
+con bytes ya ausentes, uploads de código fuera del ámbito soportado, ni mezclar análisis
+y catálogo documental en el mismo workspace. El preflight explica el bloqueo, en vez
+de trasladar parcialmente esas áreas. Reexportar un análisis ya montado requiere un
+corte nuevo explícito; este incremento no rebasa ese límite.
+
+La reversión por recibo retira sólo el destino restaurado: no mueve ni borra las raíces
+externas. Las credenciales se excluyen y deben aprovisionarse separadamente. El paquete
+y su mapa deben quedar en almacenamiento local restringido al operador. Las huellas
+comprueban integridad, no autentican al emisor. La prueba es de dos rutas del mismo
+equipo: otro equipo físico, otros SIDs y runtimes siguen pendientes.
+
+Prueba de código: [arnés de raíces ABL](../tests/Rag.Portable.Code.Tests/README.md).

@@ -17,7 +17,7 @@ public sealed partial class Workspace
         var entry=snapshot.Entries.Single(e=>e.Path==unitPath);
         var auditUnit=new EvidenceAuditUnit(unitPath,unit.SourceSha256,entry.Bytes!.Value,
             [new("owner",finding.OwnerLocation,Support.Extraido),new("declaration",finding.DeclarationLocation,Support.Extraido)]);
-        byte[]? bytes=null;var observation=EvidenceAuditReader.Read(snapshot.Root,auditUnit,new(MaxUnits:1,MaxTotalBytes:4194304,MaxFileBytes:4194304,MaxRanges:2),4194304,cancellation,b=>bytes=b);
+        byte[]? bytes=null;var observation=EvidenceAuditReader.Read(snapshot.ReadRoot,auditUnit,new(MaxUnits:1,MaxTotalBytes:4194304,MaxFileBytes:4194304,MaxRanges:2),4194304,cancellation,b=>bytes=b);
         Wire.Require(observation.Status==EvidenceAuditStatus.VerifiedAtRead&&bytes is not null,"No se pudo verificar el original del trigger: "+observation.Status);
         var known=AblAnalyzer.TryEncoding(snapshot.Profile.EncodingName,out var encoding);
         string? Text(EvidenceLocation loc){if(!known)return null;try{return encoding.GetString(bytes!,checked((int)loc.ByteOffset),checked((int)loc.ByteLength));}catch(System.Text.DecoderFallbackException){return null;}}

@@ -47,6 +47,8 @@ public sealed partial class WorkspaceStore
             throw new IOException("El archivo de bloqueo no puede ser un enlace.");
         using var held = Acquire(lockPath, _readOnly);
         var state = Load();
+        Wire.Require(!write || !File.Exists(Path.Combine(DirectoryPath, "portable-code-bindings.json")),
+            "El análisis recuperado es de solo lectura; capture un nuevo espacio para volver a analizar.");
         var result = action(state);
         if (write && (shouldSave is null || shouldSave(result)))
         {
@@ -114,6 +116,7 @@ public sealed partial class WorkspaceStore
             var state = JsonSerializer.Deserialize<WorkspaceState>(payload, Wire.Json)
                 ?? throw new InvalidDataException("El documento JSON está vacío.");
             Validate(state);
+            PortableCodeRecovery.Hydrate(DirectoryPath, state);
             return state;
         }
         catch (JsonException ex) { throw new InvalidDataException("Estado JSON inválido; se conserva el archivo para revisión.", ex); }

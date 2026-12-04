@@ -36,7 +36,7 @@ public sealed partial class Workspace
             var result = (Coverage: ParameterFileCoverage.NotRead, Diagnostic: (string?)null, Findings: new List<ParameterFileFinding>());
             var observation = remainingOccurrences == 0
                 ? EvidenceAuditReader.NotRead(unit, EvidenceAuditStatus.BudgetExceeded, "OCCURRENCE_BUDGET")
-                : EvidenceAuditReader.Read(input.Snapshot.Root, unit, readLimits, limits.MaxTotalBytes - bytesRead, cancellation,
+                : EvidenceAuditReader.Read(input.Snapshot.ReadRoot, unit, readLimits, limits.MaxTotalBytes - bytesRead, cancellation,
                     bytes => result = ParameterFileObserver.Observe(bytes, input.Snapshot.Profile.EncodingName, unit.UnitPath,
                         selection, remainingOccurrences, cancellation));
             cancellation.ThrowIfCancellationRequested();

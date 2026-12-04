@@ -42,15 +42,15 @@ internal sealed partial class ManagedCodeSources
         if (scope is null) return;
         Wire.Require(Path.IsPathFullyQualified(scope) && !scope.StartsWith(@"\\", StringComparison.Ordinal),
             "Configure --managed-code-root con una carpeta local absoluta.");
-        _scope = Paths.Full(scope);
+        _scope = PortableCodeRecovery.ResolveManagedScope(_state, Paths.Full(scope));
         var volume = Path.GetPathRoot(_scope)!;
         Wire.Require(_scope != volume && new DriveInfo(volume).DriveType != DriveType.Network,
             "El ámbito de fuentes debe ser una carpeta concreta de una unidad local.");
         Paths.Separate(_scope, _state);
         if (legacyCode is not null) Paths.Separate(_scope, legacyCode);
         if (documents is not null) Paths.Separate(_scope, documents);
-        Paths.NoLinks(_scope);
-        Wire.Require(Directory.Exists(_scope), "El ámbito de fuentes de código no existe.");
+        Paths.NoLinks(Paths.Full(scope));
+        Wire.Require(Directory.Exists(Paths.Full(scope)), "El ámbito de fuentes de código no existe.");
         _catalog = new WorkspaceStore(Path.Combine(_state, "managed-code", Wire.Id(_scope)));
     }
 
@@ -221,9 +221,10 @@ internal sealed partial class ManagedCodeSources
     private string Resolve(string folder)
     {
         Wire.Require(ValidKey(folder), "La carpeta debe ser un nombre de primer nivel del ámbito autorizado.");
-        var root = Paths.Full(Path.Combine(_scope!, folder));
+        var logical = Paths.Full(Path.Combine(_scope!, folder));
+        var root = PortableCodeRecovery.ResolveMount(_state, logical)?.PhysicalRoot ?? logical;
         Paths.NoLinks(root);
-        Wire.Require(Paths.Within(root, _scope!) && Directory.Exists(root), "La carpeta autorizada no está disponible.");
+        Wire.Require(Paths.Within(logical, _scope!) && Directory.Exists(root), "La carpeta autorizada no está disponible.");
         return root;
     }
 

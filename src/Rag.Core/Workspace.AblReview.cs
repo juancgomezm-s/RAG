@@ -291,7 +291,7 @@ public sealed partial class Workspace
 
             byte[]? verified = null;
 
-            var observation = EvidenceAuditReader.Read(snapshot.Root, new(unit.Path, sourceSha256, unit.Bytes.Value, anchors),
+            var observation = EvidenceAuditReader.Read(snapshot.ReadRoot, new(unit.Path, sourceSha256, unit.Bytes.Value, anchors),
 
                 limits, remaining, cancellation, bytes => verified = bytes);
 

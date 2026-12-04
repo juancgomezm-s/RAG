@@ -22,7 +22,7 @@ public sealed partial class Workspace
                 "Unidad o rango fuera del inventario ABL incluido.");return (Snapshot:snapshot,Unit:unit);
         });
         byte[]? bytes=null;
-        var observation=EvidenceAuditReader.Read(input.Snapshot.Root,new(unitPath,input.Unit.Sha256!,input.Unit.Bytes!.Value,[]),
+        var observation=EvidenceAuditReader.Read(input.Snapshot.ReadRoot,new(unitPath,input.Unit.Sha256!,input.Unit.Bytes!.Value,[]),
             new EvidenceAuditLimits(MaxFileBytes:1024*1024),1024*1024,cancellation,value=>bytes=value);
         Wire.Require(observation.Status==EvidenceAuditStatus.VerifiedAtRead&&bytes is not null,"No se verificó el original.");
         var start=checked((int)matchByteOffset);

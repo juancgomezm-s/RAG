@@ -26,12 +26,12 @@ public static partial class Program
                 return(PortableWorkspaceRecovery.Create(args.Required("state"),args.Required("output"),configs,args.Required("preview"),RequireOfflineConfirmation(args),cancellation),0);
             }
             case "pilot portable-check":
-                args.Allow("package","destination","sha256");
-                var check=PortableWorkspaceRecovery.PreviewRestore(args.Required("package"),args.Required("destination"),args.Required("sha256"),cancellation);
+                args.Allow("package","destination","sha256","root-map");
+                var check=PortableWorkspaceRecovery.PreviewRestore(args.Required("package"),args.Required("destination"),args.Required("sha256"),cancellation,ReadRootMappings(args));
                 return(check,check.Ready?0:2);
             case "pilot portable-restore":
-                args.Allow("package","destination","sha256","offline-confirmed");
-                return(PortableWorkspaceRecovery.Restore(args.Required("package"),args.Required("destination"),args.Required("sha256"),RequireOfflineConfirmation(args),cancellation),0);
+                args.Allow("package","destination","sha256","offline-confirmed","root-map");
+                return(PortableWorkspaceRecovery.Restore(args.Required("package"),args.Required("destination"),args.Required("sha256"),RequireOfflineConfirmation(args),cancellation,ReadRootMappings(args)),0);
             case "pilot portable-rollback":
                 args.Allow("destination","quarantine","receipt-sha256","offline-confirmed");
                 PortableWorkspaceRecovery.Rollback(args.Required("destination"),args.Required("quarantine"),args.Required("receipt-sha256"),RequireOfflineConfirmation(args));
@@ -89,6 +89,13 @@ public static partial class Program
             default:
                 throw new ArgumentException("Subcomando de respaldo desconocido. Utilice --help.");
         }
+    }
+
+    private static IReadOnlyList<PortableRootMapping> ReadRootMappings(Arguments args)
+    {
+        var file=args.Optional("root-map");if(file is null)return [];
+        Paths.NoLinks(Paths.Full(file));Wire.Require(new FileInfo(file).Length<=65536,"Mapa de raíces fuera de presupuesto.");
+        return Wire.Decode<List<PortableRootMapping>>(File.ReadAllText(file));
     }
 
     private static bool RequireOfflineConfirmation(Arguments args)

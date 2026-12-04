@@ -75,6 +75,10 @@ public sealed record Snapshot
     public string Id { get; init; } = "";
     public string SourceId { get; init; } = "";
     public string Root { get; init; } = "";
+    // Runtime-only read location. Never participates in snapshot/profile identity or serialization.
+    [JsonIgnore]
+    public string ReadRoot { get => _readRoot ?? Root; init => _readRoot = value; }
+    private readonly string? _readRoot;
     public AnalysisProfile Profile { get; init; } = new();
     public List<string> Extensions { get; init; } = [];
     public DateTimeOffset CapturedUtc { get; init; }
