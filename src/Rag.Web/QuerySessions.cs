@@ -156,15 +156,15 @@ internal sealed class QuerySessionStore(string directory)
     });
 
     public QuerySession Rename(string id, string owner, bool admin, QuerySessionChange input) =>
-        Change(id, owner, admin, input.ExpectedRevision, s => s with { Title = CleanTitle(input.Title) });
+        Redacted(Change(id, owner, admin, input.ExpectedRevision, s => s with { Title = CleanTitle(input.Title) }))!;
 
     /// <summary>Retirar oculta la conversación de la lista activa sin borrar nada; se puede restaurar.</summary>
     public QuerySession Retire(string id, string owner, bool admin, long? expectedRevision, bool retire) =>
-        Change(id, owner, admin, expectedRevision, s =>
+        Redacted(Change(id, owner, admin, expectedRevision, s =>
         {
             Wire.Require((s.RetiredUtc is null) == retire, retire ? "La conversación ya está retirada." : "La conversación no está retirada.");
             return s with { RetiredUtc = retire ? DateTimeOffset.UtcNow : null };
-        });
+        }))!;
 
     /// <summary>Purgar borra definitivamente una conversación ya retirada. No toca documentos, índices ni evidencias.</summary>
     public void Purge(string id, string owner, bool admin, long? expectedRevision) => Locked(state =>
