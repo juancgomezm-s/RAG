@@ -876,8 +876,11 @@ if(workbench.ManagesLibrary)
     app.MapPost("/api/library/maintenance/pdf-figures", (Func<HttpContext,Task<IResult>>)(http=>OperateLibrary<PdfFigureIngestInput>(http,async(input,token)=>Results.Ok(await workbench.IngestPdfFigures(input,token)))));
 VisualEvidenceEndpoints.MapReadOnly(app,workbench);
 VisualEvidenceEndpoints.MapCaptureIngest(app,workbench,authority,queryGate);
-app.MapGet("/api/evidence/{resultId}/{evidenceId}", (string resultId, string evidenceId, int? sourcePage,CancellationToken cancellation) =>
-    Results.Ok(sourcePage.HasValue?workbench.SourcePageCitation(resultId,evidenceId,sourcePage.Value,cancellation):workbench.Evidence(resultId, evidenceId, cancellation).View));
+app.MapGet("/api/evidence/{resultId}/{evidenceId}", (string resultId, string evidenceId, int? sourcePage,string? sourceVersion,CancellationToken cancellation) =>
+{
+    Wire.Require(sourceVersion is null||sourcePage.HasValue,"La versión requiere un localizador de página.");
+    return Results.Ok(sourcePage.HasValue?workbench.SourcePageCitation(resultId,evidenceId,sourcePage.Value,cancellation,sourceVersion):workbench.Evidence(resultId, evidenceId, cancellation).View);
+});
 PdfOriginalEndpoints.Map(app,workbench);
 app.MapGet("/api/evidence/{resultId}/{evidenceId}/docx", (string resultId, string evidenceId, CancellationToken cancellation) =>
 {

@@ -7,10 +7,20 @@ internal sealed partial class LocalWorkbench
     {
         var allowed=_library is null?null:_workspace.GetDocumentLibraryAdministration(_library)?.Documents
             .Where(d=>d.Allowed&&DocumentReaderScope.Allows(d.Audiences)).ToDictionary(d=>d.Document.Path,d=>d.Document,StringComparer.Ordinal);
-        var cache=new Dictionary<(string,string,string,string?,string?),bool>();var legacy=0;
+        var cache=new Dictionary<(string,string,string,string?,string?,string?),bool>();var legacy=0;
         return citation=>
         {
-            var key=(citation.ResultId,citation.Id,citation.UnitPath,citation.SourceSha256,citation.ContentVersionId);if(cache.TryGetValue(key,out var prior))return prior;
+            var key=(citation.ResultId,citation.Id,citation.UnitPath,citation.SourceSha256,citation.ContentVersionId,
+                citation.SourcePage is null?null:Wire.Encode(citation.SourcePage));if(cache.TryGetValue(key,out var prior))return prior;
+            if(citation.SourcePage is {} page)
+            {
+                try
+                {
+                    var actual=SourcePageCitation(citation.ResultId,citation.Id,page.Page,default,page.SourceSha256).SourcePage!;
+                    if(Wire.Encode(actual with{Text=""})!=Wire.Encode(page with{Text=""}))return cache[key]=false;
+                }
+                catch(Exception e)when(e is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or KeyNotFoundException){return cache[key]=false;}
+            }
             if(_library is not null)
             {
                 if(allowed is null||!allowed.TryGetValue(citation.UnitPath,out var document))return cache[key]=false;

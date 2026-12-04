@@ -67,7 +67,8 @@
   }
 
   function citationList(view) {
-    const citations=view.citations.filter(c=>!c.walkthrough);
+    const card=view.sourcePage;
+    const citations=view.citations.filter(c=>!c.walkthrough&&!(card?.citation&&c.resultId===card.citation.resultId&&c.id===card.citation.id));
     if (!citations.length) return null;
     const ol = el("ol", { class: "ask-sources" });
     for (const c of citations) {
@@ -78,7 +79,7 @@
       more.addEventListener("click", () => void toggleEvidence(c, detail, more));
       li.append(el("p", { class: "ask-source-place" }, el("strong", { text: citationPlace(c) })), el("blockquote", { text: c.quote }), more, detail);
       ol.append(li);
-      void showFigures(c, li, view.question);
+      if (!card?.citation) void showFigures(c, li, view.question);
     }
     return el("div", {}, el("h3", { text: view.answer ? "Fuentes" : "Pasajes" }), ol);
   }
@@ -116,9 +117,12 @@
   }
 
   async function toggleEvidence(c, detail, button) {
-    if (!detail.hidden) { detail.hidden = true; button.textContent = "Ver el pasaje completo"; return; }
+    if (!detail.hidden) { detail.hidden = true; button.textContent = button.dataset.closedLabel || "Ver el pasaje completo"; return; }
+    if (!button.dataset.closedLabel) button.dataset.closedLabel = button.textContent;
     detail.hidden = false; button.textContent = "Ocultar el pasaje"; detail.replaceChildren(el("p", { class: "compact muted", text: "Abriendo…" }));
-    const r = await uxFetch(`/api/evidence/${encodeURIComponent(c.resultId)}/${encodeURIComponent(c.id)}`);
+    const locator = c.sourcePage && typeof c.sourcePage === "object"
+      ? `?sourcePage=${encodeURIComponent(c.sourcePage.page)}&sourceVersion=${encodeURIComponent(c.sourcePage.sourceSha256)}` : "";
+    const r = await uxFetch(`/api/evidence/${encodeURIComponent(c.resultId)}/${encodeURIComponent(c.id)}` + locator);
     if (r.outcome.kind !== "ok") { detail.replaceChildren(el("p", { class: "product-notice warning", text: r.outcome.message })); return; }
     const children = [el("pre", { class: "ask-passage", text: r.value.text ?? c.quote })];
     if (r.value.link) children.push(el("p", {}, el("a", { href: r.value.link, target: "_blank", rel: "noopener", text: "Abrir el documento original" })));
@@ -132,7 +136,24 @@
     const body = el("div", { class: "ask-reply" });
     body.append(el("p", { class: view.answer ? "ask-title" : "ask-title muted", text: view.title }));
     if (view.answer) body.append(el("div", { class: "ask-answer", text: view.answer }));
-    const sources = citationList({ ...view, question: turn.question });
+    const card = turn.withheld || turn.state !== "Completed" ? null : turn.sourcePage;
+    if (card && window.renderSourcePageAnswer) {
+      const area = el("div", { class: "ask-product-card" }), epoch = rendering;
+      let building = true;
+      body.append(area);
+      window.renderSourcePageAnswer({ area, answer: card, compact: true,
+        element: (tag, text, cls) => el(tag, { text, class: cls }),
+        isCurrent: () => rendering === epoch && (building || thread.contains(area)),
+        openEvidence: () => {
+          if (!thread.contains(area)) return;
+          let detail = area.querySelector(".ask-source-detail");
+          if (!detail) { detail = el("div", { class: "ask-source-detail", hidden: true }); area.append(detail); }
+          const citation = card.citation.page == null ? { ...card.citation, sourcePage: card.origin } : card.citation;
+          void toggleEvidence(citation, detail, area.querySelector("button"));
+        } });
+      building = false;
+    }
+    const sources = citationList({ ...view, question: turn.question, sourcePage: card });
     if (sources) body.append(sources);
     if(view.citations.some(c=>!c.withheld)&&window.renderVisualWalkthrough){
       const visual=el("div",{class:"ask-walkthroughs"}),epoch=rendering;body.append(visual);

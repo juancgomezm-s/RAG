@@ -17,9 +17,10 @@ internal static class VisualEvidenceEndpoints
     internal static void MapReadOnly(WebApplication app,LocalWorkbench workbench)
     {
         app.MapGet("/api/evidence/{resultId}/{evidenceId}/figures",(string resultId,string evidenceId,string? query,CancellationToken token)=>Results.Ok(workbench.PdfFigures(resultId,evidenceId,query??"",token)));
-        app.MapGet("/api/evidence/{resultId}/{evidenceId}/figures/{figureId}",(string resultId,string evidenceId,string figureId,int? sourcePage,bool? layout,HttpContext http,CancellationToken token)=>{
+        app.MapGet("/api/evidence/{resultId}/{evidenceId}/figures/{figureId}",(string resultId,string evidenceId,string figureId,int? sourcePage,string? sourceVersion,bool? layout,HttpContext http,CancellationToken token)=>{
             Wire.Require(!sourcePage.HasValue||layout is not true,"Localizadores visuales incompatibles.");
-            var bytes=sourcePage.HasValue?workbench.SourcePageFigureBytes(resultId,evidenceId,sourcePage.Value,figureId,token):workbench.PdfFigureBytes(resultId,evidenceId,figureId,token,layout??false);http.Response.Headers.CacheControl="no-store";http.Response.Headers.XContentTypeOptions="nosniff";return Results.File(bytes,"image/png");
+            Wire.Require(sourceVersion is null||sourcePage.HasValue,"La versión requiere un localizador de página.");
+            var bytes=sourcePage.HasValue?workbench.SourcePageFigureBytes(resultId,evidenceId,sourcePage.Value,figureId,token,sourceVersion):workbench.PdfFigureBytes(resultId,evidenceId,figureId,token,layout??false);http.Response.Headers.CacheControl="no-store";http.Response.Headers.XContentTypeOptions="nosniff";return Results.File(bytes,"image/png");
         });
         app.MapGet("/api/evidence/{resultId}/{evidenceId}/walkthrough",(string resultId,string evidenceId,HttpContext http,CancellationToken token)=>{http.Response.Headers.CacheControl="no-store";return Results.Ok(workbench.VisualWalkthrough(resultId,evidenceId,token));});
         app.MapGet("/api/evidence/{resultId}/{evidenceId}/walkthrough/captures/{stepId}",(string resultId,string evidenceId,string stepId,HttpContext http,CancellationToken token)=>{

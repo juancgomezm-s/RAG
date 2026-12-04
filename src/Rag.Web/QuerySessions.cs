@@ -10,6 +10,8 @@ internal sealed record QueryTurnCitation(string ResultId, string Id, string Unit
 {
     public string? SourceSha256 { get; init; }
     public string? ContentVersionId { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public SourcePageOrigin? SourcePage { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool Walkthrough { get; init; }
     /// <summary>F6-H2 (SEG-022): el documento citado ya no es visible; el texto guardado no se devuelve.</summary>
@@ -26,6 +28,8 @@ internal sealed record QueryTurn(string RequestId, string Question, string? Mode
     /// <summary>F8-W: resultados web del turno (enlace, título, extracto y fecha de consulta), guardados aunque la página cambie.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public WebSearchOutcome? Web { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public SourcePageAnswer? SourcePage { get; init; }
 }
 internal sealed record QuerySession(string Id, string Owner, string Title, DateTimeOffset CreatedUtc, DateTimeOffset UpdatedUtc, long Revision,
     DateTimeOffset? RetiredUtc, List<QueryTurn> Turns);
@@ -60,7 +64,7 @@ internal sealed class QuerySessionStore(string directory)
         if (turn.Citations.All(visible)) return turn;
         return turn with
         {
-            Answer = null, Message = WithheldNotice, Withheld = true,
+            Answer = null, SourcePage = null, Message = WithheldNotice, Withheld = true,
             Citations = turn.Citations.Select(c => visible(c) ? c : new QueryTurnCitation("","","",null,""){Withheld=true}).ToList()
         };
     }
@@ -223,11 +227,21 @@ internal sealed class QuerySessionStore(string directory)
             {
                 if (t.RequestId != requestId || t.State != "Running") return t;
                 var answer = result?.Answer is { Length: > MaxAnswer } full ? full[..MaxAnswer] : result?.Answer;
+                var citations = result?.Citations.ToList() ?? [];
+                var card = result?.SourcePage;
+                if (card?.Citation is {} cardCitation && card.Origin is {} origin)
+                {
+                    // Native PDFs already have a physical page; a derived text citation also needs its PDF locator.
+                    if (cardCitation.Page is null) cardCitation = cardCitation with { SourcePage = origin with { Text = "" } };
+                    citations.RemoveAll(c => c.ResultId == cardCitation.ResultId && c.Id == cardCitation.Id);
+                    citations.Insert(0, cardCitation);
+                    card = card with { Citation = cardCitation };
+                }
                 return finished = t with
                 {
-                    State = state, FinishedUtc = DateTimeOffset.UtcNow, Status = result?.Status, Message = result?.Message, Answer = answer, Error = error, Web = result?.Web,
-                    Citations = result?.Citations.Take(MaxCitations).Select(c => new QueryTurnCitation(c.ResultId, c.Id, c.UnitPath, c.Page,
-                        c.Text.Length > 600 ? c.Text[..600] : c.Text){SourceSha256=c.SourceSha256,ContentVersionId=c.SnapshotId,Walkthrough=c.Walkthrough}).ToList() ?? []
+                    State = state, FinishedUtc = DateTimeOffset.UtcNow, Status = result?.Status, Message = result?.Message, Answer = answer, Error = error, Web = result?.Web, SourcePage = card,
+                    Citations = citations.Take(MaxCitations).Select(c => new QueryTurnCitation(c.ResultId, c.Id, c.UnitPath, c.Page,
+                        c.Text.Length > 600 ? c.Text[..600] : c.Text){SourceSha256=c.SourceSha256,ContentVersionId=c.SnapshotId,Walkthrough=c.Walkthrough,SourcePage=c.SourcePage}).ToList()
                 };
             }).ToList();
             store.Sessions[index] = session with { Turns = turns, UpdatedUtc = DateTimeOffset.UtcNow, Revision = session.Revision + 1 };

@@ -144,23 +144,26 @@ internal sealed partial class LocalWorkbench
         else if(found.Count>1)answer=new("Ambiguous","Hay varias fichas o presentaciones. Precisa la variante; no se seleccionó una imagen.");
         else{
             var selected=found[0];var figures=selected.Page.Images.Select(i=>new PdfFigureView(i.Id,selected.Page.Page,i.Region,selected.Page.Label,"visually-corroborated-page-image",selected.Origin.SourceSha256,selected.Origin.SourceSha256,i.Sha256,
-                $"/api/evidence/{selected.Citation.ResultId}/{selected.Citation.Id}/figures/{i.Id}?sourcePage={selected.Page.Page}",
-                $"/api/evidence/{selected.Citation.ResultId}/{selected.Citation.Id}?sourcePage={selected.Page.Page}")).ToList();
+                $"/api/evidence/{selected.Citation.ResultId}/{selected.Citation.Id}/figures/{i.Id}?sourcePage={selected.Page.Page}&sourceVersion={selected.Origin.SourceSha256}",
+                $"/api/evidence/{selected.Citation.ResultId}/{selected.Citation.Id}?sourcePage={selected.Page.Page}&sourceVersion={selected.Origin.SourceSha256}")).ToList();
             answer=new(figures.Count==0?"NoVerifiedIllustration":"Ready",figures.Count==0?"Ficha recuperada; falta una ilustración corroborada.":"Información e ilustración de la guía.",selected.Page.Label,selected.Citation,selected.Origin with{Text=string.Empty},figures)
                 {Fields=SourcePageFacts(selected.Page,Encoding.UTF8.GetBytes(selected.Origin.Text))};
         }
         return result with{SourcePage=answer};
     }
-    public CitationView SourcePageCitation(string result,string evidence,int page,CancellationToken token)
+    public CitationView SourcePageCitation(string result,string evidence,int page,CancellationToken token,string? sourceVersion=null)
     {
-        var resolved=ResolveSourcePage(result,evidence,page,token);return resolved.Citation with{SourcePage=resolved.Origin};
+        var resolved=ResolveSourcePage(result,evidence,page,token);
+        Wire.Require(sourceVersion is null||sourceVersion==resolved.Origin.SourceSha256,"La versión del PDF citado cambió.");
+        return resolved.Citation with{SourcePage=resolved.Origin,Text=resolved.Origin.Text};
     }
-    public byte[] SourcePageFigureBytes(string result,string evidence,int page,string id,CancellationToken token)
+    public byte[] SourcePageFigureBytes(string result,string evidence,int page,string id,CancellationToken token,string? sourceVersion=null)
     {
         var resolved=ResolveSourcePage(result,evidence,page,token);var image=resolved.Page.Images.SingleOrDefault(i=>i.Id==id);Wire.Require(image is not null,"La imagen no pertenece a la página corroborada.");
+        Wire.Require(sourceVersion is null||sourceVersion==resolved.Origin.SourceSha256,"La versión del PDF citado cambió.");
         var bytes=SourcePageBytes(SourcePageFile(image!.File),4*1024*1024);
         Wire.Require(SourcePageHash(bytes)==image.Sha256&&bytes.Length>24&&bytes.AsSpan(0,8).SequenceEqual(new byte[]{137,80,78,71,13,10,26,10}),"PNG de página modificado o inválido.");
         var width=BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(16,4));var height=BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(20,4));Wire.Require(width>0&&height>0&&(long)width*height<=4_000_000,"Imagen de página fuera de presupuesto de píxeles.");
-        _=ResolveSourcePage(result,evidence,page,token);return bytes;
+        _=SourcePageCitation(result,evidence,page,token,sourceVersion);return bytes;
     }
 }

@@ -11,6 +11,7 @@ const ev=async expression=>{const r=await cdp('Runtime.evaluate',{expression,awa
 const until=async e=>{for(let n=0;n<900;n++){if(await ev(e))return;await wait(100)}throw Error('QA condition timeout')};
 const button=t=>`[...document.querySelectorAll('button')].find(b=>b.textContent===${JSON.stringify(t)})`;
 const press=async t=>{await ev(`${button(t)}.focus();true`);await cdp('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',text:'\r',windowsVirtualKeyCode:13});await cdp('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13})};
+const openCitation=async()=>press(await ev("document.querySelector('.ask-product-card button')?.textContent")||'Ver el pasaje completo');
 const go=async p=>cdp('Page.navigate',{url:origin+p});
 const shot=async name=>{if(!trial)fs.writeFileSync(path.join(out,name+'.png'),Buffer.from((await cdp('Page.captureScreenshot',{format:'png'})).data,'base64'))};
 (async()=>{try{
@@ -29,7 +30,7 @@ const shot=async name=>{if(!trial)fs.writeFileSync(path.join(out,name+'.png'),Bu
  await ask('Control Mascara');await until("document.querySelector('.ask-thread img')?.complete&&document.querySelector('.ask-thread img').naturalWidth>0");
  check('masked-pdf-has-information-image-and-page-one',await ev("document.querySelector('.ask-thread').innerText.includes('MASK30')&&document.querySelector('.ask-thread').innerText.includes('página 1')&&!document.querySelector('.ask-thread iframe,.ask-thread object,.ask-thread embed')"));
  const rgb=await ev("(()=>{const i=document.querySelector('.ask-thread img'),c=document.createElement('canvas');c.width=i.naturalWidth;c.height=i.naturalHeight;c.getContext('2d').drawImage(i,0,0);return [...c.getContext('2d').getImageData(30,30,1,1).data].slice(0,3)})()");check('verified-red-bitmap-rendered',rgb.every((x,i)=>Math.abs(x-[210,30,40][i])<=2));
- const savedImage=await ev("document.querySelector('.ask-thread img').src");await press('Ver el pasaje completo');await until("document.querySelector('.ask-source-detail')?.innerText.includes('MASK30')");check('literal-citation-opens',true);await shot('Ficha-mascara');
+ const savedImage=await ev("document.querySelector('.ask-thread img').src");await openCitation();await until("document.querySelector('.ask-source-detail')?.innerText.includes('MASK30')");check('literal-citation-opens',true);await shot('Ficha-mascara');
  const missing=savedImage.replace(/\/figures\/[^/?]+/,'/figures/picture-2');const absent=await ev(`(async()=>{const r=await fetch(${JSON.stringify(missing)},{cache:'no-store'});return r.status})()`);check('omitted-region-never-served-as-image',[404,409].includes(absent));
  await ask('Prisma Control');await until("document.querySelector('.ask-thread img')?.naturalWidth>0");check('ordinary-pdf-page-two-regression',await ev("document.querySelector('.ask-thread').innerText.includes('ZX30')&&document.querySelector('.ask-thread').innerText.includes('página 2')"));
  if(trial){
@@ -41,7 +42,7 @@ const shot=async name=>{if(!trial)fs.writeFileSync(path.join(out,name+'.png'),Bu
   await ask('En el documento '+path.basename(trial,'.pdf')+' '+words.join(' '));await until("[...document.querySelectorAll('.ask-thread img')].some(i=>i.complete&&i.naturalWidth>0)");
   const rendered=await ev("[...document.querySelectorAll('.ask-thread img')].filter(i=>i.naturalWidth>0).map(i=>i.src)");
   const expected=report.figures.map(f=>f.sha256);const hashes=[];for(const url of rendered){const r=await fetch(url);hashes.push(crypto.createHash('sha256').update(Buffer.from(await r.arrayBuffer())).digest('hex'))}check('authorized-trial-rendered-image-matches-extracted-bitmap',hashes.some(h=>expected.includes(h)));
-  await press('Ver el pasaje completo');await until("!!document.querySelector('.ask-source-detail a')");const original=await ev("document.querySelector('.ask-source-detail a').href");const file=await fetch(original);check('authorized-trial-original-source-hash',file.status===200&&crypto.createHash('sha256').update(Buffer.from(await file.arrayBuffer())).digest('hex')===report.sourceSha256);
+  await openCitation();await until("!!document.querySelector('.ask-source-detail a')");const original=await ev("document.querySelector('.ask-source-detail a').href");const file=await fetch(original);check('authorized-trial-original-source-hash',file.status===200&&crypto.createHash('sha256').update(Buffer.from(await file.arrayBuffer())).digest('hex')===report.sourceSha256);
  }
  await go('/documents.html');await until("document.querySelector('#doc-files')&&!document.querySelector('#doc-files').disabled");const row="[...document.querySelectorAll('.doc-table tbody tr')].find(r=>r.innerText.includes('bitmap-mask.pdf'))";await ev(`${row}.querySelector('button').click();true`);await until(`${row}?.innerText.includes('Oculto')`);
  const denied=await ev(`(async()=>{const r=await fetch(${JSON.stringify(savedImage)},{cache:'no-store'});return r.status})()`);check('revocation-denies-saved-image',[403,409].includes(denied));

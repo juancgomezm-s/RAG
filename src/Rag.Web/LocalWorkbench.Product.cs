@@ -41,6 +41,8 @@ internal sealed partial class LocalWorkbench
     public async Task<SearchResult> ProductSearchAsync(string question, CancellationToken token, bool web = false)
     {
         var result = await ProductDocumentSearchAsync(question, token);
+        // An inference failure is not permission to send this question to an external fallback.
+        if (result.Reason == "InferenceUnavailable" && !web) return result;
         // F8-W: la web solo entra cuando los documentos no tienen coincidencias o no sostienen una respuesta, o si la persona la pide.
         if (_web is null) return result;
         var trigger = web ? "requested" : NeedsWeb(result) ? "fallback" : null;
@@ -55,10 +57,27 @@ internal sealed partial class LocalWorkbench
         if (Rag.RemoteData.Admin.PointsNameQuestion.Parse(question) is not null)
             throw new InvalidOperationException("La consulta de fidelización usa su fuente de datos en Preguntar; no se envía a inferencia documental.");
         var mode = AutoMode();
-        var result = await SearchWithSourcePagesAsync(new SearchInput(question, mode, null), token);
-        if (mode != "synthesis" || !string.IsNullOrWhiteSpace(result.Answer)) return SelectQuestionWalkthrough(question,result,token);
-        var passages = await SearchWithSourcePagesAsync(new SearchInput(question, "hybrid", null), token);
-        return SelectQuestionWalkthrough(question,passages with { Status = passages.Citations.Count > 0 ? ProductAnswer.NoAnswerStatus : passages.Status, Message = result.Message },token);
+        if (mode == "lexical") return SelectQuestionWalkthrough(question,
+            await SearchWithSourcePagesAsync(new SearchInput(question, mode, null), token), token);
+        SearchResult result;
+        try
+        {
+            result = await SearchWithSourcePagesAsync(new SearchInput(question, mode, null), token);
+            if (mode != "synthesis" || !string.IsNullOrWhiteSpace(result.Answer)) return SelectQuestionWalkthrough(question,result,token);
+            var passages = await SearchWithSourcePagesAsync(new SearchInput(question, "hybrid", null), token);
+            result = passages with { Status = passages.Citations.Count > 0 ? ProductAnswer.NoAnswerStatus : passages.Status, Message = result.Message };
+        }
+        catch (Exception error) when (error is InvalidOperationException or HttpRequestException
+            || error is OperationCanceledException && !token.IsCancellationRequested)
+        {
+            token.ThrowIfCancellationRequested();
+            // A fresh lexical retrieval still checks the current publication, ACL, bytes and page bindings.
+            // Its errors propagate. Never turn an unverified model response into an answer.
+            var passages = await SearchWithSourcePagesAsync(new SearchInput(question, "lexical", null), token);
+            result = passages with { Status = "EvidenceOnly", Answer = null, Claims = null, Reason = "InferenceUnavailable",
+                Message = "No se pudo redactar una respuesta. Se muestran los pasajes verificados, sin respuesta generada." };
+        }
+        return SelectQuestionWalkthrough(question,result,token);
     }
 
     /// <summary>
