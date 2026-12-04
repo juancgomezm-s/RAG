@@ -256,6 +256,8 @@ internal sealed partial class LocalWorkbench
         Wire.Require(plan.PlanId == input.PlanId, "La carpeta o la biblioteca cambió desde la vista previa. Revísala de nuevo.");
         if (plan.Register) EnsureProductSourceRegistered(token);
         if (_workspace.IsIndexedDocumentLibrary(_library!)) return StartIndexedPublish(plan, input.Visible == true, token);
+        using var legacyProducer = _workspace.HoldDocumentLibraryPublish(_library!);
+        Wire.Require(!_workspace.IsIndexedDocumentLibrary(_library!), "El almacenamiento cambió; revisa una nueva vista previa.");
         var added = new List<string>();
         foreach (var path in plan.Add)
         {

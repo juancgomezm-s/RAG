@@ -1,0 +1,1 @@
+<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><AssemblyName>Rag.IntegrationTests</AssemblyName></PropertyGroup><ItemGroup><ProjectReference Include="../../src/Rag.Web/Rag.Web.csproj" /></ItemGroup></Project>

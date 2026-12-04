@@ -510,9 +510,20 @@ public sealed partial class Workspace
     public DocumentLibraryStatus MigrateDocumentLibraryToIndex(string libraryId, CancellationToken cancellation = default)
     {
         Wire.Require(ValidLibraryId(libraryId), "Identificador de biblioteca inválido.");
+        using var producer = HoldDocumentLibraryPublish(libraryId);
         using var synchronization = OpenLibraryLock("sync", create: true);
+        using var access = OpenLibraryLock("access");
         var library = _store.Read(state => RequireLibrary(state, libraryId));
         if (IsIndexedLibrary(library)) return LibraryStatus(library);
+        Wire.Require(library.ProductPublish is null, "Hay un trabajo de publicación guardado; revísalo antes de migrar.");
+        return MigrateLibraryToIndexLocked(library, cancellation);
+    }
+
+    // Caller holds producer, synchronization and access locks. The old manifest remains authoritative until atomic replacement.
+    private DocumentLibraryStatus MigrateLibraryToIndexLocked(DocumentLibraryState library, CancellationToken cancellation,
+        LibraryIndexMigrationReceipt? receipt = null, long? expectedRevision = null)
+    {
+        var libraryId=library.Id;
         Wire.Require(library.Pending is null, "Termina la sincronización pendiente antes de migrar la biblioteca.");
         var store = LibraryIndex(libraryId);
         if (library.Published is { } published && published.Manifest.Completed.Count > 0)
@@ -537,12 +548,12 @@ public sealed partial class Workspace
             if (indexed.Segments > 0) store.Warm(published.Manifest.Id, cancellation);
         }
         var expected = Wire.Encode(library);
-        using (var access = OpenLibraryLock("access"))
-        {
-            library = ChangeLibrary(libraryId, current =>
+            library = _store.Update(state =>
             {
+                var current=RequireLibrary(state,libraryId);
+                Wire.Require(expectedRevision is null || state.Revision==expectedRevision,"El estado cambió durante la migración; revisa una nueva vista previa.");
                 Wire.Require(Wire.Encode(current) == expected, "La biblioteca cambió durante la migración; vuelve a intentarlo.");
-                return current with
+                var converted = current with
                 {
                     Storage = LibraryIndexStorage,
                     Published = current.Published is { } p ? p with
@@ -555,9 +566,12 @@ public sealed partial class Workspace
                         }
                     } : null
                 };
+                cancellation.ThrowIfCancellationRequested();
+                LibraryMigrationCheckpoint?.Invoke("BeforeSeal");
+                cancellation.ThrowIfCancellationRequested();
+                return state.DocumentLibraries![libraryId]=receipt is null ? converted : converted with{IndexMigration=receipt with{AfterSha256=MigrationFingerprint(converted)}};
             });
-        }
-        store.Prune(library.Published is { } kept ? [kept.Manifest.Id] : [], cancellation);
+        // No destructive pruning or cancellable operation after the atomic switch. Retain legacy dependencies for guarded rollback.
         return LibraryStatus(library);
     }
 }

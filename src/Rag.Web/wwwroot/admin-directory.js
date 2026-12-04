@@ -3,6 +3,7 @@
 const adminDestinations = [
   ["fidelizacion", "Fuente de fidelización", "#points-source-readiness", "Disponibilidad declarada, cobertura y coherencia de corte antes de consultar.", "Administrador. Verificación de datos sólo para el control sintético cerrado."],
   ["documentos", "Documentos e indexación", "/index.html#mantenimientos?tipo=documentos", "Alta, metadatos, permisos, publicación y reingesta.", "Contribuidor para contenido; administrador para acceso y esquema."],
+  ["indice-biblioteca", "Almacenamiento de biblioteca", "#library-index-migration", "Vista previa, respaldo local verificado y migración opcional del formato legado a SQLite.", "Sólo administración de la biblioteca. Reversión condicionada a que no haya cambios posteriores."],
   ["conectores", "Conectores y conexión", "/index.html#mantenimientos?tipo=conectores", "Configurar referencias de credenciales, probar conexión, descubrir y sincronizar.", "Administrador para configuración; sincronización según permisos del servidor."],
   ["codigo", "Fuentes de código", "/index.html#mantenimientos?tipo=codigo", "Fuentes autorizadas, perfil efectivo, carga y actualización.", "Administrador para altas; contribuidor para análisis."],
   ["repositorios", "Repositorios", "/index.html#mantenimientos?tipo=repositorios", "Registrar y revisar una versión antes de incorporarla.", "Administrador para registro; sincronización habilitada por el host."],

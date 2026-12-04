@@ -57,6 +57,8 @@ Rag.Cli documents library sync --library ID --root CARPETA --provider PERFIL.jso
 Rag.Cli documents library migrate-index --library ID --state ESTADO
 ```
 
+La operación por Administración incorpora ahora vista previa por biblioteca, confirmación ligada a revisión, punto de recuperación verificado y reversión condicionada. Ver [migración administrada](F7_MIGRACION_BIBLIOTECA.md); este corte no activa migraciones al arrancar ni migra el modo intermedio externo desde la pantalla.
+
 ## Etapa 3: operación
 
 - **Pantallas PDF.** Las fichas de producto, el catálogo de páginas y el reanclaje de páginas de origen ya no abren `document-library/state`. Usan `Workspace.ReadPublishedLibraryResource`, que devuelve la extracción publicada de una versión con solo sus fragmentos publicados, en los dos almacenamientos. No autoriza por sí mismo: cada evidencia se sigue autorizando antes de mostrarse.

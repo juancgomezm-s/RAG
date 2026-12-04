@@ -90,6 +90,7 @@ internal static class ProductAnswer
 
 internal static class ProductEndpoints
 {
+    internal sealed record LibraryMigrationInput(string Library,string? PreviewId=null,bool Confirm=false);
     public static void Map(WebApplication app, ProductContext ctx)
     {
         var workbench = ctx.Workbench;
@@ -119,6 +120,33 @@ internal static class ProductEndpoints
         }
 
         // ---- H1: capacidades y consulta.
+        app.MapGet("/api/library-migration",(HttpContext http)=>ctx.IsAdmin(http)?Results.Ok(workbench.LibraryMigrationStatus()):Forbidden("Sólo administración verifica migraciones."));
+        foreach(var reverse in new[]{false,true})
+        {
+            var rollback=reverse;var suffix=rollback?"/rollback":"";
+            app.MapPost("/api/library-migration"+suffix+"/preview",async(HttpContext http)=>
+            {
+                if(!ctx.IsAdmin(http))return Forbidden("Sólo administración migra bibliotecas.");
+                var(input,problem)=await Read<LibraryMigrationInput>(http);if(problem is not null)return problem;
+                return await MigrationOperation(http,()=>workbench.LibraryMigrationPreview(input!.Library,rollback,http.RequestAborted));
+            });
+            app.MapPost("/api/library-migration"+suffix+"/apply",async(HttpContext http)=>
+            {
+                if(!ctx.IsAdmin(http))return Forbidden("Sólo administración migra bibliotecas.");
+                var(input,problem)=await Read<LibraryMigrationInput>(http);if(problem is not null)return problem;
+                if(!input!.Confirm||input.PreviewId is null)return Results.BadRequest(new{error="Confirma la vista previa de esta biblioteca."});
+                return await MigrationOperation(http,()=>workbench.LibraryMigrationApply(input.Library,input.PreviewId,true,rollback,http.RequestAborted));
+            });
+        }
+        async Task<IResult> MigrationOperation(HttpContext http,Func<object> operation)
+        {
+            return await Exclusive(http,_=>{
+                try{return Task.FromResult<IResult>(Results.Ok(operation()));}
+                catch(DocumentPublishBusyException){return Task.FromResult<IResult>(Results.Conflict(new{error="Hay una publicación activa en otro proceso. Espera a que termine.",code="busy"}));}
+                catch(Exception e) when(e is IOException or UnauthorizedAccessException or InvalidOperationException or JsonException or ArgumentException or KeyNotFoundException)
+                {return Task.FromResult<IResult>(Results.Conflict(new{error="No se pudo aplicar o verificar la operación. Actualiza el estado y revisa una nueva vista previa; la biblioteca puede haber cambiado o el respaldo no estar disponible.",code="migration-conflict"}));}
+            });
+        }
         app.MapGet("/api/product", (HttpContext http) =>
         {
             var admin = ctx.IsAdmin(http);
