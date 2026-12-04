@@ -143,7 +143,11 @@ public sealed partial class AblStructureAnalyzer
         }
         private static bool Header(IReadOnlyList<T> statement)
             => statement.Count > 0 && (new[] { "PROCEDURE", "FUNCTION", "DO", "FOR", "REPEAT", "CASE", "CLASS", "METHOD", "CONSTRUCTOR", "DESTRUCTOR", "CATCH", "FINALLY" }
-                .Any(x => Is(statement[0], x)) || statement.Any(x => Is(x, "DO")));
+                .Any(x => Is(statement[0], x)) || statement.Any(x => Is(x, "DO")) || ElseForHeader(statement));
+
+        private static bool ElseForHeader(IReadOnlyList<T> statement)
+            => statement.Count > 3 && Is(statement[0], "ELSE") && Is(statement[1], "FOR")
+                && new[] { "EACH", "FIRST", "LAST" }.Any(word => Is(statement[2], word));
 
         private static bool IsStrictCatchHeader(IReadOnlyList<T> statement)
             => statement.Count == 5 && Is(statement[0], "CATCH")
@@ -238,6 +242,7 @@ public sealed partial class AblStructureAnalyzer
                 var finallyBlock = s.Length == 2 && Is(s[0], "FINALLY");
                 var known = Is(s[0], "DO") || Is(s[0], "REPEAT") || Is(s[0], "CASE") || finallyBlock
                     || Is(s[0], "FOR") && new[] { "EACH", "FIRST", "LAST" }.Any(word => Is(s.ElementAtOrDefault(1), word))
+                    || ElseForHeader(s)
                     || Is(s[0], "IF") && s.Any(x => Is(x, "THEN")) && s.Any(x => Is(x, "DO")) || Is(s[0], "ELSE") && Is(s.ElementAtOrDefault(1), "DO")
                     // ELSE IF ... THEN DO: opens the same textual block as IF ... THEN DO:; it was left as an unknown scope.
                     || Is(s[0], "ELSE") && Is(s.ElementAtOrDefault(1), "IF") && s.Any(x => Is(x, "THEN")) && s.Any(x => Is(x, "DO"));
