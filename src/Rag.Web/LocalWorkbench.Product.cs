@@ -40,7 +40,7 @@ internal sealed partial class LocalWorkbench
     /// </summary>
     public async Task<SearchResult> ProductSearchAsync(string question, CancellationToken token, bool web = false)
     {
-        var result = await ProductDocumentSearchAsync(question, token);
+        var result = QualifyUnansweredPassages(await ProductDocumentSearchAsync(question, token));
         // An inference failure is not permission to send this question to an external fallback.
         if (result.Reason == "InferenceUnavailable" && !web) return result;
         // F8-W: la web solo entra cuando los documentos no tienen coincidencias o no sostienen una respuesta, o si la persona la pide.
@@ -75,7 +75,9 @@ internal sealed partial class LocalWorkbench
             // Its errors propagate. Never turn an unverified model response into an answer.
             var passages = await SearchWithSourcePagesAsync(new SearchInput(question, "lexical", null), token);
             result = passages with { Status = "EvidenceOnly", Answer = null, Claims = null, Reason = "InferenceUnavailable",
-                Message = "No se pudo redactar una respuesta. Se muestran los pasajes verificados, sin respuesta generada." };
+                Message = passages.Citations.Count > 0 || passages.SourcePage?.Citation is not null
+                    ? "No se pudo redactar una respuesta. Se muestran los pasajes verificados, sin respuesta generada."
+                    : "No se pudo redactar una respuesta y no se recuperaron pasajes verificables. Intenta de nuevo cuando el motor esté disponible." };
         }
         return SelectQuestionWalkthrough(question,result,token);
     }

@@ -77,10 +77,13 @@
       const more = el("button", { type: "button", class: "link-button", text: "Ver el pasaje completo" });
       const detail = el("div", { class: "ask-source-detail", hidden: true });
       more.addEventListener("click", () => void toggleEvidence(c, detail, more));
+      if (c.queryWordMatch === false) li.append(el("p", {class:"muted",text:"Coincidencia sin confirmar para esta pregunta."}));
       li.append(el("p", { class: "ask-source-place" }, el("strong", { text: citationPlace(c) })), el("blockquote", { text: c.quote }), more, detail);
       ol.append(li);
-      if (!card?.citation) void showFigures(c, li, view.question);
+      if (!card?.citation && c.queryWordMatch !== false) void showFigures(c, li, view.question);
     }
+    if (view.state === "unverified") return el("details", {class:"ask-unverified-candidates"},
+      el("summary", {text:`Revisar coincidencias no confirmadas (${citations.length})`}),ol);
     return el("div", {}, el("h3", { text: view.answer ? "Fuentes" : "Pasajes" }), ol);
   }
 

@@ -8,6 +8,8 @@ namespace Rag.Web;
 // UX-040 (una pregunta reenviada con el mismo requestId nunca se ejecuta dos veces).
 internal sealed record QueryTurnCitation(string ResultId, string Id, string UnitPath, int? Page, string Text)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public bool? QueryWordMatch { get; init; }
     public string? SourceSha256 { get; init; }
     public string? ContentVersionId { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -241,7 +243,7 @@ internal sealed class QuerySessionStore(string directory)
                 {
                     State = state, FinishedUtc = DateTimeOffset.UtcNow, Status = result?.Status, Message = result?.Message, Answer = answer, Error = error, Web = result?.Web, SourcePage = card,
                     Citations = citations.Take(MaxCitations).Select(c => new QueryTurnCitation(c.ResultId, c.Id, c.UnitPath, c.Page,
-                        c.Text.Length > 600 ? c.Text[..600] : c.Text){SourceSha256=c.SourceSha256,ContentVersionId=c.SnapshotId,Walkthrough=c.Walkthrough,SourcePage=c.SourcePage}).ToList()
+                        c.Text.Length > 600 ? c.Text[..600] : c.Text){SourceSha256=c.SourceSha256,ContentVersionId=c.SnapshotId,Walkthrough=c.Walkthrough,SourcePage=c.SourcePage,QueryWordMatch=c.QueryWordMatch}).ToList()
                 };
             }).ToList();
             store.Sessions[index] = session with { Turns = turns, UpdatedUtc = DateTimeOffset.UtcNow, Revision = session.Revision + 1 };

@@ -41,7 +41,7 @@ internal static class ProductAnswer
         {
             n = i + 1, document = c.UnitPath, page = c.Page,
             quote = c.Text.Length > 600 ? c.Text[..600] + "…" : c.Text,
-            resultId = c.ResultId, citationId = c.Id
+            resultId = c.ResultId, citationId = c.Id, queryWordMatch = c.QueryWordMatch
         }).ToList();
         var hasAnswer = !string.IsNullOrWhiteSpace(result.Answer);
         var state = hasAnswer ? result.Status == "Partial" ? "partial" : "answer" : citations.Count > 0 ? "passages" : "none";
@@ -50,9 +50,12 @@ internal static class ProductAnswer
         var title = state switch
         {
             "none" when result.Status == "Clarification" => result.Message,
+            "none" when result.Status is "NoVerifiedMatch" or "EvidenceOnly" => result.Message,
             "web" => "No encontré esto en tus documentos. Esto es lo que encontré en la web:",
+            "passages" when result.Status == "UnverifiedMatches" => result.Message,
             "answer" => "Respuesta",
             "partial" => "Respuesta parcial: los documentos solo cubren parte de la pregunta.",
+            "passages" when result.Status is "PartialMatches" or "EvidenceOnly" => result.Message,
             "passages" when result.Status == NoAnswerStatus => "No hay evidencia suficiente para redactar una respuesta segura. Estos son los pasajes más cercanos.",
             "passages" when generation => "Estos son los pasajes más relevantes.",
             "passages" => "Pasajes encontrados en los documentos.",
@@ -77,7 +80,7 @@ internal static class ProductAnswer
         var citations = view.GetProperty("citations");
         if (citations.GetArrayLength() > 0)
         {
-            lines.Add("Fuentes:");
+            lines.Add(result.Status == "UnverifiedMatches" ? "Coincidencias no confirmadas (no son una respuesta):" : "Fuentes:");
             foreach (var c in citations.EnumerateArray())
             {
                 var page = c.GetProperty("page").ValueKind == JsonValueKind.Number ? $", página {c.GetProperty("page").GetInt32()}" : "";
