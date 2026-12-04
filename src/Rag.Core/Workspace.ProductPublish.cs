@@ -54,10 +54,12 @@ public sealed partial class Workspace
 
     public LibraryProductPublishJob BeginDocumentLibraryPublish(string id,string source,string planId,string sourceSha256,
         string profileId,long accessRevision,bool makeVisible,List<string> added,List<string> updated,List<string> removed,
-        CancellationToken token=default)
+        CancellationToken token=default,Guid? wikipediaImport=null)
     {
         using var sync=OpenLibraryLock("sync",create:true);using var access=OpenLibraryLock("access");
         var library=_store.Read(s=>RequireLibrary(s,id));
+        if(library.WikipediaImport is {State:"Ready"} wiki)
+            Wire.Require(wikipediaImport==wiki.Id&&wiki.SourceSha256==sourceSha256&&wiki.AccessRevision==accessRevision&&wiki.MakeVisible==makeVisible,"Confirma el paquete de Wikipedia pendiente con su opción original.");
         Wire.Require(IsIndexedLibrary(library)&&library.Root==Paths.Full(source)&&library.Maintenance is {Active:true}
             &&library.AccessRevision==accessRevision,"Cambió la fuente o el acceso; revisa la publicación.");
         Wire.Require(library.ProductPublish is null or {State:"Done" or "Cancelled" or "Conflict"},
@@ -70,7 +72,7 @@ public sealed partial class Workspace
         ValidateProductPublish(library with{ProductPublish=job});token.ThrowIfCancellationRequested();
         return _store.Update(s=>{
             var current=RequireLibrary(s,id);Wire.Require(Wire.Encode(current)==Wire.Encode(library),"Cambió la biblioteca antes de guardar el trabajo.");
-            s.DocumentLibraries![id]=current with{ProductPublish=job};return job;
+            s.DocumentLibraries![id]=current with{ProductPublish=job,WikipediaImport=current.WikipediaImport is {State:"Ready"} w?w with{JobId=job.Id}:current.WikipediaImport};return job;
         });
     }
 
@@ -117,7 +119,7 @@ public sealed partial class Workspace
         next=next with{PublicationSequence=checked(prior.PublicationSequence+1)};
         if(ActiveProductPublish.Value is {} operation&&operation.Directory==_store.DirectoryPath&&operation.Library==prior.Id)
             ProductRequire(prior.ProductPublish is {State:"Running",Stage:"Syncing"} own&&own.Id==operation.Job,"El trabajo fue cancelado o sustituido antes del sello.");
-        if(prior.ProductPublish is not {State:"Running",Stage:"Syncing"} job)return next;
+        if(prior.ProductPublish is not {State:"Running",Stage:"Syncing"} job)return AttachWikipediaPublication(prior,next);
         ProductRequire(ActiveProductPublish.Value==new ProductPublishScope(_store.DirectoryPath,prior.Id,job.Id),"Otra operación no puede finalizar este trabajo.");
         ProductUnsealedGuard(prior,job);
         ProductRequire(job.TargetDocumentsSha256==Wire.Id(Wire.Encode(next.Published!.Manifest.Documents)),"La publicación no corresponde al lote guardado.");
@@ -128,10 +130,12 @@ public sealed partial class Workspace
             foreach(var document in next.Published.Manifest.Documents.Where(d=>added.Contains(d.Path)&&!old.Contains(d.ResourceId)))
                 if(EligibleForLibraryRead(next,document))revoked.Remove(document.ResourceId);
         }
-        return next with{Revoked=revoked.Order(StringComparer.Ordinal).ToList(),ProductPublish=job with{Stage="PreparingFigures",PublicationId=next.Published!.Manifest.Id,SealedSequence=next.PublicationSequence}};
+        return AttachWikipediaPublication(prior,next with{Revoked=revoked.Order(StringComparer.Ordinal).ToList(),ProductPublish=job with{Stage="PreparingFigures",PublicationId=next.Published!.Manifest.Id,SealedSequence=next.PublicationSequence}});
     }
     private void GuardProductSynchronization(DocumentLibraryState library)
     {
+        if(library.WikipediaImport is {State:"Ready"} wiki)
+            ProductRequire(library.ProductPublish is {State:"Running"} j&&j.Id==wiki.JobId&&ActiveProductPublish.Value==new ProductPublishScope(_store.DirectoryPath,library.Id,j.Id),"Hay un paquete de Wikipedia pendiente; confirma, reanuda o retira su trabajo.");
         if(library.ProductPublish is not {State:"Running"} job)return;
         ProductRequire(job.Stage=="Syncing"&&ActiveProductPublish.Value==new ProductPublishScope(_store.DirectoryPath,library.Id,job.Id),"Hay un trabajo de publicación guardado; utiliza su reanudación.");
         ProductUnsealedGuard(library,job);

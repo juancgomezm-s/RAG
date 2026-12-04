@@ -3,6 +3,8 @@ using Rag.Web;
 
 if (args[0] == "host") { await TestHost.Run(Path.GetFullPath(args[1]), int.Parse(args[2]), args.Length > 3 ? Path.GetFullPath(args[3]) : null); return; }
 if (args[0] == "figure-host") { await TestHost.Run(Path.GetFullPath(args[1]), int.Parse(args[2]), args.Length > 3 ? Path.GetFullPath(args[3]) : null, true); return; }
+if (args[0] == "import-host") { await ImportHost.Run(Path.GetFullPath(args[1]), int.Parse(args[2]), args.ElementAtOrDefault(3)); return; }
+if (args[0] == "import-suite") { await ImportCases.Run(Path.GetFullPath(args[1])); return; }
 if (args[0] == "figures") { await FigureCases.Run(Path.GetFullPath(args[1])); return; }
 if (args[0] == "real-figures") { await RealCapture.Run(Path.GetFullPath(args[1]), Path.GetFullPath(args[2]), true); return; }
 if (args[0] == "real") { await RealCapture.Run(Path.GetFullPath(args[1]), Path.GetFullPath(args[2])); return; }

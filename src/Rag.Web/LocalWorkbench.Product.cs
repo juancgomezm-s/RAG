@@ -341,13 +341,13 @@ internal sealed partial class LocalWorkbench
     internal Action<string>? ProductPublishCheckpoint {get;set;}
     private string ProductPublishProfile=>Wire.Id(Wire.Encode(_embeddings!.Space));
 
-    private object StartIndexedPublish(ProductPlan plan,bool makeVisible,CancellationToken token)
+    private object StartIndexedPublish(ProductPlan plan,bool makeVisible,CancellationToken token,IDisposable? ownedLease=null,Guid? wikipediaImport=null)
     {
         token.ThrowIfCancellationRequested();
-        var lease=_workspace.HoldDocumentLibraryPublish(_library!);
+        var lease=ownedLease??_workspace.HoldDocumentLibraryPublish(_library!);
         try {
             var job=_workspace.BeginDocumentLibraryPublish(_library!,_librarySource!,plan.PlanId,plan.SourceSha256,
-                ProductPublishProfile,plan.AccessRevision,makeVisible,plan.Add,plan.Update,plan.Remove,token);
+                ProductPublishProfile,plan.AccessRevision,makeVisible,plan.Add,plan.Update,plan.Remove,token,wikipediaImport);
             LaunchProductPublish(job,lease);
             return new{background=true,job=job.Id.ToString("D"),added=job.Added,updated=job.Updated,removed=job.Removed,
                 message="Publicando en segundo plano. Puedes seguir consultando la publicación anterior mientras tanto."};

@@ -51,3 +51,26 @@ incluye en Git. El control Edge comprueba hash PNG, píxeles RGB mediante canvas
 decodificación/tamaño, crédito, permisos, revocación, ausencia de figura y casos no
 confirmados, escritorio/móvil emulado y cero peticiones a Wikimedia. Las dos
 versiones y cambio sólo de imagen se prueban con material propio sintético.
+
+Admisión desde Documentos, sin ZIP ni rutas aportadas del servidor:
+
+```powershell
+dotnet artifacts/bin/Rag.Wikipedia.Tests/Release/net10.0/Rag.IntegrationTests.dll import-suite artifacts/wiki-import-core
+node tests/Rag.Wikipedia.Tests/import-edge.cjs artifacts/wiki-import-edge
+# Opcional: carpeta de entrada ya capturada, con package.json y sus archivos exactos.
+node tests/Rag.Wikipedia.Tests/import-edge.cjs artifacts/wiki-import-real-edge RUTA_PAQUETE
+```
+
+La suite comprueba selección/plan compartido, límites e integridad, rechazo de
+traversal y archivos ajenos, fallo después de crear el sello y antes del reemplazo
+atómico del estado, reanudación del mismo trabajo, idempotencia, conservación de
+la publicación anterior y de la procedencia en publicaciones ordinarias, vista
+previa obsoleta y retirada sin restaurar ACL. Edge usa el selector real de carpeta
+de Documentos, rechaza una copia alterada, fuerza un fallo antes del sello, reanuda
+con el botón existente y consulta desde Preguntar como lector: PNG decodificado,
+huella/dimensiones, revisión, variante y ausencia de peticiones a Wikimedia.
+El selector se maneja por CDP en un perfil propio; no usa el perfil del operador.
+Los permisos usan el predicado del servidor con identidades de ensayo, no una
+cuenta empresarial. La publicación Web está limitada a SQLite; la prueba heredada
+sólo revisa y bloquea la confirmación sin migrar. No se prueba captura online ni
+calidad de embeddings: el proveedor de ensayo es constante y local.

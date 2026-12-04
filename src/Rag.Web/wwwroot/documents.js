@@ -125,6 +125,8 @@
       await render(`Subidos: ${u.value.uploaded.join(", ")}. Revisa la vista previa y publica.`);
     });
     root.append(el("section", { class: "doc-section", "aria-labelledby": "doc-upload-title" }, el("h2", { id: "doc-upload-title", text: "Añadir documentos" }), drop));
+    if (isAdmin && window.renderWikipediaImport) window.renderWikipediaImport({ el, root, status, blocked: unresolved,
+      parentBusy: () => busy || unresolved, setBusy, refresh: render });
 
     // Vista previa única y publicación.
     const planBox = el("section", { class: "doc-section panel doc-plan", "aria-labelledby": "doc-plan-title" }, el("h2", { id: "doc-plan-title", text: "Publicar" }));

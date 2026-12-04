@@ -33,7 +33,7 @@ public static class WikipediaOffline
     public const string Schema = "wikipedia-offline/1";
     public const string FiguresSchema = "wikipedia-offline/2";
     internal const int MaximumBytes = 8 * 1024 * 1024;
-    internal static readonly UTF8Encoding Utf8 = new(false, true);
+    public static readonly UTF8Encoding Utf8 = new(false, true);
     public static string RevisionUrl(long oldId, string anchor, string? linkAnchor = null) =>
         $"https://es.wikipedia.org/w/index.php?oldid={oldId}" + (anchor.Length == 0 ? "" : "#" + (linkAnchor ?? Uri.EscapeDataString(anchor)));
 
@@ -73,7 +73,7 @@ public static class WikipediaOffline
     }
 
     // Re-derive from the captured bytes at seal time: a mutable prepared manifest is not an authority.
-    internal static WikipediaPrepared ValidatePrepared(string manifestFile)
+    public static WikipediaPrepared ValidatePrepared(string manifestFile)
     {
         manifestFile = Paths.Full(manifestFile); Paths.NoLinks(manifestFile);
         var prepared = Wire.Decode<WikipediaPrepared>(Read(manifestFile));
@@ -149,10 +149,10 @@ public static class WikipediaOffline
         return (sections, texts);
     }
 
-    internal static bool Digest(string? value) => value is { Length: 64 } && value.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');
-    internal static string Sha(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
+    public static bool Digest(string? value) => value is { Length: 64 } && value.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');
+    public static string Sha(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
     private static bool SafeText(string? value, int maximum) => !string.IsNullOrWhiteSpace(value) && value.Length <= maximum && !value.Any(char.IsControl);
-    internal static string Child(string root, string relative)
+    public static string Child(string root, string relative)
     {
         Wire.Require(!string.IsNullOrWhiteSpace(relative) && !Path.IsPathRooted(relative) && !relative.Contains(':')
             && !relative.Replace('\\', '/').Split('/').Any(x => x is ".." or "." or ""), "Ruta de captura no admitida.");
@@ -160,7 +160,7 @@ public static class WikipediaOffline
         Wire.Require(Paths.Within(path, root), "La captura sale de la raíz autorizada.");
         Paths.NoLinks(path); return path;
     }
-    internal static byte[] Bytes(string path)
+    public static byte[] Bytes(string path)
     {
         Paths.NoLinks(path);
         Wire.Require((File.GetAttributes(path) & (FileAttributes.ReparsePoint | FileAttributes.Directory)) == 0, "La captura debe ser un archivo regular sin enlaces.");

@@ -244,6 +244,35 @@ internal static class ProductEndpoints
             try { return await Exclusive(http, _ => Task.FromResult(Results.Ok(workbench.ProductVisibility(resourceId, input.Visible.Value)))); }
             catch (KeyNotFoundException) { return Results.NotFound(new { error = "Documento inexistente." }); }
         });
+        app.MapGet("/api/documents/wikipedia", (HttpContext http) => ctx.IsAdmin(http) ? Results.Ok(workbench.WikipediaImportList()) : Forbidden("Solo administración admite paquetes de fuentes."));
+        app.MapGet("/api/documents/wikipedia/{id}", (string id,HttpContext http,CancellationToken token) => ctx.IsAdmin(http) ? Results.Ok(workbench.WikipediaImportPlan(id,token)) : Forbidden("Solo administración ve preparaciones."));
+        app.MapPost("/api/documents/wikipedia/confirm",async(HttpContext http)=>{
+            if(!ctx.IsAdmin(http))return Forbidden("Solo administración confirma paquetes.");
+            var(input,problem)=await Read<WikipediaImportInput>(http);if(problem is not null)return problem;
+            return await Exclusive(http,async token=>Results.Ok(await workbench.ConfirmWikipediaImport(input!,token)));
+        });
+        app.MapPost("/api/documents/wikipedia/discard",async(HttpContext http)=>{
+            if(!ctx.IsAdmin(http))return Forbidden("Solo administración retira preparaciones.");
+            var(input,problem)=await Read<WikipediaImportInput>(http);if(problem is not null)return problem;
+            return await Exclusive(http,token=>Task.FromResult(Results.Ok(workbench.DiscardWikipediaImport(input!.Id??"",token))));
+        });
+        app.MapPost("/api/documents/wikipedia/preview",async(HttpContext http)=>{
+            if(!SameOrigin(http)||!ctx.IsAdmin(http))return Forbidden("Solo administración prepara paquetes desde este origen.");
+            if(http.Request.ContentType?.StartsWith("multipart/form-data;",StringComparison.OrdinalIgnoreCase)!=true)return Results.StatusCode(415);
+            const long maximum=LocalWorkbench.WikipediaUploadMaximumBytes+131072;
+            if(http.Request.ContentLength>maximum)return Results.StatusCode(413);
+            var feature=http.Features.Get<IHttpMaxRequestBodySizeFeature>();if(feature is {IsReadOnly:false})feature.MaxRequestBodySize=maximum;
+            return await Exclusive(http,async token=>{
+                try {
+                    var form=await http.Request.ReadFormAsync(new FormOptions{MultipartBodyLengthLimit=maximum,ValueLengthLimit=1024},token);
+                    Wire.Require(form.Count==0&&form.Files.Count is >0 and <=64&&form.Files.All(f=>f.Name=="files")
+                        &&form.Files.Sum(f=>f.Length)<=LocalWorkbench.WikipediaUploadMaximumBytes,"Paquete fuera del límite de archivos o tamaño.");
+                    var files=new List<WikipediaUploadFile>();
+                    foreach(var file in form.Files){Wire.Require(file.Length is >0 and <=8*1024*1024,"Archivo demasiado grande o vacío.");using var data=new MemoryStream();await file.CopyToAsync(data,token);files.Add(new(file.FileName,data.ToArray()));}
+                    return Results.Ok(workbench.PreviewWikipediaImport(files,token));
+                } catch(Exception e)when(e is JsonException or KeyNotFoundException or FormatException){return Results.BadRequest(new{error="El paquete no tiene el contrato offline admitido o contiene JSON inválido."});}
+            });
+        });
         app.MapPost("/api/documents/upload", async (HttpContext http) =>
         {
             if (!SameOrigin(http)) return Results.StatusCode(StatusCodes.Status403Forbidden);

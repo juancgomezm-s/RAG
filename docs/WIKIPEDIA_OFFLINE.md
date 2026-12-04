@@ -90,8 +90,46 @@ revisión nueva. No se habilita almacenamiento histórico de originales adiciona
 `oldid` identifica la revisión del artículo, pero no congela bytes de plantillas ni
 medios. Por eso se conserva también la huella de la captura HTML/API y del texto.
 No se importa SVG, no se hacen peticiones de medios al consultar y no se reutilizan
-imágenes de otra publicación como sustituto. El asistente visual de ingesta en Web
-sigue pendiente: preparación y sellado se realizan con los comandos anteriores.
+imágenes de otra publicación como sustituto. Los comandos anteriores siguen
+disponibles; la admisión desde Documentos se describe a continuación.
+
+## Admitir un paquete desde Documentos
+
+Un administrador entra en **Documentos → Paquete offline de Wikipedia**, selecciona
+una carpeta local con `package.json` y únicamente los archivos referenciados por
+ese contrato, y pulsa **Revisar paquete**. Se muestran artículos, revisiones,
+secciones, figuras (Original/Miniatura y licencia), avisos y bloqueos. La selección
+envía bytes a una preparación privada; no admite rutas del servidor, URLs ni ZIP.
+La obtención y verificación de las capturas siguen siendo pasos manuales del
+operador. La consulta no visita Wikipedia ni Commons.
+
+Tras revisar la visibilidad de los documentos nuevos, **Confirmar y publicar
+paquete** usa el trabajo durable de publicación existente. Sólo se permite en una
+biblioteca SQLite administrada con perfil de embeddings configurado. En una
+biblioteca heredada se puede revisar el paquete, pero se bloquea la confirmación
+y se enlaza la migración opcional de Administración; nunca se migra al cargar.
+
+Límites de este recorrido: 64 archivos, 24 MiB en total, 8 MiB por archivo, diez
+artículos, ocho secciones publicables, profundidad de cuatro componentes de ruta
+y JSON de hasta 16 niveles. El PNG conserva sus límites más estrictos del contrato
+v2. Se rechazan archivos ajenos, rutas relativas ascendentes, nombres duplicados
+y huellas incorrectas. Hasta 16 preparaciones privadas pueden quedar guardadas.
+
+La publicación anterior sigue disponible mientras se construye la nueva. El
+sello de procedencia, la identidad de publicación y su visibilidad se confirman
+en el mismo reemplazo atómico del estado. Un fallo no hace visible un paquete
+parcial. **Reanudar publicación** retoma el mismo trabajo y su opción original;
+una revocación o cambio de corte invalida la operación, sin restaurar permisos
+anteriores. Para abandonar un trabajo fallido, cancelarlo primero y elegir su
+preparación guardada para **Retirar preparación**. Sólo se retira el lote propio
+no publicado; retirar la preparación de uno ya publicado conserva sus datos.
+
+La admisión es aditiva: una revisión nueva no retira automáticamente versiones
+anteriores del artículo. El operador sigue administrando documentos y permisos
+con los controles existentes. El lector no puede listar preparaciones ni usar
+estas acciones; consulta las fuentes autorizadas desde **Preguntar**. Las
+publicaciones documentales posteriores conservan la procedencia nativa sólo para
+versiones y pasajes cuyo contenido siga coincidiendo exactamente.
 
 ## Figuras nativas: contrato v2
 
