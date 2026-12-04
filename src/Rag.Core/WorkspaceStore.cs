@@ -85,7 +85,25 @@ public sealed partial class WorkspaceStore
         Wire.Require(info.Length <= MaxStateBytes, "El estado supera el tamaño soportado por este incremento.");
         try
         {
-            var envelope = Wire.Decode<Envelope>(File.ReadAllText(StatePath, Encoding.UTF8));
+            // Read the UTF-8 envelope directly: materializing the entire escaped JSON as
+            // UTF-16 first needlessly duplicates large indexed-library manifests on every read.
+            using var stream = new FileStream(StatePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            Wire.Require(stream.Length <= MaxStateBytes, "El estado supera el tamaño soportado por este incremento.");
+            Span<byte> prefix = stackalloc byte[4];
+            var count = stream.ReadAtLeast(prefix, prefix.Length, throwOnEndOfStream: false);
+            stream.Position = 0;
+            // Preserve the BOM encodings accepted by the previous StreamReader-based load.
+            var legacyBom = count >= 2 && (prefix[0] == 0xff && prefix[1] == 0xfe
+                || prefix[0] == 0xfe && prefix[1] == 0xff)
+                || count == 4 && prefix.SequenceEqual(new byte[] { 0, 0, 0xfe, 0xff });
+            Envelope envelope;
+            if (legacyBom)
+            {
+                using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+                envelope = Wire.Decode<Envelope>(reader.ReadToEnd());
+            }
+            else envelope = JsonSerializer.Deserialize<Envelope>(stream, Wire.Json)
+                ?? throw new InvalidDataException("El documento JSON está vacío.");
             Wire.Require(envelope.FormatVersion == 1, "Versión de envoltura no soportada.");
             Wire.Require(Wire.Hash(envelope.Payload) == envelope.Sha256, "Checksum del estado incorrecto; no se reinicia ni se recupera silenciosamente.");
             var state = Wire.Decode<WorkspaceState>(envelope.Payload);

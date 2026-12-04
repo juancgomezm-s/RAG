@@ -288,3 +288,62 @@ El recibo local incluye los comandos de repetición y hashes. Se verificaron
 10 controles de acceso, 157 del índice y 75 de publicación durable. No se cambió
 5079, biblioteca de trabajo, modelos/GPU, red o instalador. F7-H6 sigue parcial;
 el entorno PASOE y la aceptación F2 no forman parte de esta medición.
+
+### Perfil de memoria: lectura del estado (4 de diciembre, segundo corte)
+
+Se repitió el camino Web de publicación con el mismo corpus propio de textos
+distintos (~112 bytes, un fragmento por documento) y embeddings deterministas
+de 1.024 dimensiones. El trabajador de publicación y ese proveedor están dentro
+del PID Web; no hubo trabajador Python para estos TXT. El controlador Node se
+midió aparte (máximo 78 MiB aproximadamente). Se registraron memoria privada,
+residente, heap/fragmentación GC, asignaciones y fases de registro, sincronización
+y sello. No se cambió el GC, el formato, el presupuesto ni los permisos.
+
+El primer coste comprobado fue cargar el JSON escapado completo como UTF-16
+antes de deserializar su envoltura. En el mismo estado congelado de 5.000
+documentos (14.652.088 bytes), una lectura pasó de **151.591.405 a 92.839.283
+bytes asignados: 38,8 % menos**. Ahora se deserializa desde el flujo UTF-8,
+conservando checksum, validación completa, límite, bloqueos y compatibilidad con
+BOM anteriores. La escritura atómica no cambia; no hay caché de estado/ACL.
+La regresión reproducible está en
+[memoria del estado](../tests/Rag.Workspace.Memory.Tests/README.md).
+
+| Medida | Antes | Después |
+| --- | --- | --- |
+| Publicación incremental 1.000 → 5.000 | 198,9 s | 187,7 s |
+| Preguntar a 5.000, p50/p95, n=10 | 1.102 / 1.271 ms | 914 / 1.050 ms |
+| Pico privado observado, incluyendo fases | 1,90 GiB | 2,10 GiB |
+
+Son dos corridas, no un SLA ni una prueba estadística de velocidad. Durante la
+corrida diagnóstica anterior hubo además sondas breves de asignaciones en otro
+proceso; la comparación estricta de asignaciones usa el mismo estado congelado.
+Los percentiles son empíricos por rango más cercano. La reducción de asignaciones
+**no demuestra una reducción del pico privado** ni resuelve toda la retención.
+El GC forzado se usó solo en sondas diagnósticas posteriores, nunca para hacer
+pasar la publicación o ampliar sus guardas.
+
+El intento de 10.000, desde un proceso fresco sobre los 5.000 sintéticos ya
+publicados, volvió a activar la guarda: **2,53 GiB privados**, 1,68 GiB residentes
+y 3.503 MiB físicos libres. Todavía no había generado embeddings nuevos (cero
+documentos/cero bytes asignados por el fixture documental). El crecimiento
+ocurrió entre registro/preparación de sincronización y las lecturas del manifiesto;
+no acredita un límite de SQLite. La atribución de objetos retenidos y el coste
+restante de cargar/validar manifiestos completos siguen pendientes. No se
+comparan esos 2,53 GiB con la corrida anterior de 10.000 como mejora controlada:
+esta continuación comenzó con un proceso nuevo.
+
+Se solicitó cancelar por el API (HTTP200, 781 ms) y se cerró el host propio.
+Un lector fresco verificó 5.000 versiones/fragmentos accesibles y el digest de
+la publicación anterior. Edge real comprobó Documentos, filtro del último,
+Preguntar y cita literal después del reinicio. **Siguen acreditados 5.000;
+10.000 y 50.000 no están acreditados.** El techo técnico de 50.000 no es una
+garantía de recursos en este equipo. No se intentaron 25.000/50.000 ni exceso
+de cuota. Evidencia local: `artifacts/library-memory-20261204`, con mediciones,
+rojo/verde, cancelación, capturas y comandos. 5079 y la biblioteca real permanecen
+intactos; este corte no se desplegó.
+
+Pasaron 18 controles de memoria/compatibilidad, 157 de índice/paridad, 75 de
+publicación durable y 10 de acceso. Edge pasó 6 controles sobre los 5.000
+conservados y 14 sobre PDF, imagen/cita, recuperación y revocación. Se actualizó
+el selector de esa regresión para abrir la cita propia de la ficha, en lugar
+de buscarla entre los pasajes de otra página. No cambió la UI de producto.
