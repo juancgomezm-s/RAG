@@ -6,6 +6,60 @@ un PDF. No descarga nada durante preparación, sellado, búsqueda o lectura de c
 El operador debe conservar el recibo de captura, procedencia y licencia: un JSON
 local y su hash prueban integridad desde la captura, no autenticidad del servidor.
 
+## Capturar revisiones explícitas
+
+```powershell
+dotnet RUTA/Rag.Cli.dll documents wikipedia capture --spec examples/wikipedia-capture-request.json --output NUEVA_CARPETA > recibo-captura.json
+```
+
+El comando obtiene artículos públicos del espacio principal de Wikipedia en
+español, por `oldId` y anclas DOM explícitas. Usa la [API parse por revisión](https://www.mediawiki.org/wiki/API:Parsing_wikitext)
+y contrasta namespace, página y revisión con `query/revisions`; no elige la última
+revisión ni recorre enlaces. El ejemplo contiene una revisión y dos secciones;
+`""` significa introducción. Se conservan sin reescribir los bytes de las respuestas
+de artículos/Commons y de la imagen, sus SHA-256, fecha, atribución y `linkAnchor`
+de la captura. El recibo de stdout contiene las URLs/huellas/tamaños y el JSON
+exacto de la comprobación auxiliar de revisión; guardarlo fuera del paquete.
+
+Por defecto **no descarga multimedia**. Para una miniatura PNG libre explícita,
+añadir al artículo una entrada como ésta (la variante debe existir en esa sección):
+
+```json
+"thumbnail": {
+  "anchor": "",
+  "commonsFile": "USGS WaterCycle Spanish ONLINE 20230302.png",
+  "width": 960
+}
+```
+
+Se admite una miniatura por artículo, ancho de 128 a 1200, ya presente en `src` o
+`srcset` de la sección. Se cotejan archivo/variante/dimensiones con Commons y se
+comprueba licencia admitida **antes** de descargar el PNG. Autor, licencia,
+SHA-1/timestamp del original y hash de los bytes de la miniatura quedan separados.
+No se descarga el original como alternativa ni se sustituye una variante ausente.
+
+La lista se limita a ocho revisiones distintas y ocho secciones en total, 24 MiB
+de paquete, 8 MiB por respuesta JSON de contenido y 32 KiB de comprobación de
+revisión; el medio sigue limitado a 1 MiB/4 MP. Sólo se consulta HTTPS en los hosts
+fijados `es.wikipedia.org`, `commons.wikimedia.org` y, con opción explícita,
+`thumb.wikimedia.org`; sin cookies, login, credenciales ni redirecciones, con TLS
+normal. Se usa un [User-Agent identificable](https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_User-Agent_Policy),
+peticiones seriales espaciadas, hasta tres intentos por recurso (429/5xx, maxlag o
+fallo transitorio), espera Retry-After de hasta cinco segundos (si solicita más,
+se aborta para reintentar más tarde, sin anticipar la petición), 20 segundos por intento y tres
+minutos totales. No es un descargador masivo ni un conector que consulte al responder.
+
+La carpeta de salida debe ser nueva y su contenedora debe existir. Una preparación
+hermana privada se valida con el mismo contrato de Documentos antes de renombrarse
+atómicamente al destino. Un fallo/cancelación no entrega `package.json` en un
+destino parcial ni sustituye un destino existente. La carpeta final contiene
+únicamente el paquete y sus referencias; puede seleccionarse directamente en
+Documentos. No incluir dentro el spec, el recibo ni una carpeta `prepared`.
+
+Las revisiones y anclas se seleccionan explícitamente; no se añade descubrimiento
+automático de artículos o figuras. `oldid` no congela plantillas o medios: una
+captura posterior puede diferir y queda identificada por sus nuevas huellas.
+
 ## Preparar, publicar y sellar
 
 El paquete usa rutas relativas a su archivo. Ejemplo de estructura (sustituir la
@@ -100,8 +154,9 @@ una carpeta local con `package.json` y únicamente los archivos referenciados po
 ese contrato, y pulsa **Revisar paquete**. Se muestran artículos, revisiones,
 secciones, figuras (Original/Miniatura y licencia), avisos y bloqueos. La selección
 envía bytes a una preparación privada; no admite rutas del servidor, URLs ni ZIP.
-La obtención y verificación de las capturas siguen siendo pasos manuales del
-operador. La consulta no visita Wikipedia ni Commons.
+El comando de captura anterior genera esa carpeta sin preparar el paquete a mano;
+el operador sigue eligiendo revisiones/secciones y revisando el plan y sus permisos.
+La consulta no visita Wikipedia ni Commons.
 
 Tras revisar la visibilidad de los documentos nuevos, **Confirmar y publicar
 paquete** usa el trabajo durable de publicación existente. Sólo se permite en una

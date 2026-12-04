@@ -1,6 +1,7 @@
 using Rag.Core;
 using Rag.Web;
 
+if (args[0] == "capture-suite") { await CaptureCases.Run(Path.GetFullPath(args[1])); return; }
 if (args[0] == "host") { await TestHost.Run(Path.GetFullPath(args[1]), int.Parse(args[2]), args.Length > 3 ? Path.GetFullPath(args[3]) : null); return; }
 if (args[0] == "figure-host") { await TestHost.Run(Path.GetFullPath(args[1]), int.Parse(args[2]), args.Length > 3 ? Path.GetFullPath(args[3]) : null, true); return; }
 if (args[0] == "import-host") { await ImportHost.Run(Path.GetFullPath(args[1]), int.Parse(args[2]), args.ElementAtOrDefault(3)); return; }

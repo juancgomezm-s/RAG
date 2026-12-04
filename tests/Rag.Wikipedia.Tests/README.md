@@ -74,3 +74,23 @@ Los permisos usan el predicado del servidor con identidades de ensayo, no una
 cuenta empresarial. La publicación Web está limitada a SQLite; la prueba heredada
 sólo revisa y bloquea la confirmación sin migrar. No se prueba captura online ni
 calidad de embeddings: el proveedor de ensayo es constante y local.
+
+Captura del paquete con transporte controlado (sin red ni corpus de terceros):
+
+```powershell
+dotnet artifacts/bin/Rag.Wikipedia.Tests/Release/net10.0/Rag.IntegrationTests.dll capture-suite artifacts/wiki-capture-core
+```
+
+Comprueba bytes/huellas, ausencia de descarga de medios por defecto, miniatura
+explícita con sección/crédito/licencia, respuesta auxiliar de revisión conservada
+en el recibo, salida exacta aceptada por Documentos y publicación SQLite con cita.
+Incluye reintentos 429/maxlag acotados, redirección, namespace/revisión/sección
+erróneos, exceso de secciones/tamaño, host o licencia ajenos, PNG inválido,
+cancelación y destino existente. Las respuestas y las esperas son controladas;
+esto se distingue de una captura HTTP real.
+
+Prueba real opcional: ejecutar el comando `documents wikipedia capture` con el
+spec explícito documentado y guardar stdout fuera de la carpeta de salida. Después
+pasar esa carpeta como `RUTA_PAQUETE` a `import-edge.cjs`: usa el selector de
+Documentos, vista previa/publicación y Preguntar, no una respuesta fija del CLI.
+No subir las capturas/medios reales ni su estado a Git.

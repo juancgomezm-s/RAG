@@ -114,6 +114,13 @@ public static partial class Program
                 output.WriteLine(Wire.Encode(RunConfluenceSnapshot(parsed, cancellation)));
                 return 0;
             }
+            if (command == "documents wikipedia capture")
+            {
+                parsed.Allow("spec", "output");
+                var request = ReadHypothesisInput<WikipediaCaptureRequest>(parsed.Required("spec"), 65536);
+                output.WriteLine(Wire.Encode(WikipediaCapture.CaptureAsync(request, parsed.Required("output"), cancellation).GetAwaiter().GetResult()));
+                return 0;
+            }
             if (command == "documents wikipedia prepare")
             {
                 parsed.Allow("package", "output");
@@ -1050,6 +1057,7 @@ public static partial class Program
     documents embeddings index --provider perfil-local.json --spec corpus.json [--state DIR]
     documents library sync --library ID --root DIR --provider JSON [--max-documents 8 --python EXE --worker PY --preview-id ID --structured-pdf true --state DIR]
     documents library preview --library ID [--structured-pdf true --state DIR]
+    documents wikipedia capture --spec JSON --output NEW_DIR
     documents wikipedia prepare --package JSON --output NEW_DIR
     documents library seal-wikipedia --library ID --manifest PREPARED/wikipedia.json [--state DIR]
     documents library status [--library ID --state DIR]

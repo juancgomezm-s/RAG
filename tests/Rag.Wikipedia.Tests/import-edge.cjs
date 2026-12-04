@@ -18,7 +18,8 @@ async function stop(p){if(p&&p.exitCode===null&&p.signalCode===null){p.kill();aw
  const view=()=>ev("({text:document.querySelector('.ask-thread').innerText,images:[...document.querySelectorAll('.ask-thread img')].map(i=>({url:i.src,loaded:i.complete&&i.naturalWidth>0})),embedded:!!document.querySelector('.ask-thread iframe,.ask-thread embed,.ask-thread object'),answers:document.querySelectorAll('.ask-answer').length})");
  const session=async()=>{const list=(await api('/api/sessions')).value.items;return (await api('/api/sessions/'+list[0].id)).value;};
  async function reopen(id){await open();await until("document.querySelector('.ask-sessions button')");await ev(`[...document.querySelectorAll('.ask-sessions li')].find(li=>li.dataset.sessionId===${JSON.stringify(id)}).querySelector('button').click();true`);await until("document.querySelector('.ask-turn')");}
- const real=!!process.argv[3],packet=path.join(out,'synthetic-reader','packet');
+ const real=!!process.argv[3],packet=path.join(out,'synthetic-reader','packet'),packageInput=JSON.parse(fs.readFileSync(path.join(packet,'package.json'),'utf8'));
+ const firstFigure=packageInput.articles.flatMap(a=>(a.figures||[]).map(f=>({article:a,figure:f})))[0];
  async function documents(){await cdp('Page.navigate',{url:origin+'/documents.html'});await until("!!document.querySelector('#wiki-package')&&!document.querySelector('#doc-files')?.disabled");}
  async function folder(directory){const doc=await cdp('DOM.getDocument');const node=await cdp('DOM.querySelector',{nodeId:doc.root.nodeId,selector:'#wiki-package'});await cdp('DOM.setFileInputFiles',{nodeId:node.nodeId,files:[directory]});await until("document.querySelector('#wiki-package').files.length>0");}
  const click=label=>ev(`[...document.querySelectorAll('button')].find(b=>b.textContent===${JSON.stringify(label)}).click();true`);
@@ -27,20 +28,22 @@ async function stop(p){if(p&&p.exitCode===null&&p.signalCode===null){p.kill();aw
  await documents();const before=(await api('/test/state')).value;
  check('administrator-enters-existing-Documentos',await ev("!!document.querySelector('#wiki-import-title')&&!!document.querySelector('#doc-plan-title')"));
  // A separate copy of this test's selected packet; never edit the captured original.
- const bad=path.join(out,'bad-packet');fs.cpSync(packet,bad,{recursive:true});const png=path.join(bad,real?'figure.png':'image.png'),b=fs.readFileSync(png);b[b.length-1]^=1;fs.writeFileSync(png,b);
+ const bad=path.join(out,'bad-packet');fs.cpSync(packet,bad,{recursive:true});const png=path.join(bad,firstFigure.figure.file),b=fs.readFileSync(png);b[b.length-1]^=1;fs.writeFileSync(png,b);
  await folder(bad);await click('Revisar paquete');await until("!document.querySelector('#wiki-package').disabled&&document.querySelector('#documents-root [role=status]').textContent.length>0");
  check('tampered-integrity-visible-rejection-no-publication',(await api('/test/state')).value.publication===before.publication&&!await ev("!!document.querySelector('#wiki-plan ul')"));
  await folder(packet);await click('Revisar paquete');await until("!!document.querySelector('#wiki-plan ul')");
  const selected=await ev("document.querySelector('#wiki-preparations').value"),plan=(await api('/api/documents/wikipedia/'+selected)).value;
- check('folder-select-reuses-shared-package-plan',plan.canConfirm&&plan.sections.length===(real?4:2)&&plan.articles.length===(real?3:1));
+ check('folder-select-reuses-shared-package-plan',plan.canConfirm&&plan.sections.length===packageInput.articles.reduce((n,a)=>n+a.anchors.length,0)&&plan.articles.length===packageInput.articles.length);
  check('plan-has-version-sections-variant-and-warnings',await ev("document.querySelector('#wiki-plan').innerText.includes('Miniatura')&&document.querySelector('#wiki-plan').innerText.includes('revisión')&&document.querySelector('#wiki-plan').innerText.includes('sin figura')"));
  fs.writeFileSync(path.join(out,'documentos-plan.png'),Buffer.from((await cdp('Page.captureScreenshot',{format:'png'})).data,'base64'));
  await api('/test/fail',{});await click('Confirmar y publicar paquete');const failed=await waitJob('Failed');
  check('failure-before-seal-preserves-old-publication',(await api('/test/state')).value.publication===before.publication&&(await api('/test/state')).value.documents===1);
  await until("[...document.querySelectorAll('button')].some(b=>b.textContent==='Reanudar publicación'&&!b.disabled)");await click('Reanudar publicación');await waitJob('Done');
  check('normal-durable-resume-publishes-complete-package',(await api('/test/state')).value.documents===1+plan.sections.length);
- const repeated=await api('/api/documents/wikipedia/confirm',{id:selected,visible:true});check('replay-does-not-duplicate-documents',repeated.status===200&&(await api('/test/state')).value.documents===1+plan.sections.length);
- const discarded=await api('/api/documents/wikipedia/discard',{id:selected});check('discard-preparation-keeps-published-data',discarded.status===200&&(await api('/test/state')).value.documents===1+plan.sections.length);
+ // The normal screen refresh also owns the existing product gate. Record and retry only its explicit busy response.
+ async function afterRefresh(url,body){for(let n=0;n<30;n++){const r=await api(url,body);write('last-admin-response.json',{url,...r});if(r.status!==429||r.value?.code!=='busy')return r;await wait(100)}throw Error('Product gate stayed busy');}
+ const repeated=await afterRefresh('/api/documents/wikipedia/confirm',{id:selected,visible:true});check('replay-does-not-duplicate-documents',repeated.status===200&&(await api('/test/state')).value.documents===1+plan.sections.length);
+ const discarded=await afterRefresh('/api/documents/wikipedia/discard',{id:selected});check('discard-preparation-keeps-published-data',discarded.status===200&&(await api('/test/state')).value.documents===1+plan.sections.length);
  await api('/test/reader',{});await cdp('Page.navigate',{url:'about:blank'});await cdp('Page.navigate',{url:origin+'/documents.html'});await until("document.querySelector('#documents-root')?.innerText.includes('no puede')");
  check('reader-has-no-import-controls',!await ev("!!document.querySelector('#wiki-package')"));
  const denied=await api('/api/documents/wikipedia');const deniedConfirm=await api('/api/documents/wikipedia/confirm',{id:selected,visible:true});
@@ -53,7 +56,7 @@ async function stop(p){if(p&&p.exitCode===null&&p.signalCode===null){p.kill();aw
  await until("!!document.querySelector('.ask-wikipedia-figure img')&&document.querySelector('.ask-wikipedia-figure img').complete&&document.querySelector('.ask-wikipedia-figure img').naturalWidth>0");
  const rendered=await ev("(async()=>{const img=document.querySelector('.ask-wikipedia-figure img'),r=await fetch(img.src),b=await r.arrayBuffer();return {width:img.naturalWidth,height:img.naturalHeight,hash:[...new Uint8Array(await crypto.subtle.digest('SHA-256',b))].map(x=>x.toString(16).padStart(2,'0')).join(''),caption:img.closest('figure').innerText}})()");
  check('real-image-rendered-after-staging-removal',rendered.hash===chosen.origin.figure.sha256&&rendered.width===chosen.origin.figure.width&&rendered.height===chosen.origin.figure.height);
- check('citation-original-revision-and-variant',chosen.origin.oldId===(real?176222138:101)&&rendered.caption.includes('Miniatura')&&!await ev("!!document.querySelector('.ask-thread iframe,.ask-thread embed')"));
+ check('citation-original-revision-and-variant',chosen.origin.oldId===firstFigure.article.oldId&&rendered.caption.includes('Miniatura')&&!await ev("!!document.querySelector('.ask-thread iframe,.ask-thread embed')"));
  await ev("document.querySelector('.ask-wikipedia-figure').scrollIntoView({block:'center'});true");fs.writeFileSync(path.join(out,'reader-native-figure.png'),Buffer.from((await cdp('Page.captureScreenshot',{format:'png'})).data,'base64'));
  check('no-query-time-Wikimedia-fetch',wikimediaRequests.length===0);
  write('result.json',{passed:checks.length,browser:await cdp('Browser.getVersion'),origin,syntheticProvider:true,realWikipediaPackage:real,realProductEndpoints:true,viewport:'1365x1000',owned});
