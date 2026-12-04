@@ -483,3 +483,54 @@ por concurrencia y no fue una exposición de contenido.
 aislar el coste restante del manifiesto antes de repetir escala con las mismas
 guardas, sin ocultar las latencias medidas. No se tocó 5079, modelos/GPU,
 biblioteca real, red, migración ni ZIP; no quedó un nuevo worktree.
+
+### Retención: sonda pequeña con inferencia operativa (4 de diciembre)
+
+Con 5079 y Ollama ya operativos se midieron primero 2.890 MiB físicos libres.
+No se repitió 20k. La [sonda reproducible](../tests/Rag.Manifest.Retention.Tests/README.md)
+crea 128 TXT propios, una publicación SQLite y otros 32 documentos, con
+vectores deterministas de 1.024 dimensiones; no usa modelos, GPU ni HTTP. Se
+detiene en el `BeforeStateReplace` ya existente de su propio almacén, durante
+la primera escritura del preflight de `SyncDocumentLibraryCoreAsync` y antes
+de generar embeddings nuevos. Captura solo su proceso, con guardas más
+conservadoras, y luego cancela/reintenta sobre su estado sintético. Pasó ocho
+controles de conservación de la publicación anterior, lector fresco, reintento,
+reutilización y ACL; la versión pública también rechaza salidas existentes o
+fuera de `artifacts` sin crearlas.
+
+Las raíces del volcado después del GC diagnóstico muestran:
+
+| Objeto | Referencia que lo conserva | Tamaño alcanzable en esta muestra |
+| --- | --- | --- |
+| `DocumentLibraryState` anterior | Cierre de `SyncDocumentLibraryCoreAsync`, referencia `registered` | 185.028 bytes |
+| `DocumentLibraryState` de la transacción | `WorkspaceStore.Access` → `WorkspaceState` → diccionario | 185.028 bytes |
+| `WorkspaceStore.StatePayload` | `WorkspaceStore.Save` y sus dos bloques de 64 KiB | 131.640 bytes, con 129.176 bytes UTF-8 de contenido |
+
+Son tamaños transitivamente alcanzables; no sumarlos como gráficas disjuntas.
+Varias rutas a un mismo objeto no significan varias copias adicionales. Las
+direcciones y las pilas completas quedan solo en el recibo local. La ruta de
+código es lectura de `registered`, segunda lectura dentro de `_store.Update`,
+comparación de ambas serializaciones completas y validación/guardado del
+estado. La barrera ocurre **después** de la comparación y puede omitir sus
+asignaciones transitorias.
+
+A la barrera se registraron 117.805.056 bytes privados, 160.821.248 residentes,
+18.159.232 de heap informado y 89.751.552 comprometidos en la información del
+último GC, frente a 368.966.824 bytes asignados acumulados. Después del GC
+diagnóstico: 119.607.296 privados y 18.163.664 de heap informado. La captura
+también toca páginas: el aumento de residente no demuestra una regresión.
+Un total de `dumpheap -stat`, las raíces de SOS, el último GC y la memoria
+privada describen cosas distintas. No se usa GC forzado como optimización.
+
+**Queda demostrada retención en esa ruta del Core, pero no el objeto dominante
+del pico de 2,74 GiB en 20k.** Esta muestra no reproduce la densidad de
+mantenimiento, historial y diario de publicación de la corrida grande. No se
+hizo una corrección de producto ni otro intento al límite. El siguiente perfil
+debe distinguir deserialización/validación, las dos serializaciones de la
+comparación y el guardado, sobre un fixture con ese contrato, cuando haya
+margen de RAM; no ampliar guardas ni descartar ACL para conseguir una cifra.
+
+Evidencia local: `artifacts/manifest-retention-20261204/RECIBO.md`, con fuentes,
+hashes, volcados locales, raíces y cierre de los hijos propios. Se conserva un
+solo Main; no se reinició/modificó 5079 u Ollama. **Siguen verificados 15k con
+fixture; no 20k ni 50k.**
