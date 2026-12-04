@@ -92,6 +92,7 @@ async function showCodeDataLineage(host, params, revision, signal) {
   for(const input of [schema,data,modules,plans])input.addEventListener("change",sync);
   results.addEventListener("change",()=>{++serial;offset=0;from.value=to.value="";nodesHost.replaceChildren();walkHost.replaceChildren();next.disabled=true;sync();});
   controls.append(refresh,workflow,buildInputs,prepare,run,search,walk,previous,next);panel.append(status,controls,nodesHost,walkHost);host.append(panel);await reload();
+  if(catalog?.repositoryReadOnly)return; // Only the verified read routes are exposed for repository snapshots.
   if(!signal.aborted && typeof showCodeBuildJobs === "function") await showCodeBuildJobs(host,params,revision,signal);
   if(!signal.aborted) await showCodeDynamicCalls(host,params,revision,signal);
   if(!signal.aborted) await showCodeLineageRecovery(host,params,revision,signal);

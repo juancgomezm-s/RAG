@@ -6,11 +6,19 @@ namespace Rag.Core;
 public sealed record PortableRootMapping(string Id, string Destination);
 public sealed record PortableRootAccess(string Sid,int Rights);
 public sealed record PortableRootFile(string Path, long Bytes, string Sha256,List<PortableRootAccess> Access);
-public sealed record PortableCodeRoot(string Id, string Original, string? Commit, List<PortableRootFile> Files);
+public sealed record PortableCodeRoot(string Id, string Original, string? Commit, List<PortableRootFile> Files)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? GitSubfolder {get;init;}
+}
 public sealed record PortableCodeSnapshot(string Id, string SourceId, string RootId, AnalysisProfile Profile);
 public sealed record PortableCodeSpace(string RelativeState, List<PortableCodeSnapshot> Snapshots);
 public sealed record PortableManagedScope(string Original,string RelativeState,string ConfigurationSha256);
-public sealed record PortableCodeInventory(List<PortableCodeRoot> Roots, List<PortableCodeSpace> Spaces,List<PortableManagedScope> ManagedScopes);
+public sealed record PortableCodeInventory(List<PortableCodeRoot> Roots, List<PortableCodeSpace> Spaces,List<PortableManagedScope> ManagedScopes)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<PortableRepositoryCatalog>? Repositories {get;init;}
+}
 public sealed record PortableCodeBinding(PortableCodeRoot Root, string Destination);
 public sealed record PortableCodeMount(string LogicalRoot, string PhysicalRoot, string AnalysisState);
 
@@ -82,34 +90,37 @@ public static class PortableCodeRecovery
     }
     internal static PortableCodeInventory Capture(string state,CancellationToken ct)
     {
+        var repositories=PortableRepositoryRecovery.Capture(state,ct);
         var spaces=new List<(string Relative,WorkspaceState State)>();
         var catalogs=new List<(string Relative,WorkspaceState State)>();
-        var candidates=Directory.EnumerateFiles(state,"workspace.json",SearchOption.AllDirectories).Order(StringComparer.Ordinal).ToList();
+        var candidates=Directory.EnumerateFiles(state,"workspace.json",SearchOption.AllDirectories)
+            .Where(f=>!repositories.SelectMany(c=>c.Trees).Any(t=>Paths.Within(f,t.Original))).Order(StringComparer.Ordinal).ToList();
         Wire.Require(candidates.Count<=128,"Demasiados espacios para recuperación portable.");
         foreach(var path in candidates)
         {
             ct.ThrowIfCancellationRequested();var dir=Path.GetDirectoryName(path)!;var rel=Paths.Relative(state,dir);
             var data=WorkspaceStore.OpenReadOnly(dir).Read(s=>s);
-            Wire.Require((data.RepositorySources?.Count??0)==0 && (data.RegisteredRepositorySources?.Count??0)==0,
-                "Los catálogos administrados/materializados requieren un contrato de reubicación adicional; no se copian ni activan.");
+            Wire.Require((data.RepositorySources?.Count??0)==0&&(data.RegisteredRepositorySources?.Count??0)==0||rel=="repository-code"&&repositories.Count==1,
+                "Catálogo fuera del espacio administrado portable.");
             if((data.RegisteredCodeSources?.Count??0)>0)
             { Wire.Require(rel.StartsWith("managed-code/",StringComparison.Ordinal),"Catálogo fuera del ámbito admitido.");catalogs.Add((rel,data)); }
             if(data.Snapshots.Count==0)continue;
             // Document extraction spaces are rebound by the existing library contract, never as code.
-            if(dir!=state && !rel.StartsWith("code-analysis/",StringComparison.Ordinal))
+            if(dir!=state && !rel.StartsWith("code-analysis/",StringComparison.Ordinal)&&!rel.StartsWith("repository-analysis/code-analysis/",StringComparison.Ordinal))
             {
                 Wire.Require(!data.Snapshots.Values.Any(s=>s.Entries.Any(e=>new[]{".p",".w",".i",".cls",".df"}.Contains(Path.GetExtension(e.Path),StringComparer.OrdinalIgnoreCase))),
                     "Análisis de código fuera de code-analysis: requiere un montaje explícito adicional.");
                 continue;
             }
             Wire.Require((data.DocumentLibraries?.Count??0)==0,"Separe el análisis de código del catálogo documental antes de exportar; no se bloquean bibliotecas mixtas silenciosamente.");
-            Wire.Require(data.Snapshots.Values.All(s=>s.RepositorySourceId is null && !s.IsPartial),"El espacio de código debe estar completo y sin catálogo materializado.");
+            Wire.Require(data.Snapshots.Values.All(s=>!s.IsPartial&&(s.RepositorySourceId is null||repositories.SelectMany(c=>c.Trees).Any(t=>t.SourceId==s.RepositorySourceId&&t.Snapshot.Id==s.RepositorySnapshotId&&t.Original==s.Root))),"El espacio de código debe estar completo y sin catálogo materializado.");
             Wire.Require(!data.Tasks.Values.Any(t=>t.State==WorkState.EnCurso),"Detenga los productores de código antes del respaldo.");
             spaces.Add((dir==state?".":rel,data));
         }
         var originals=new List<string>();
         void Add(string root){root=Local(root);if(!originals.Contains(root,StringComparer.OrdinalIgnoreCase))originals.Add(root);}
         foreach(var space in spaces)foreach(var s in space.State.Snapshots.Values)Add(s.Root);
+        foreach(var tree in repositories.SelectMany(c=>c.Trees))Add(tree.Original);
         foreach(var space in spaces)foreach(var s in space.State.Snapshots.Values)foreach(var p in s.Profile.ProPath??[])
         {
             var absolute=Path.IsPathFullyQualified(p)?Local(p):Local(Path.Combine(s.Root,p));
@@ -122,7 +133,11 @@ public static class PortableCodeRecovery
         foreach(var r in originals)
         {
             var files=Files(r,ct,4096-roots.Sum(r=>r.Files.Count),LocalWorkspaceBackup.MaxTotalBytes-roots.Sum(r=>r.Files.Sum(f=>f.Bytes)));
-            roots.Add(new(Wire.Id("portable-root/1",r),r,Commit(r),files));
+            var sameRoot=repositories.SelectMany(c=>c.Trees).Where(t=>t.Original==r).ToList();
+            Wire.Require(sameRoot.Select(t=>(t.Snapshot.Commit,t.Snapshot.ManifestSha256,t.Subfolder)).Distinct().Count()<=1,"La materialización comparte identidades incompatibles.");
+            var tree=sameRoot.FirstOrDefault();
+            if(tree is not null)Wire.Require(PortableRepositoryRecovery.SameFiles(files,tree.Snapshot.Files),"La materialización no coincide con el manifiesto.");
+            roots.Add(new(Wire.Id("portable-root/1",r),r,tree?.Snapshot.Commit??Commit(r),files){GitSubfolder=tree is null?null:tree.Subfolder??""});
         }
         Wire.Require(roots.Sum(r=>r.Files.Count)<=4096&&roots.Sum(r=>r.Files.Sum(f=>f.Bytes))<=LocalWorkspaceBackup.MaxTotalBytes,"Presupuesto agregado de raíces excedido.");
         foreach(var space in spaces)foreach(var s in space.State.Snapshots.Values)
@@ -143,13 +158,13 @@ public static class PortableCodeRecovery
             scopes.Add(new(scope,catalog.Relative,Wire.Hash(Wire.Encode(catalog.State.RegisteredCodeSources))));
         }
         return new(roots,spaces.Select(s=>new PortableCodeSpace(s.Relative,s.State.Snapshots.Values.OrderBy(x=>x.Id,StringComparer.Ordinal)
-            .Select(x=>new PortableCodeSnapshot(x.Id,x.SourceId,roots.Single(r=>r.Original==x.Root).Id,x.Profile)).ToList())).ToList(),scopes);
+            .Select(x=>new PortableCodeSnapshot(x.Id,x.SourceId,roots.Single(r=>r.Original==x.Root).Id,x.Profile)).ToList())).ToList(),scopes){Repositories=repositories.Count==0?null:repositories};
     }
     internal static void Validate(PortableCodeInventory inventory)
     {
         static bool Hash(string? s)=>s is{Length:64}&&s.All(c=>c is >= '0' and <= '9' or >= 'a' and <= 'f');
         Wire.Require(inventory is{Roots:not null,Spaces:not null,ManagedScopes:not null}&&inventory.Roots.Count is >0 and <=32
-            &&inventory.Spaces.Count is >0 and <=128&&inventory.ManagedScopes.Count<=32,"Contrato de raíces incompleto.");
+            &&inventory.Spaces.Count<=128&&(inventory.Spaces.Count>0||inventory.Repositories is{Count:>0})&&inventory.ManagedScopes.Count<=32,"Contrato de raíces incompleto.");
         Wire.Require(inventory.Roots.Select(r=>r.Id).Distinct().Count()==inventory.Roots.Count
             &&inventory.Roots.Select(r=>r.Original).Distinct(StringComparer.OrdinalIgnoreCase).Count()==inventory.Roots.Count
             &&inventory.Spaces.Select(s=>s.RelativeState).Distinct(StringComparer.OrdinalIgnoreCase).Count()==inventory.Spaces.Count,"Raíces o espacios duplicados.");
@@ -162,9 +177,10 @@ public static class PortableCodeRecovery
                     &&f.Access is not null&&f.Access.All(a=>a.Sid.StartsWith("S-",StringComparison.Ordinal)&&a.Sid.Length<=184)),"Recibo de raíz inválido.");
         Wire.Require(inventory.Roots.Sum(r=>r.Files.Count)<=4096&&inventory.Roots.Sum(r=>r.Files.Sum(f=>f.Bytes))<=LocalWorkspaceBackup.MaxTotalBytes,"Presupuesto agregado de raíces excedido.");
         foreach(var space in inventory.Spaces)
-            Wire.Require((space.RelativeState=="."||Paths.SafeRelative(space.RelativeState)&&space.RelativeState.StartsWith("code-analysis/",StringComparison.Ordinal))
+            Wire.Require((space.RelativeState=="."||Paths.SafeRelative(space.RelativeState)&&(space.RelativeState.StartsWith("code-analysis/",StringComparison.Ordinal)||space.RelativeState.StartsWith("repository-analysis/code-analysis/",StringComparison.Ordinal)))
                 &&space.Snapshots is{Count:>0}&&space.Snapshots.Select(s=>s.Id).Distinct().Count()==space.Snapshots.Count
                 &&space.Snapshots.All(s=>Hash(s.Id)&&s.Profile is not null&&inventory.Roots.Any(r=>r.Id==s.RootId)),"Espacio o perfil no declarado.");
+        PortableRepositoryRecovery.Validate(inventory.Repositories,inventory.Roots,inventory.Spaces);
         foreach(var scope in inventory.ManagedScopes)
             Wire.Require(Path.IsPathFullyQualified(scope.Original)&&Paths.SafeRelative(scope.RelativeState)
                 &&scope.RelativeState=="managed-code/"+Wire.Id(scope.Original)&&Hash(scope.ConfigurationSha256),"Ámbito portable inválido.");
@@ -192,11 +208,33 @@ public static class PortableCodeRecovery
         }
         return bindings;
     }
+    private static List<PortableRootFile> DeclaredFiles(string root,List<PortableRootFile> expected,CancellationToken token)
+    {
+        // A working copy can contain other files. They are not imported, read, or added to the analysis scope.
+        var files=new List<PortableRootFile>();
+        foreach(var pin in expected)
+        {
+            token.ThrowIfCancellationRequested();Wire.Require(Paths.SafeRelative(pin.Path)&&!pin.Path.Contains(':'),"Ruta del manifiesto inválida.");
+            var file=Paths.Full(Path.Combine(root,pin.Path));Wire.Require(Paths.Within(file,root),"Escape del manifiesto.");Paths.NoLinks(Path.GetDirectoryName(file)!);
+            var info=new FileInfo(file);Wire.Require(info.Exists&&(info.Attributes&(FileAttributes.Directory|FileAttributes.ReparsePoint))==0&&info.Length==pin.Bytes,"Falta o cambió un archivo del manifiesto.");
+            files.Add(new(pin.Path,info.Length,Hash(file),Access(file)));
+        }
+        return files;
+    }
+    internal static void VerifyBinding(PortableCodeBinding binding,CancellationToken ct)=>Verify(binding,ct);
     private static void Verify(PortableCodeBinding binding,CancellationToken ct)
     {
         var root=Local(binding.Destination);
-        Wire.Require(Commit(root)==binding.Root.Commit,"El repositorio/commit del destino no coincide; no se sustituye.");
-        Wire.Require(Wire.Encode(Files(root,ct,binding.Root.Files.Count,binding.Root.Files.Sum(f=>f.Bytes)))==Wire.Encode(binding.Root.Files),"La raíz destino cambió o sus huellas/ACL no coinciden; reponga la copia exacta y revise permisos localmente.");
+        Wire.Require(Directory.Exists(root),"Falta la raíz externa autorizada; reponga la copia local exacta antes de restaurar o consultar.");
+        var gitRoot=root;
+        if(binding.Root.GitSubfolder is {Length:>0} subfolder)
+        {
+            Wire.Require(Paths.SafeRelative(subfolder),"Subcarpeta Git inválida.");foreach(var part in subfolder.Split('/'))gitRoot=Path.GetDirectoryName(gitRoot)??throw new InvalidOperationException("Falta raíz Git.");
+            Wire.Require(string.Equals(Paths.Full(Path.Combine(gitRoot,subfolder)),root,StringComparison.OrdinalIgnoreCase),"La subcarpeta Git no corresponde al origen.");
+        }
+        Wire.Require(Commit(gitRoot)==binding.Root.Commit,"El repositorio/commit del destino no coincide; no se sustituye.");
+        var observed=binding.Root.GitSubfolder is null?Files(root,ct,binding.Root.Files.Count,binding.Root.Files.Sum(f=>f.Bytes)):DeclaredFiles(root,binding.Root.Files,ct);
+        Wire.Require(Wire.Encode(observed)==Wire.Encode(binding.Root.Files),"La raíz destino cambió o sus huellas/ACL no coinciden; reponga la copia exacta y revise permisos localmente.");
     }
     internal static void Install(string stage,PortableCodeInventory inventory,List<PortableCodeBinding> bindings)
     {
@@ -204,7 +242,7 @@ public static class PortableCodeRecovery
         foreach(var workspace in Directory.EnumerateFiles(stage,"workspace.json",SearchOption.AllDirectories))
         {
             var dir=Path.GetDirectoryName(workspace)!;var relative=dir==stage?".":Paths.Relative(stage,dir);
-            if(relative=="."||relative.StartsWith("code-analysis/",StringComparison.Ordinal))
+            if(relative=="."||(relative.StartsWith("code-analysis/",StringComparison.Ordinal)||relative.StartsWith("repository-analysis/code-analysis/",StringComparison.Ordinal)))
                 Wire.Require(WorkspaceStore.OpenReadOnly(dir).Read(s=>s.Snapshots.Count)==0||inventory.Spaces.Any(s=>s.RelativeState==relative),"Análisis sin declaración portable.");
         }
         foreach(var space in inventory.Spaces)
@@ -219,6 +257,9 @@ public static class PortableCodeRecovery
             var dir=Paths.Full(Path.Combine(stage,scope.RelativeState));Wire.Require(Paths.Within(dir,stage),"Escape de catálogo.");
             Wire.Require(WorkspaceStore.OpenReadOnly(dir).Read(s=>Wire.Hash(Wire.Encode(s.RegisteredCodeSources)))==scope.ConfigurationSha256,"Cambió el catálogo o su perfil.");
         }
+        PortableRepositoryRecovery.Install(stage,inventory,bindings);
+        var repositorySpaces=inventory.Spaces.Where(s=>s.RelativeState.StartsWith("repository-analysis/",StringComparison.Ordinal)).Select(s=>s.RelativeState["repository-analysis/".Length..]).ToList();
+        if(repositorySpaces.Count>0)File.WriteAllText(Path.Combine(stage,"repository-analysis",Index),Wire.Encode(new BoundIndex(Format,repositorySpaces,[])),new System.Text.UTF8Encoding(false));
         if(inventory.Spaces.Count>0)File.WriteAllText(Path.Combine(stage,Index),Wire.Encode(new BoundIndex(Format,inventory.Spaces.Select(s=>s.RelativeState).ToList(),inventory.ManagedScopes)),new System.Text.UTF8Encoding(false));
     }
     private static bool Matches(WorkspaceState state,PortableCodeSpace space,List<PortableCodeBinding> bindings)=>state.Snapshots.Count==space.Snapshots.Count && space.Snapshots.All(pin=>state.Snapshots.TryGetValue(pin.Id,out var snapshot)

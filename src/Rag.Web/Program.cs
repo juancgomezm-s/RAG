@@ -634,7 +634,9 @@ if (repositoryCode is { } repositories)
     app.MapPost("/api/repository-code/{source}/confirm", (string source, HttpContext http) =>
         OperateLibrary<RepositoryCodeConfirmInput>(http, (input, token) =>
             Task.Run(() => Results.Ok(repositories.Confirm(source, input, token)), token), serialize: false));
-    MapCodeRoutes(app.MapGroup("/api/repository-code/{source}/snapshots/{repositorySnapshot}/code"), inventoryWritable: true);
+    var repositoryRoutes=app.MapGroup("/api/repository-code/{source}/snapshots/{repositorySnapshot}/code");
+    MapCodeRoutes(repositoryRoutes, inventoryWritable: true);
+    MapReadOnlyLineageRoutes(repositoryRoutes);
 }
 app.MapGet("/api/reviews", () => workbench.Reviews());
 DocumentKnowledgeEndpoints.Map(app, knowledgeWorkspace, knowledgeEnabled);
@@ -1084,6 +1086,16 @@ void MapCodeRoutes(RouteGroupBuilder group, bool inventoryWritable = true)
     group.MapPost("/retry", retry);
 }
 
+void MapReadOnlyLineageRoutes(RouteGroupBuilder group)
+{
+    const string lineage="/revisions/{id}/lineage";
+    group.MapGet(lineage, (HttpContext http, string id, long generation) => Code(http, (w, c) => w.LineageCatalog(id, generation, c)));
+    group.MapGet(lineage + "/{resultId}/nodes", (HttpContext http, string id, string resultId, long generation, string? q, int? offset, int? take) =>
+        Code(http, (w, c) => w.LineageNodes(id, generation, resultId, q, offset ?? 0, take ?? 50, c)));
+    group.MapGet(lineage + "/{resultId}/walk", (HttpContext http, string id, string resultId, long generation, string from, string? to, string? direction, int? maxDepth, CancellationToken cancellation) =>
+        Code(http, (w, c) => w.LineageWalk(id, generation, resultId, from, to, direction ?? "outgoing", maxDepth ?? 20, c, cancellation)));
+}
+
 void MapManagedExplorationRoutes(RouteGroupBuilder group)
 {
     const string exploration = "/revisions/{id}/exploration";
@@ -1202,11 +1214,7 @@ void MapManagedExplorationRoutes(RouteGroupBuilder group)
     group.MapPost("/revisions/{id}/lineage-tasks/retry-batch",(HttpContext http,string id)=>OperateLibrary<CodeLineageBatchRetry>(http,
         (input,token)=>Task.Run(()=>Results.Ok(Code(http,(w,c)=>w.RetryLineageBatch(id,input,c,token),writing:true)),token)));
     const string lineage = "/revisions/{id}/lineage";
-    group.MapGet(lineage, (HttpContext http, string id, long generation) => Code(http, (w, c) => w.LineageCatalog(id, generation, c)));
-    group.MapGet(lineage + "/{resultId}/nodes", (HttpContext http, string id, string resultId, long generation, string? q, int? offset, int? take) =>
-        Code(http, (w, c) => w.LineageNodes(id, generation, resultId, q, offset ?? 0, take ?? 50, c)));
-    group.MapGet(lineage + "/{resultId}/walk", (HttpContext http, string id, string resultId, long generation, string from, string? to, string? direction, int? maxDepth, CancellationToken cancellation) =>
-        Code(http, (w, c) => w.LineageWalk(id, generation, resultId, from, to, direction ?? "outgoing", maxDepth ?? 20, c, cancellation)));
+    MapReadOnlyLineageRoutes(group);
     group.MapPost(lineage + "/inputs", (HttpContext http, string id) => OperateLibrary<CodeLineageInputs>(http,
         (input, token) => Task.Run(() => Results.Ok(Code(http, (w, c) => w.BuildLineageInputs(id, input, c, token), writing: true)), token)));
     group.MapPost(lineage + "/prepare", (HttpContext http, string id) => OperateLibrary<CodeLineagePrepare>(http,

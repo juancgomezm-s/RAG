@@ -122,6 +122,8 @@ public sealed class RepositorySourceCatalog
         Wire.Require(_configured.Count <= 16, "El catálogo admite hasta 16 repositorios configurados.");
         _handler = handler;
         _credentials = credentials;
+        Wire.Require(!PortableRepositoryRecovery.IsMounted(_store.DirectoryPath)||!allowNetwork&&handler is null,
+            "El catálogo recuperado sólo admite lectura local; no active sincronización sobre dependencias externas.");
         _allowNetwork = allowNetwork;
         _repositoryRoot = ResolveRepositoryRoot(repositoryRoot);
         _sourceLockRoot = Path.Combine(_store.DirectoryPath, "source-locks");
@@ -995,11 +997,12 @@ public sealed class RepositorySourceCatalog
         Wire.Require(state.RegistrationSha256 == Binding(entry, revision), "Cambió la autorización del repositorio. Usa un identificador nuevo.");
 
     private string SourceRoot(string id) => Path.Combine(_repositoryRoot, id);
-    private string Tree(string id, RepositorySnapshot snapshot) => Path.Combine(SourceRoot(id),
+    private string Tree(string id, RepositorySnapshot snapshot) => PortableRepositoryRecovery.Resolve(_store.DirectoryPath,id,snapshot)??Path.Combine(SourceRoot(id),
         snapshot.TreeDirectory ?? (snapshot.ConfigurationRevision == 1 ? snapshot.Commit : snapshot.Id));
 
     private void Materialize(string id, RepositorySnapshot snapshot, List<RepositoryFile> files, CancellationToken token)
     {
+        Wire.Require(!PortableRepositoryRecovery.IsMounted(_store.DirectoryPath),"No se rematerializan dependencias de un catálogo recuperado.");
         var root = SourceRoot(id);
         var destination = Tree(id, snapshot);
         Paths.NoLinks(destination);
@@ -1029,6 +1032,7 @@ public sealed class RepositorySourceCatalog
     {
         Wire.Require(IsCommit(snapshot.Commit) && snapshot.ManifestSha256 == Wire.Hash(Wire.Encode(snapshot.Files)),
             "El manifiesto del repositorio no es válido.");
+        var mounted=PortableRepositoryRecovery.Resolve(_store.DirectoryPath,id,snapshot);if(mounted is not null)return;
         var root = Tree(id, snapshot);
         Paths.NoLinks(root);
         Wire.Require(Directory.Exists(root), "Falta el árbol del repositorio.");

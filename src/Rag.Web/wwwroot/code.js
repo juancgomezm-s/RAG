@@ -707,7 +707,7 @@ function codeRevisionView(revision, params, page) {
   if (isManagedExploration(params)) panel.append(codeLink("Mantener esquemas .df", { source: params.source, revision: revision.id,
     schemas: 1, configuration: params.configuration, sourceRevision: params.sourceRevision, profileRevision: params.profileRevision }));
 
-  if (isManagedExploration(params)) panel.append(codeLink("Explorar linaje de datos", { source: params.source, revision: revision.id,
+  if (isManagedExploration(params) || /^repo:/.test(params.source ?? "")) panel.append(codeLink("Explorar linaje de datos", { source: params.source, revision: revision.id,
     lineage: 1, configuration: params.configuration, sourceRevision: params.sourceRevision, profileRevision: params.profileRevision }));
 
   if (isManagedExploration(params)) panel.append(codeLink("Preguntar por un item de menú", { source: params.source, revision: revision.id,

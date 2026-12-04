@@ -92,7 +92,7 @@ los bloqueos/huellas no sustituyen un snapshot del sistema ni descartan ABA.
   Biblioteca o un servicio externo.
 - Se conservan borradores de conectores y perfiles sin rutas no soportadas. No se activan
   proveedores ni se acredita una conexión real al restaurar sus preferencias.
-- Se bloquean publicaciones pendientes/activas, catálogos de repositorios materializados y comprobantes
+- Se bloquean publicaciones pendientes/activas, catálogos sin dependencias verificables y comprobantes
   de migración que ligan su reversión a la raíz anterior. No se transforma un rollback
   histórico ni se simula una recuperación integral de esas áreas.
 - Red habilitada en preferencias requiere reautorización local; no se migra ni activa
@@ -168,7 +168,7 @@ agregados de código para verificación, además del límite de manifiesto de 1 
 Se verifica el conjunto completo en las lecturas recuperadas: no es un montaje para
 corpus grandes o archivos mutables. Mantener las raíces sin escritores durante el
 respaldo/restauración; un cambio posterior se rechaza al leer, no se oculta con caché.
-No se admiten gitfiles/worktrees, catálogos remotos materializados, revisiones históricas
+No se admiten gitfiles/worktrees, revisiones históricas
 con bytes ya ausentes, uploads de código fuera del ámbito soportado, ni mezclar análisis
 y catálogo documental en el mismo workspace. El preflight explica el bloqueo, en vez
 de trasladar parcialmente esas áreas. Reexportar un análisis ya montado requiere un
@@ -181,3 +181,53 @@ comprueban integridad, no autentican al emisor. La prueba es de dos rutas del mi
 equipo: otro equipo físico, otros SIDs y runtimes siguen pendientes.
 
 Prueba de código: [arnés de raíces ABL](../tests/Rag.Portable.Code.Tests/README.md).
+
+
+## Catálogos materializados: metadatos portables y dependencias externas (v3)
+
+`rag-portable-library/3` conserva `repository-code` (registro, perfiles, historial,
+selección y manifiestos) y los análisis anclados de `repository-analysis`. Los
+árboles publicados se excluyen explícitamente del ZIP de estado: no se copian ni
+se clonan repositorios para recuperar. Tampoco se incluyen `.git`, credenciales,
+variables de entorno ni objetos Git. Las referencias opacas `RAG_REPO_…` pueden
+conservarse como nombres; sus valores deben aprovisionarse por separado.
+
+Cada snapshot publicado debe tener análisis ligado a su identidad exterior y una
+materialización original íntegra. Si falta ese anclaje, hay un preview pendiente,
+un árbol huérfano, una publicación no confirmada o versiones incompatibles sobre
+la misma raíz, el preflight falla con diagnóstico; no reconstruye esa relación.
+El contrato anterior de raíces locales v2 y el documental v1 siguen disponibles.
+
+Los mapas `--root-map` usan los IDs de `code.roots` del preview. En v3 el destino
+es una copia Git **ya existente** cuyo HEAD coincide con el commit del catálogo.
+Si el origen declara `Subfolder`, apuntar a esa subcarpeta dentro de la copia Git;
+el preflight verifica que su raíz Git y su ruta relativa coincidan. Se comprueban
+bytes/SHA-256 y ACL de todos los archivos del manifiesto. Los archivos de la copia
+que no pertenecen al manifiesto se ignoran y nunca se incorporan al análisis ni a
+sus citas: no se amplía el alcance por disponer del repositorio completo.
+
+La identidad no depende de la ruta de la máquina. Se conservan las huellas y
+referencias de cada snapshot, revisión de configuración/perfil y PROPATH; las
+citas leen los archivos autorizados del destino. No se sustituyen versiones ni se
+interpreta esa lectura como ejecución del programa en el equipo nuevo.
+
+Después de restaurar, arrancar con la misma compilación y el catálogo local
+existente mediante `--repository-catalog`. Si los registros ya están persistidos,
+un JSON local `[]` permite cargarlos sin duplicarlos; las listas de instancias
+Bitbucket Server que requiera el perfil siguen siendo configuración explícita del
+operador. No activar `--enable-repository-sync`: el catálogo recuperado rechaza
+sincronización/red y rematerialización sobre sus dependencias. No existe una ruta
+de escritura de linaje para snapshots de repositorio en este corte.
+
+La Web reutiliza **Código → Explorar linaje de datos** y el visor de citas, sólo
+con las rutas de lectura existentes. La retirada de una fuente, un perfil no
+vigente o la falta de permiso bloquean la lectura, también por enlace guardado.
+Un commit alterno, un archivo declarado cambiado o ausente, ACL distintas o una
+raíz omitida impiden instalar o abrir el expediente. La reversión sólo retira el
+estado recuperado; las copias Git externas quedan intactas.
+
+No se admiten bare repos, gitfiles/worktrees ni árboles históricos cuyos bytes no
+estén disponibles en copias autorizadas separadas. No se prueba acceso al servidor
+Git, origen remoto, licencia de un corpus ni credenciales de producción. Las
+huellas verifican integridad, no autentican al custodio. No hay reindexación ni
+migración automática. Prueba reproducible: [catálogos portables](../tests/Rag.Portable.Repositories.Tests/README.md).

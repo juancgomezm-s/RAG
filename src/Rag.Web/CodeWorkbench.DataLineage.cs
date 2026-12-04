@@ -36,7 +36,8 @@ internal sealed partial class CodeWorkbench
         var plans = _workspace.DataLineagePlans().Where(v => moduleIds.Contains(v.Result.ModuleMapId)).Select(v => v.Result).ToList();
         var planIds = plans.Select(p => p.Id).ToHashSet(StringComparer.Ordinal);
         var results = _workspace.DataLineageResults().Where(v => planIds.Contains(v.Result.PlanId)).Select(v => v.Result).ToList();
-        return new { snapshotId, generation, profileId = selected.Snapshot.Profile.Fingerprint, readOnly = _readOnlyAnalysis || selected.Snapshot.IsPartial,
+        return new { snapshotId, generation, profileId = selected.Snapshot.Profile.Fingerprint, readOnly = _readOnlyAnalysis || selected.Snapshot.IsPartial || _repositoryConfiguration?.RepositorySourceId is not null,
+            repositoryReadOnly = _repositoryConfiguration?.RepositorySourceId is not null,
             schemaPaths = selected.Snapshot.Entries.Where(e => e.State == EntryState.Incluida && !e.IsDirectory && Path.GetExtension(e.Path).Equals(".df", StringComparison.OrdinalIgnoreCase))
                 .Select(e => e.Path).Order(StringComparer.Ordinal).Take(100).ToList(),
             schemaTotal = selected.Snapshot.Entries.Count(e => e.State == EntryState.Incluida && !e.IsDirectory && Path.GetExtension(e.Path).Equals(".df", StringComparison.OrdinalIgnoreCase)),
