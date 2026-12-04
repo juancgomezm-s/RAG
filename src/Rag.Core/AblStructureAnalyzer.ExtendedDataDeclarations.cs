@@ -40,8 +40,14 @@ public sealed partial class AblStructureAnalyzer
                 while(p<s.Length-1&&Is(s[p],"FIELD"))
                 {
                     var start=p++;if(!Simple(p))return Reject();var field=s[p++].Value;
-                    if(!fields.Add(field)||p>=s.Length-1||!Is(s[p++],"AS")||!Simple(p)||!FieldTypes.Contains(s[p].Value))return Reject();
-                    var type=s[p++].Value;var options=new List<AblDataOption>();var seen=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    if(!fields.Add(field)||p>=s.Length-1)return Reject();
+                    var options=new List<AblDataOption>();var seen=new HashSet<string>(StringComparer.OrdinalIgnoreCase);var fieldTargets=new List<string>();string type;
+                    if(fieldLike&&Is(s[p],"LIKE"))
+                    {
+                        var at=p++;if(p>=s.Length-1||s[p].Kind!="word"||!AblDataAnalyzer.Name(s[p].Value))return Reject();var value=s[p++];
+                        type="LIKE";fieldTargets.Add(value.Value);options.Add(new("LIKE",value.Value,value.Kind,Span(s[at..p])));seen.Add("LIKE");
+                    }
+                    else {if(!Is(s[p++],"AS")||!Simple(p)||!FieldTypes.Contains(s[p].Value))return Reject();type=s[p++].Value;}
                     while(p<s.Length-1&&!Is(s[p],"FIELD")&&!Is(s[p],"INDEX"))
                     {
                         cancellation.ThrowIfCancellationRequested();if(s[p].Kind!="word")return Reject();var optionStart=p;var option=s[p++].Value.ToUpperInvariant();
@@ -59,7 +65,7 @@ public sealed partial class AblStructureAnalyzer
                         else return Reject();
                         options.Add(new(option,value.Value,value.Kind,Span(s[optionStart..p])));
                     }
-                    children.Add(Child(field,AblDataDeclarationKind.Field,start,p) with {TypeName=type,Options=options.Count==0?null:options});Reserve();
+                    children.Add(Child(field,AblDataDeclarationKind.Field,start,p,fieldTargets) with {TypeName=type,Options=options.Count==0?null:options});Reserve();
                 }
                 if(fields.Count==0)return Reject();
                 var indexNames=new HashSet<string>(StringComparer.OrdinalIgnoreCase);var hasPrimary=false;

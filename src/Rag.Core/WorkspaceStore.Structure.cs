@@ -5,6 +5,7 @@ public sealed partial class WorkspaceStore
     private static bool StructureProducer(string kind, string version, bool map) => version switch
     {
         AblStructureAnalyzer.Version => kind == (map ? AblStructureAnalyzer.MapKind : AblStructureAnalyzer.ExtractKind),
+        AblStructureAnalyzer.PreviousV8Version => kind == (map ? AblStructureAnalyzer.PreviousV8MapKind : AblStructureAnalyzer.PreviousV8ExtractKind),
         AblStructureAnalyzer.PreviousV7Version => kind == (map ? AblStructureAnalyzer.PreviousV7MapKind : AblStructureAnalyzer.PreviousV7ExtractKind),
         AblStructureAnalyzer.PreviousV6Version => kind == (map ? AblStructureAnalyzer.PreviousV6MapKind : AblStructureAnalyzer.PreviousV6ExtractKind),
         AblStructureAnalyzer.PreviousV5Version => kind == (map ? AblStructureAnalyzer.PreviousV5MapKind : AblStructureAnalyzer.PreviousV5ExtractKind),
@@ -19,13 +20,15 @@ public sealed partial class WorkspaceStore
         foreach (var (id, result) in state.StructureUnits)
         {
             Wire.Require(id == result.Id && state.Tasks.ContainsKey(result.TaskId) && state.AblUnits.ContainsKey(result.LexicalResultId), "Estructura sin productor/entrada textual.");
-            Wire.Require(result.AdapterVersion is AblStructureAnalyzer.Version or AblStructureAnalyzer.PreviousV7Version or AblStructureAnalyzer.PreviousV6Version || result.Analysis.DataDeclarations is null, "Historical structure cannot claim typed data.");
-            Wire.Require(result.AdapterVersion is AblStructureAnalyzer.Version or AblStructureAnalyzer.PreviousV7Version||(result.Analysis.DataDeclarations??[]).All(d=>d.Kind is not (AblDataDeclarationKind.BeforeTable or AblDataDeclarationKind.Index or AblDataDeclarationKind.DataRelation)
+            Wire.Require(result.AdapterVersion is AblStructureAnalyzer.Version or AblStructureAnalyzer.PreviousV8Version or AblStructureAnalyzer.PreviousV7Version or AblStructureAnalyzer.PreviousV6Version || result.Analysis.DataDeclarations is null, "Historical structure cannot claim typed data.");
+            Wire.Require(result.AdapterVersion is AblStructureAnalyzer.Version or AblStructureAnalyzer.PreviousV8Version or AblStructureAnalyzer.PreviousV7Version||(result.Analysis.DataDeclarations??[]).All(d=>d.Kind is not (AblDataDeclarationKind.BeforeTable or AblDataDeclarationKind.Index or AblDataDeclarationKind.DataRelation)
                 &&d.Options is null&&d.IndexFields is null&&d.RelationFields is null),"Historical structure cannot claim /7 data clauses.");
             var task = state.Tasks[result.TaskId]; var lexical = state.AblUnits[result.LexicalResultId];
-            Wire.Require(result.AdapterVersion == AblStructureAnalyzer.Version || result.Analysis.Declarations.All(d => d.TargetKind is null),
+            Wire.Require(result.AdapterVersion is AblStructureAnalyzer.Version or AblStructureAnalyzer.PreviousV8Version || result.Analysis.Declarations.All(d => d.TargetKind is null),
                 "Historical structure cannot claim explicit temporal buffer targets.");
-            Wire.Require(result.AdapterVersion is AblStructureAnalyzer.Version or AblStructureAnalyzer.PreviousV7Version or AblStructureAnalyzer.PreviousV6Version or AblStructureAnalyzer.PreviousV5Version || result.Analysis.Declarations.All(d => d.DeclaringClass is null),
+            Wire.Require(result.AdapterVersion == AblStructureAnalyzer.Version || (result.Analysis.DataDeclarations ?? []).All(d => d.TypeName != "LIKE" && d.Options?.Any(o => o.Kind == "LIKE" && d.Kind == AblDataDeclarationKind.Field) != true),
+                "Historical structure cannot claim FIELD LIKE metadata.");
+            Wire.Require(result.AdapterVersion is AblStructureAnalyzer.Version or AblStructureAnalyzer.PreviousV8Version or AblStructureAnalyzer.PreviousV7Version or AblStructureAnalyzer.PreviousV6Version or AblStructureAnalyzer.PreviousV5Version || result.Analysis.Declarations.All(d => d.DeclaringClass is null),
                 "Historical structure cannot claim class member metadata.");
             Wire.Require(StructureProducer(task.Kind, result.AdapterVersion, false) && task.SnapshotId == result.SnapshotId && task.ProfileId == result.ProfileId
                 && task.Generation == result.Generation && task.UnitPath == result.UnitPath && result.Attempt >= 1 && result.Attempt <= task.Attempts

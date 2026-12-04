@@ -260,6 +260,10 @@ public sealed partial class Workspace
         foreach (var declaration in draft.Declarations.Where(d => d.TargetKind is not null))
             Wire.Require(declaration.TargetKind == "TemporaryTable" && declaration.Kind == AblDeclarationKind.Buffer
                 && (declaration.TargetName is null || AblDynamicAnalyzer.Simple(declaration.TargetName)), "Invalid explicit temporal buffer target.");
+        foreach (var field in typed.Values.Where(d => d.TypeName == "LIKE"))
+            Wire.Require(field.Kind == AblDataDeclarationKind.Field && field.TargetNames.Count == 1 && AblDataAnalyzer.Name(field.TargetNames[0])
+                && field.Options?.Count(o => o.Kind == "LIKE" && o.ValueKind == "word" && o.Value == field.TargetNames[0]) == 1,
+                "FIELD LIKE requires nominal syntax provenance; LIKE is not its effective type.");
         foreach (var call in draft.Calls)
         {
             Wire.Require(Scope(call.ScopeId), "Llamada con Ã¡mbito inexistente.");

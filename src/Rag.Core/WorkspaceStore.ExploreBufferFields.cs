@@ -23,7 +23,7 @@ public sealed partial class WorkspaceStore
             var structureId = BufferFieldStructureId(state, graph);
             Wire.Require(state.StructureMaps.ContainsKey(structureId), "Productor BUFFER-FIELD sin estructura seleccionada.");
             var structure = state.StructureMaps[structureId];
-            Wire.Require(structure.AdapterVersion is AblStructureAnalyzer.Version or AblStructureAnalyzer.PreviousV7Version or AblStructureAnalyzer.PreviousV6Version or AblStructureAnalyzer.PreviousV5Version or AblStructureAnalyzer.PreviousV4Version or AblStructureAnalyzer.PreviousV3Version or AblStructureAnalyzer.PreviousVersion,
+            Wire.Require(structure.AdapterVersion is AblStructureAnalyzer.Version or AblStructureAnalyzer.PreviousV8Version or AblStructureAnalyzer.PreviousV7Version or AblStructureAnalyzer.PreviousV6Version or AblStructureAnalyzer.PreviousV5Version or AblStructureAnalyzer.PreviousV4Version or AblStructureAnalyzer.PreviousV3Version or AblStructureAnalyzer.PreviousVersion,
                 "Productor BUFFER-FIELD sin estructura v2 seleccionada.");
             Wire.Require(state.DataMaps.ContainsKey(graph.DataMapId), "Productor BUFFER-FIELD sin mapa de datos del grafo.");
             var data = state.DataMaps[graph.DataMapId];

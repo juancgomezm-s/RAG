@@ -79,7 +79,7 @@ public sealed partial class WorkspaceStore
                 && task.SnapshotId == result.SnapshotId && task.ProfileId == result.ProfileId && task.Generation == result.Generation
                 && task.UnitPath == result.UnitPath && result.Attempt >= 1 && result.Attempt <= task.Attempts
                 && Workspace.DependencyIdentity(task, [structure.TaskId], legacy && structure.AdapterVersion == AblStructureAnalyzer.LegacyVersion, result.UnitPath)
-                && (legacy || structure.AdapterVersion is AblStructureAnalyzer.Version or AblStructureAnalyzer.PreviousV7Version or AblStructureAnalyzer.PreviousV6Version or AblStructureAnalyzer.PreviousV5Version or AblStructureAnalyzer.PreviousV4Version or AblStructureAnalyzer.PreviousV3Version or AblStructureAnalyzer.PreviousVersion)
+                && (legacy || structure.AdapterVersion is AblStructureAnalyzer.Version or AblStructureAnalyzer.PreviousV8Version or AblStructureAnalyzer.PreviousV7Version or AblStructureAnalyzer.PreviousV6Version or AblStructureAnalyzer.PreviousV5Version or AblStructureAnalyzer.PreviousV4Version or AblStructureAnalyzer.PreviousV3Version or AblStructureAnalyzer.PreviousVersion)
                 && structure.SnapshotId == result.SnapshotId && structure.ProfileId == result.ProfileId
                 && structure.Generation == result.Generation && structure.UnitPath == result.UnitPath && structure.SourceSha256 == result.SourceSha256 && structure.Analysis.Complete, "Datos mezclan procedencia/intento/estructura parcial.");
             var unit = state.Snapshots[result.SnapshotId].Entries.Single(e => e.Path == result.UnitPath); Workspace.ValidateDataDraft(result.Analysis, unit, structure, result.AdapterVersion);

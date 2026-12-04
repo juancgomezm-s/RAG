@@ -37,7 +37,7 @@ Unknown("profile-incomplete",declaration,profile:false);
 Unknown("duplicate",declaration+declaration);
 Unknown("dynamic","DEFINE VARIABLE tableName AS CHARACTER NO-UNDO.\nDEFINE TEMP-TABLE ttCatalog NO-UNDO LIKE VALUE(tableName).\n");
 Unknown("except-unsupported","DEFINE TEMP-TABLE ttCatalog NO-UNDO LIKE sports2000.Customer EXCEPT Name.\n");
-Unknown("field-like-pending","DEFINE TEMP-TABLE ttField NO-UNDO FIELD Number LIKE sports2000.Customer.CustNum.\n");
+var fieldLike=Analyze("field-like","DEFINE TEMP-TABLE ttField NO-UNDO FIELD Number LIKE sports2000.Customer.CustNum.\n");Check("field-LIKE-is-a-separate-schema-dependency",Shapes(fieldLike.L)==0&&fieldLike.L.Report.Edges.Count(e=>e.Kind=="FieldSchemaDependencyCandidate")==1);
 Unknown("include-unresolved","{missing.i}\n"+declaration);
 Unknown("other-options",declaration.Replace("NO-UNDO LIKE","NO-UNDO SERIALIZE-NAME \"Customer\" LIKE",StringComparison.Ordinal));
 Unknown("class-scope","CLASS Catalog:\n"+declaration+"END CLASS.\n");
@@ -45,7 +45,7 @@ Check("lineage-reopens-identically",Wire.Encode(new Workspace(Path.Combine(root,
 if(args.Length>2){
  var before=Path.GetFullPath(args[2]);using var previous=JsonDocument.Parse(File.ReadAllBytes(Path.Combine(before,"report.json")));var old=Wire.Decode<DataLineageResult>(previous.RootElement.GetProperty("l").GetRawText());var w=new Workspace(Path.Combine(before,"state"));
  Check("lineage-v1-report-reopens-byte-equivalent",old.Version=="data-lineage/1"&&Wire.Encode(w.DataLineageResults(all:true).Single(v=>v.Result.Id==old.Id).Result)==Wire.Encode(old));
- var m=w.ModuleMaps().Single().Result;var types=w.SchemaTypeResults().Single().Result;var plan=w.PrepareDataLineage(types.Id,m.Id,new("like"));w.RunDataLineage(plan.Id);var current=w.DataLineageResults(plan.Id).Single().Result;
+ w.RunData("probe",["schema.df"],maxTasks:1000);w.RunModules("probe",maxTasks:1000);var map=w.DataMaps().Single().Result;var m=w.ModuleMaps().Single().Result;var tp=w.PrepareSchemaTypes(map.Id,m.ValueMapId,new("like-history"));w.RunSchemaTypes(tp.Id);var types=w.SchemaTypeResults(tp.Id).Single().Result;var plan=w.PrepareDataLineage(types.Id,m.Id,new("like"));w.RunDataLineage(plan.Id);var current=w.DataLineageResults(plan.Id).Single().Result;
  Check("new-version-adds-dependency-without-rewriting-history",current.Version=="data-lineage/2"&&Shapes(current)==1&&Shapes(w.DataLineageResults(all:true).Single(v=>v.Result.Id==old.Id).Result)==0);
 }
 if(args.Length>1){

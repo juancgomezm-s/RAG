@@ -59,8 +59,9 @@ no se convierte en lectura física del Customer; B cita FIND/copia en líneas
 Observed ni como reglas de negocio. Sin esquema seleccionado no se verifica
 el origen heredado de A/B.
 
-La instalación 11.7 también compila `FIELD Number LIKE sports2000.Customer.CustNum`,
-pero el parser de RAG no la soporta todavía. La forma ensayada `LIKE
+El soporte acotado de `FIELD Number LIKE sports2000.Customer.CustNum` se documenta
+en [su prueba](../Rag.Abl.FieldLike.Tests/README.md); no equivale a expandir todos
+los campos de TEMP-TABLE LIKE. La forma ensayada `LIKE
 sports2000.Customer EXCEPT Name` falla con diagnósticos 247/2589/198: no se
 anuncia soporte. Esto no modifica `BUFFER-COPY EXCEPT/USING`, cuya regresión
 permanece separada. [Referencia oficial](https://docs.progress.com/bundle/abl-reference/page/DEFINE-TEMP-TABLE-statement.html)
@@ -84,5 +85,5 @@ Retira su fuente y cierra los procesos al terminar: repetir requiere otro estado
 vigente preparado. No es un despliegue, no usa modelos ni toca 5079 u Ollama.
 
 El conjunto nativo es laboratorio Sports2000, no un corpus empresarial ni TAS.
-F2 sigue abierta; quedan FIELD LIKE, expansión heredada y otros ámbitos/opciones,
+F2 sigue abierta; quedan expansión heredada y otros tipos/ámbitos/opciones,
 además de la validación representativa y entornos acordados.

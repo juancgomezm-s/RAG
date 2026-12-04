@@ -75,6 +75,14 @@ internal static partial class DataLineageProjection
                     Edge(SchemaNode(candidate.Id), declaration.Id, "SchemaShapeDependencyCandidate", declaration.ReferenceId,
                         declaration.EvidenceIds.Append(candidate.EvidenceId), declaration.Uncertainties);
             }
+        if (p.Version == Version)
+            foreach (var (declaration, candidate) in FieldLikeDeclarations(s, data, schema, cancellation))
+            {
+                Node(declaration);
+                if (candidate is not null)
+                    Edge(SchemaNode(candidate.Id), declaration.Id, "FieldSchemaDependencyCandidate", declaration.ReferenceId,
+                        declaration.EvidenceIds, declaration.Uncertainties);
+            }
         var rawBindings = data.Graph.Bindings.ToDictionary(b => b.Id, StringComparer.Ordinal);
         foreach (var f in tr.Report.Facts.OrderBy(f => f.BindingId, StringComparer.Ordinal))
         {

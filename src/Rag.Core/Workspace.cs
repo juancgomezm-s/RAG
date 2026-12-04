@@ -9,6 +9,7 @@ public sealed partial class Workspace
     private static bool ManagedAbl(string kind) => kind is AblCodeSynthesisPlanKind or AblAnalyzer.ExtractKind or AblAnalyzer.GraphKind
 
         or AblStructureAnalyzer.ExtractKind or AblStructureAnalyzer.MapKind or AblCallAnalyzer.ExtractKind or AblCallAnalyzer.MapKind
+        or AblStructureAnalyzer.PreviousV8ExtractKind or AblStructureAnalyzer.PreviousV8MapKind or AblStructureAnalyzer.PreviousV7ExtractKind or AblStructureAnalyzer.PreviousV7MapKind
 
         or AblStructureAnalyzer.PreviousV6ExtractKind or AblStructureAnalyzer.PreviousV5ExtractKind or AblStructureAnalyzer.PreviousV4ExtractKind or AblStructureAnalyzer.PreviousV3ExtractKind or AblStructureAnalyzer.PreviousExtractKind
         or AblStructureAnalyzer.LegacyExtractKind or AblStructureAnalyzer.LegacyMapKind or AblStructureAnalyzer.PreviousV4MapKind or AblStructureAnalyzer.PreviousV3MapKind or AblStructureAnalyzer.PreviousMapKind

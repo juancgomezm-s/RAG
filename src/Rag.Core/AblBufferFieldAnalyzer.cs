@@ -25,7 +25,7 @@ internal static class AblBufferFieldAnalyzer
         if (unit.State != EntryState.Incluida || unit.IsDirectory || Path.GetExtension(unit.Path).ToLowerInvariant() is not (".p" or ".w" or ".cls")
             || structure.SnapshotId != snapshot.Id || structure.ProfileId != snapshot.Profile.Fingerprint || structure.UnitPath != unit.Path
             || !string.Equals(structure.SourceSha256, unit.Sha256, StringComparison.OrdinalIgnoreCase)
-            || structure.AdapterVersion is not (AblStructureAnalyzer.Version or AblStructureAnalyzer.PreviousV7Version))
+            || structure.AdapterVersion is not (AblStructureAnalyzer.Version or AblStructureAnalyzer.PreviousV8Version or AblStructureAnalyzer.PreviousV7Version))
             return new(false, accesses, [new("BUFFER_FIELD_STRUCTURE_MISMATCH", "Se requiere una unidad ABL incluida y su estructura v2 fijada.")], structure.Analysis.TextLimits, limits);
 
         var lexical = new AblAnalyzer().AnalyzeWithTokens(snapshot, unit, structure.Analysis.TextLimits, cancellation,
