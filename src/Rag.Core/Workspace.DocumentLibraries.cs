@@ -146,6 +146,7 @@ public sealed partial class Workspace
             if (!alreadyRegistered && expectedPdfPreviews is { Count: > 0 }) throw new LibraryPdfPreviewStaleException();
             registered ??= new(libraryId, root, null, null, [], null);
             var indexed = IsIndexedLibrary(registered);
+            GuardProductSynchronization(registered);
             Wire.Require(maxDocuments <= (indexed ? LibraryIndexedMaximumDocuments : LibraryMaximumDocuments), "Presupuesto de sincronización superior a la capacidad de la biblioteca.");
             if (registered.Maintenance?.Active == false)
                 throw new LibrarySourceChangedException("La fuente está retirada. Reactívala antes de sincronizar.");
@@ -183,7 +184,7 @@ public sealed partial class Workspace
                 return true;
             });
             var encodedDocuments = documents.Select(document => Wire.Encode(document)).ToHashSet(StringComparer.Ordinal);
-            var library = ChangeLibrary(libraryId, current => current with
+            var library = ChangeLibrary(libraryId, current => BindProductPublishSpace(current with
             {
                 Blocked = null,
                 Pending = current.Published?.Manifest.Id == id ? null
@@ -192,10 +193,12 @@ public sealed partial class Workspace
                             : current.Published?.Manifest.Completed.Where(step =>
                                 encodedDocuments.Contains(Wire.Encode(step.Document))).ToList() ?? [])
                         { IngestionBudget = contentBudget }
-            });
+            }, selectedSpace));
             if (library.Pending is not { } pending)
             {
                 if (library.Storage == ExternalLibraryStorage) ReadLibraryIndex(library.Published);
+                if(ActiveProductPublish.Value is {} operation&&operation.Directory==_store.DirectoryPath&&operation.Library==libraryId)
+                    library=ChangeLibrary(libraryId,current=>SealProductPublication(current,current));
                 return new(LibrarySyncOutcome.Unchanged, LibraryStatus(library));
             }
             var done = pending.Completed.Select(x => x.Document.ResourceId).ToHashSet(StringComparer.Ordinal);

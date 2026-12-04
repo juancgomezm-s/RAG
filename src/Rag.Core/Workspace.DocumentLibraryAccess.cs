@@ -77,7 +77,7 @@ public sealed partial class Workspace
             var map = new SortedDictionary<string, List<string>>(current.ReadAudiences ?? new(), StringComparer.Ordinal);
             if (audiences.Count == 0) map.Remove(resourceId);
             else map[resourceId] = audiences.Order(StringComparer.Ordinal).ToList();
-            return current with { ReadAudiences = map.Count == 0 ? null : map };
+            return current with { ReadAudiences = map.Count == 0 ? null : map, AccessRevision = IsIndexedLibrary(current) ? checked(current.AccessRevision + 1) : current.AccessRevision };
         });
         return LibraryStatus(library);
     }
@@ -87,7 +87,7 @@ public sealed partial class Workspace
         var revoked = library.Revoked.ToHashSet(StringComparer.Ordinal);
         if (allowed) revoked.Remove(resourceId);
         else revoked.Add(resourceId);
-        return library with { Revoked = revoked.Order(StringComparer.Ordinal).ToList() };
+        return library with { Revoked = revoked.Order(StringComparer.Ordinal).ToList(), AccessRevision = IsIndexedLibrary(library) ? checked(library.AccessRevision + 1) : library.AccessRevision };
     }
 
     public Task<DocumentLibraryQuery> SearchDocumentLibraryAsync(string libraryId, DocumentHybridContextSpec spec,

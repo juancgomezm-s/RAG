@@ -11,7 +11,7 @@ public sealed partial class Workspace
     /// history event and starts hidden from readers, exactly like a single Add. Retrying the same batch is a no-op.
     /// </summary>
     public LibraryMaintenanceView AddDocumentMaintenanceBatch(string id, string? authorizedRoot, int expectedRevision, Guid batch,
-        IReadOnlyList<string> paths, CancellationToken cancellation = default)
+        IReadOnlyList<string> paths, CancellationToken cancellation = default, Guid? productJob = null)
     {
         Wire.Require(batch != Guid.Empty && expectedRevision >= 1 && paths is { Count: > 0 and <= MaintenanceBatchMaximumDocuments }
             && paths.All(ValidDocumentPath) && paths.Distinct(StringComparer.OrdinalIgnoreCase).Count() == paths.Count,
@@ -26,6 +26,8 @@ public sealed partial class Workspace
         using var access = OpenLibraryLock("access");
         var library = _store.Read(state => MaintenanceLibrary(state, id, authorizedRoot));
         var maintenance = library.Maintenance;
+        if(productJob is {} registrationJob){var job=RequireProductJob(library,registrationJob);ProductUnsealedGuard(library,job);
+            Wire.Require(job.Stage=="Registering"&&paths.All(job.Registration.ToHashSet(StringComparer.Ordinal).Contains),"Lote ajeno al trabajo.");}
         Wire.Require(maintenance is not null, "Registra la fuente antes de incorporar documentos.");
         var replay = maintenance.History.Where(item => operationSet.Contains(item.OperationId)).ToList();
         if (replay.Count > 0)
@@ -77,6 +79,8 @@ public sealed partial class Workspace
                 Pending = null,
                 Blocked = null
             };
+            if(productJob is {} owner){var job=RequireProductJob(current,owner);ProductUnsealedGuard(current,job);
+                updated=updated with{ProductPublish=job with{MaintenanceRevision=revision}};}
             state.DocumentLibraries![id] = updated;
             return new LibraryMaintenanceView(id, true, next, LibraryStatus(updated));
         });
@@ -105,7 +109,7 @@ public sealed partial class Workspace
                 if (allowed) revoked.Remove(resourceId);
                 else revoked.Add(resourceId);
             }
-            return current with { Revoked = revoked.Order(StringComparer.Ordinal).ToList() };
+            return current with { Revoked = revoked.Order(StringComparer.Ordinal).ToList(), AccessRevision = IsIndexedLibrary(current) ? checked(current.AccessRevision + 1) : current.AccessRevision };
         });
         return LibraryStatus(library);
     }

@@ -156,7 +156,8 @@ internal sealed partial class LocalWorkbench
         };
     }
 
-    private sealed record ProductPlan(string PlanId, List<string> Add, List<string> Update, List<string> Remove, bool Register);
+    private sealed record ProductPlan(string PlanId, List<string> Add, List<string> Update, List<string> Remove, bool Register,
+        long AccessRevision=0,string SourceSha256="");
 
     private ProductPlan? TryPlan(CancellationToken token, out string? problem)
     {
@@ -198,9 +199,11 @@ internal sealed partial class LocalWorkbench
                 if (addedPaths.Add(path)) add.Add(path);
         }
         add.Sort(StringComparer.Ordinal); update.Sort(StringComparer.Ordinal); remove.Sort(StringComparer.Ordinal);
-        var id = Wire.Id("product-documents-plan/1", _library!, (maintenance.Maintenance?.Revision ?? -1).ToString(System.Globalization.CultureInfo.InvariantCulture),
+        var accessRevision=_workspace.DocumentLibraryAccessRevision(_library!);
+        var sourceSha256=Wire.Id(Wire.Encode(files.Select(f=>new[]{f.Path,f.Sha256})));
+        var id = Wire.Id("product-documents-plan/2", _library!, accessRevision.ToString(System.Globalization.CultureInfo.InvariantCulture), (maintenance.Maintenance?.Revision ?? -1).ToString(System.Globalization.CultureInfo.InvariantCulture),
             refreshId, Wire.Encode(files.Select(f => new[] { f.Path, f.Sha256 })), Wire.Encode(add), Wire.Encode(update), Wire.Encode(remove));
-        return new(id, add, update, remove, maintenance.Maintenance is null);
+        return new(id, add, update, remove, maintenance.Maintenance is null,accessRevision,sourceSha256);
     }
 
     /// <summary>Registra la fuente si aún no lo está, para poder recibir archivos.</summary>
@@ -268,6 +271,7 @@ internal sealed partial class LocalWorkbench
         CancellationToken token, Action<int>? publicationReady = null)
     {
         var indexed = _workspace.IsIndexedDocumentLibrary(_library!);
+        Wire.Require(!indexed,"La publicación indexada requiere su trabajo durable.");
         DocumentLibrarySyncReport? report = null;
         for (var round = 0; round < rounds; round++)
         {
@@ -285,13 +289,7 @@ internal sealed partial class LocalWorkbench
             var admin = _workspace.GetDocumentLibraryAdministration(_library!)!;
             var addedSet = added.ToHashSet(StringComparer.Ordinal);
             var hiddenNew = admin.Documents.Where(d => addedSet.Contains(d.Document.Path) && !d.Allowed && d.Exclusion == "Revoked").ToList();
-            if (indexed && hiddenNew.Count > 0)
-            {
-                // One state change for the whole batch instead of one per document.
-                _workspace.SetPublishedDocumentLibraryAccessBatch(_library!, publication, hiddenNew.Select(d => d.Document.ResourceId).ToList(), true);
-                shown.AddRange(hiddenNew.Select(d => d.Document.Path));
-            }
-            else foreach (var doc in hiddenNew)
+            foreach (var doc in hiddenNew)
             {
                 _workspace.SetPublishedDocumentLibraryAccess(_library!, publication, doc.Document.ResourceId, false, true);
                 shown.Add(doc.Document.Path);
@@ -313,89 +311,124 @@ internal sealed partial class LocalWorkbench
         };
     }
 
-    // ---- F7-H6: publicación en segundo plano de bibliotecas indexadas.
+    // Durable indexed jobs; reads never launch work. Resume is an authorized explicit action.
+    private readonly object _publishJobGate=new();
+    private Guid? _localPublish;
+    private CancellationTokenSource? _publishCancellation;
+    internal Action<string>? ProductPublishCheckpoint {get;set;}
+    private string ProductPublishProfile=>Wire.Id(Wire.Encode(_embeddings!.Space));
 
-    private sealed class ProductPublishJob
+    private object StartIndexedPublish(ProductPlan plan,bool makeVisible,CancellationToken token)
     {
-        public required string Id { get; init; }
-        public required DateTimeOffset StartedUtc { get; init; }
-        public required int Planned { get; init; }
-        public volatile int PublishedDocuments = -1;
-        public volatile string State = "Running";
-        public object? Result;
-        public string? Error;
-        public DateTimeOffset? FinishedUtc;
+        token.ThrowIfCancellationRequested();
+        var lease=_workspace.HoldDocumentLibraryPublish(_library!);
+        try {
+            var job=_workspace.BeginDocumentLibraryPublish(_library!,_librarySource!,plan.PlanId,plan.SourceSha256,
+                ProductPublishProfile,plan.AccessRevision,makeVisible,plan.Add,plan.Update,plan.Remove,token);
+            LaunchProductPublish(job,lease);
+            return new{background=true,job=job.Id.ToString("D"),added=job.Added,updated=job.Updated,removed=job.Removed,
+                message="Publicando en segundo plano. Puedes seguir consultando la publicación anterior mientras tanto."};
+        }catch{lease.Dispose();throw;}
     }
-
-    private readonly object _publishJobGate = new();
-    private ProductPublishJob? _publishJob;
-
-    /// <summary>
-    /// Registra los archivos nuevos por lotes y publica en segundo plano: con decenas de miles de documentos la ingesta
-    /// dura más que una solicitud. La sincronización guarda su avance, así que un reinicio la retoma al volver a publicar.
-    /// Las consultas siguen usando la publicación anterior hasta que la nueva queda completa.
-    /// </summary>
-    private object StartIndexedPublish(ProductPlan plan, bool makeVisible, CancellationToken token)
+    public bool ProductPublishRequiresAdmin(Guid id)
     {
-        lock (_publishJobGate)
-            Wire.Require(_publishJob?.State != "Running", "Ya hay una publicación en curso. Espera a que termine.");
-        var added = new List<string>();
-        var pending = new List<string>();
-        var maintained = _workspace.DocumentMaintenance(_library!, _librarySource).Maintenance!.Documents.Values
-            .Select(d => d.Path).ToHashSet(StringComparer.Ordinal);
-        foreach (var path in plan.Add)
-            (maintained.Contains(path) ? added : pending).Add(path);
-        foreach (var chunk in pending.Chunk(Workspace.MaintenanceBatchMaximumDocuments))
-        {
-            var revision = _workspace.DocumentMaintenance(_library!, _librarySource).Maintenance!.Revision;
-            _workspace.AddDocumentMaintenanceBatch(_library!, _librarySource, revision, Guid.NewGuid(), chunk, token);
-            added.AddRange(chunk);
-        }
-        var job = new ProductPublishJob { Id = Guid.NewGuid().ToString("N"), StartedUtc = DateTimeOffset.UtcNow, Planned = plan.Add.Count + plan.Update.Count };
-        lock (_publishJobGate)
-        {
-            Wire.Require(_publishJob?.State != "Running", "Ya hay una publicación en curso. Espera a que termine.");
-            _publishJob = job;
-        }
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                // Not tied to the request: closing the page must not stop the ingestion. Rounds continue while it advances.
-                job.Result = await FinishProductPublishAsync(plan, added, makeVisible, int.MaxValue, CancellationToken.None,
-                    count => job.PublishedDocuments = count);
-                job.State = "Done";
+        Wire.Require(ProductManageable,"La publicación no está habilitada.");
+        var job=_workspace.ReadDocumentLibraryPublishJob(_library!);
+        Wire.Require(job?.Id==id,"Cambió el trabajo. Recarga Documentos.");return job!.MakeVisible;
+    }
+    public object ResumeProductPublish(Guid id,CancellationToken token)
+    {
+        Wire.Require(ProductManageable,"La publicación no está habilitada.");token.ThrowIfCancellationRequested();
+        var lease=_workspace.HoldDocumentLibraryPublish(_library!);
+        try{
+            Wire.Require(_workspace.DocumentMaintenance(_library!,_librarySource).Status is not null,"La biblioteca no está disponible.");
+            Wire.Require(_store.Read(s=>s.DocumentLibraries![_library!].Root)==_librarySource,"La carpeta configurada no corresponde al trabajo guardado.");
+            var job=_workspace.ResumeDocumentLibraryPublish(_library!,id,ProductPublishProfile);
+            LaunchProductPublish(job,lease);return new{background=true,job=id.ToString("D"),message="Reanudando el mismo trabajo y su opción original."};
+        }catch(DocumentPublishConflictException){_workspace.StopDocumentLibraryPublish(_library!,id,"Conflict");lease.Dispose();throw;}
+        catch{lease.Dispose();throw;}
+    }
+    public object CancelProductPublish(Guid id)
+    {
+        Wire.Require(ProductManageable,"La publicación no está habilitada.");
+        _workspace.StopDocumentLibraryPublish(_library!,id,"Cancelled");
+        lock(_publishJobGate)if(_localPublish==id)_publishCancellation?.Cancel();
+        return new{job=id.ToString("D"),message="Trabajo cancelado. Se conserva lo que ya quedó publicado; no se reaplica visibilidad."};
+    }
+    private void LaunchProductPublish(LibraryProductPublishJob job,IDisposable lease)
+    {
+        var cancellation=new CancellationTokenSource();lock(_publishJobGate){_localPublish=job.Id;_publishCancellation=cancellation;}
+        _=Task.Run(async()=>{
+            try{
+                using var operation=_workspace.UseDocumentLibraryPublishJob(_library!,job.Id);
+                var token=cancellation.Token;
+                if(job.Stage=="Registering"){
+                    ProductPublishCheckpoint?.Invoke("BeforeRegistration");
+                    var maintained=_workspace.DocumentMaintenance(_library!,_librarySource).Maintenance!.KnownPaths.Keys.ToHashSet(StringComparer.Ordinal);
+                    foreach(var chunk in job.Registration.Where(p=>!maintained.Contains(p)).Chunk(Workspace.MaintenanceBatchMaximumDocuments)){
+                        token.ThrowIfCancellationRequested();job=_workspace.ReadDocumentLibraryPublishJob(_library!)!;
+                        _workspace.AddDocumentMaintenanceBatch(_library!,_librarySource,job.MaintenanceRevision,Guid.NewGuid(),chunk,token,job.Id);
+                        ProductPublishCheckpoint?.Invoke("AfterRegistrationBatch");
+                    }
+                    job=_workspace.ReadyDocumentLibraryPublish(_library!,job.Id,token);
+                }
+                if(job.Stage=="Syncing"){
+                    ProductPublishCheckpoint?.Invoke("BeforeSync");
+                    var prior=-1;
+                    while(true){
+                        token.ThrowIfCancellationRequested();
+                        Wire.Require(_workspace.ReadDocumentLibraryPublishJob(_library!)?.State=="Running","El trabajo fue detenido.");
+                        var refresh=_workspace.PreviewLibraryRefresh(_library!,token);
+                        var report=await SyncAsync(new LibrarySyncInput(LibraryCapacity,refresh.Id),token);
+                        if(report.Outcome is LibrarySyncOutcome.Published or LibrarySyncOutcome.Unchanged)break;
+                        if(report.Outcome!=LibrarySyncOutcome.Pending)throw new DocumentPublishConflictException("La fuente cambió; revisa el trabajo.");
+                        if(report.Library.Completed<=prior)throw new IOException("No progress");prior=report.Library.Completed;
+                    }
+                    job=_workspace.ReadDocumentLibraryPublishJob(_library!)!;
+                }
+                token.ThrowIfCancellationRequested();ProductPublishCheckpoint?.Invoke("BeforeFigures");
+                var status=_workspace.GetDocumentLibraryAdministration(_library!)!.Library;
+                Wire.Require(job.Stage=="PreparingFigures"&&status.PublishedId==job.PublicationId,"La publicación del trabajo cambió.");
+                var figures=_figurePython is not null&&_figureWorker is not null
+                    ?await PrepareCurrentPdfCardsAsync(new(LibrarySyncOutcome.Published,status),token):[];
+                ProductPublishCheckpoint?.Invoke("AfterFigures");
+                _workspace.CompleteDocumentLibraryPublish(_library!,job.Id,figures.Select(p=>new LibraryProductPdfProgress(p.Path,p.State,p.Count,p.Reused)).ToList());
             }
-            catch (Exception ex)
-            {
-                job.Error = ex is InvalidOperationException or ArgumentException or IOException
-                    ? ex.Message : "La publicación se detuvo por un error inesperado. Vuelve a publicar para retomarla.";
-                job.State = "Failed";
-            }
-            finally { job.FinishedUtc = DateTimeOffset.UtcNow; }
+            catch(OperationCanceledException){_workspace.StopDocumentLibraryPublish(_library!,job.Id,"Cancelled");}
+            catch(DocumentPublishConflictException){_workspace.StopDocumentLibraryPublish(_library!,job.Id,"Conflict");}
+            catch(Exception){_workspace.StopDocumentLibraryPublish(_library!,job.Id,"Failed");}
+            finally{lock(_publishJobGate){if(_localPublish==job.Id){_localPublish=null;_publishCancellation=null;}}cancellation.Dispose();lease.Dispose();}
         });
-        return new
-        {
-            background = true, job = job.Id, added, updated = plan.Update, removed = plan.Remove,
-            message = "Publicando en segundo plano. Puedes seguir consultando la publicación anterior mientras tanto."
-        };
     }
-
-    /// <summary>Avance de la publicación en segundo plano, o null si no hubo ninguna desde que arrancó la Web.</summary>
     public object? PublishJobView()
     {
-        ProductPublishJob? job;
-        lock (_publishJobGate) job = _publishJob;
-        if (job is null || _library is null) return null;
-        var status = _workspace.DocumentLibraries().SingleOrDefault(l => l.Id == _library);
-        var publishedDocuments = job.PublishedDocuments;
-        return new
-        {
-            job = job.Id, state = job.State, startedUtc = job.StartedUtc, finishedUtc = job.FinishedUtc, planned = job.Planned,
-            completed = publishedDocuments >= 0 ? publishedDocuments : status?.Completed ?? 0,
-            remaining = publishedDocuments >= 0 ? 0 : status?.Remaining ?? 0, blocked = status?.Blocked,
-            error = job.Error, result = job.State == "Done" ? job.Result : null
-        };
+        if(!ProductManageable)return null;
+        // Read phase and producer ownership under the same state lock: a producer
+        // commits Done before releasing its lease, so completion cannot look like interruption.
+        var snapshot=_store.Read(s=>{var library=s.DocumentLibraries?.GetValueOrDefault(_library!);
+            return (Library:library,Busy:library?.ProductPublish is not null&&_workspace.DocumentLibraryPublishIsRunning(_library!));});
+        var current=snapshot.Library;var job=current?.ProductPublish;if(job is null||current is null)return null;
+        var displaced=job.SealedSequence is {} sequence&&(sequence!=current.PublicationSequence||job.PublicationId!=current.Published?.Manifest.Id);
+        var state=displaced?"Superseded":job.State=="Running"&&!snapshot.Busy?"Interrupted":job.State;
+        var sealedJob=job.Stage is "PreparingFigures" or "Complete";
+        var status=_workspace.GetDocumentLibraryAdministration(_library!)!.Library;
+        var addedSet=job.Added.ToHashSet(StringComparer.Ordinal);
+        var visible=sealedJob&&!displaced?_workspace.GetDocumentLibraryAdministration(_library!)!.Documents
+            .Where(d=>d.Allowed&&addedSet.Contains(d.Document.Path)).Select(d=>d.Document.Path).ToList():[];
+        var error=state switch{"Interrupted" when sealedJob=>"La publicación quedó sellada; reanuda su preparación pendiente. Se conservan los permisos actuales.",
+            "Failed" when sealedJob=>"La publicación quedó sellada, pero falta confirmar su preparación final. Reanuda el mismo trabajo.",
+            "Interrupted"=>"El proceso se interrumpió. Puedes reanudar el mismo trabajo.","Failed"=>"El trabajo falló. Revisa la fuente y reanuda el mismo trabajo.",
+            "Conflict"=>"Cambió la fuente, la publicación o el acceso. Revisa una nueva publicación.","Cancelled"=>"Trabajo cancelado. No se reaplica visibilidad.",
+            "Superseded"=>"Otra publicación desplazó este trabajo; no se sustituye su evidencia.",_=>null};
+        return new{job=job.Id.ToString("D"),state,stage=job.Stage,startedUtc=job.StartedUtc,finishedUtc=job.FinishedUtc,planned=job.Added.Count+job.Updated.Count,
+            completed=sealedJob&&!displaced?status.PublishedDocuments:status.Completed,remaining=sealedJob&&!displaced?0:status.Remaining,blocked=(string?)null,error,
+            canResume=state is "Interrupted" or "Failed",requiresAdmin=job.MakeVisible,
+            result=state=="Done"?(object)new{outcome="Published",added=job.Added,updated=job.Updated,removed=job.Removed,visible,
+                hidden=job.Added.Except(visible,StringComparer.Ordinal).ToList(),pdfPreparation=job.PdfPreparation,
+                library=new{documents=status.PublishedDocuments,accessible=status.AccessibleDocuments,publishedUtc=status.PublishedUtc},
+                message=job.PdfPreparation.Any(p=>p.State is "Partial" or "Failed" or "AccessRevoked")
+                    ?"Publicado. Hay ilustraciones incompletas o no disponibles; se conservan los permisos vigentes."
+                    :"Publicado. La visibilidad actual conserva los permisos vigentes."}:null};
     }
 
     /// <summary>Cambia la visibilidad de un documento publicado para los lectores, con el estado esperado.</summary>

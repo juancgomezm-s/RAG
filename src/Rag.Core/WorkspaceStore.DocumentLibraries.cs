@@ -12,6 +12,7 @@ public sealed partial class WorkspaceStore
                 && library.Revoked.All(Workspace.LibraryDigest)
                 && library.Revoked.SequenceEqual(library.Revoked.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)),
                 "Estado de biblioteca documental inválido.");
+            Workspace.ValidateProductPublish(library);
             Wire.Require(library.Storage is null or Workspace.LibraryIndexStorage or Workspace.ExternalLibraryStorage,
                 "Almacenamiento de biblioteca documental no admitido.");
             var indexed = library.Storage == Workspace.LibraryIndexStorage;

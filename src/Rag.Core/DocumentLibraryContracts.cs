@@ -41,6 +41,12 @@ public sealed record LibraryPublication(LibrarySync Manifest, DocumentHybridInde
 public sealed record DocumentLibraryState(string Id, string Root, LibrarySync? Pending, LibraryPublication? Published,
     List<string> Revoked, string? Blocked)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public long AccessRevision { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public long PublicationSequence { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public LibraryProductPublishJob? ProductPublish { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public LibraryIngestionBudgetConfiguration? IngestionBudget { get; init; }
 

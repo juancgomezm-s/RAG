@@ -155,7 +155,7 @@ En la etapa 2 la carga en frío baja porque los vectores float32, que solo se us
 - **Importación de instantáneas indexada** sin prueba propia. El camino legado sigue cubierto por la regresión.
 - **Fichas y catálogo de páginas** preparan como máximo 8 PDF por publicación o consulta, igual que antes.
 - **Caché de verificación.** Se basa en tamaño y marcas de tiempo. Quien pueda escribir en la carpeta y restaurar esas marcas podría cambiar un archivo sin que la revisión lo note; la consulta y la cita siguen verificando bytes con su propio camino.
-- **Publicación en segundo plano.** Una sola a la vez por proceso Web. Su avance vive en memoria: tras un reinicio la pantalla no lo muestra hasta que se vuelve a publicar.
+- **Publicación en segundo plano (entrega inicial).** El avance vivía en memoria. El corte de publicación durable descrito al final sustituye esa limitación para bibliotecas indexadas; requiere el binario nuevo y no se activa retroactivamente en un servicio sin actualizar.
 - **Topes por archivo.** Sigue el de 1 MiB por documento.
 - **Conteo híbrido.** En modo híbrido, `TotalCandidates` es una cota inferior: el mayor de los dos conteos. En los modos léxico y vectorial es el conteo de siempre.
 - **Empates.** Dos fragmentos distintos con cosenos que difieren menos que la precisión de float32 pueden ordenarse distinto que en la biblioteca legada.
@@ -199,3 +199,9 @@ Se reprodujo el fallo de la copia de ensayo autorizada usando su mismo Python fi
 El worker conserva ahora los bitmaps válidos y registra esas ocurrencias como omisiones con página y región. Core valida el contrato opcional compatible y la preparación visual devuelve `Partial`; no se inventa una imagen para la región ausente. Las guardas de conversión, dependencias, procedencia, imagen referenciada y los presupuestos existentes siguen vigentes. La receta propia es [Figuras disponibles y cobertura parcial](../tests/Rag.Pdf.Figures.Tests/README.md).
 
 La copia autorizada dio seis bitmaps y 23 omisiones en tres páginas en el worker y pasó el contrato Core. Antes del recorrido Web adicional esa ruta dejó de existir; por ello no se acredita la consulta de ese documento en Edge. La fixture propia sí pasó Documentos → publicar → Preguntar con bitmap renderizado, cita, página, estado parcial y revocación. El diagnóstico no asegura decodificar todas las ilustraciones de un PDF ni acepta F7-H6, y no migra la biblioteca de trabajo.
+
+## Publicación durable desde Documentos
+
+[Contrato, reanudación y límites](F7_PUBLICACION_DURABLE.md): el trabajo indexado conserva lote, opción original, perfil/espacio, generación y fases dentro del estado atómico. Sello, concesión inicial y comprobante se guardan juntos; una revocación posterior no se reaplica al reanudar. Documentos muestra reanudación/cancelación explícitas, sin lanzar trabajo al consultar su avance. Los estados legados conservan el flujo síncrono y no se migran.
+
+La validación focalizada usa estado sintético local, procesos independientes, barreras de interrupción y Edge, además del middleware Windows/Bearer. No es validación empresarial, benchmark de 50.000 documentos, inferencia real ni aceptación F2/F6/F7. Este incremento es código/pruebas; no modifica el servicio 5079 ni el instalador. La receta es [Durabilidad de publicación](../tests/Rag.Publish.Durable.Tests/README.md).

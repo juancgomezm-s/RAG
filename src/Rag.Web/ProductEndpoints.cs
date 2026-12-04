@@ -9,6 +9,7 @@ namespace Rag.Web;
 internal sealed record ProductAskInput(string? Question, bool? Web = null);
 internal sealed record WebSearchTestInput(string? Question);
 internal sealed record ProductVisibilityInput(bool? Visible);
+internal sealed record ProductPublishControlInput(Guid Job);
 
 internal sealed class ProductContext
 {
@@ -181,6 +182,26 @@ internal static class ProductEndpoints
             if (!ctx.CanContribute(http)) return Forbidden("Solo quien aporta documentos puede publicar.");
             if (input!.Visible == true && !ctx.IsAdmin(http)) return Forbidden("Solo un administrador puede hacer visibles los documentos nuevos al publicar.");
             return await Exclusive(http, async token => Results.Ok(await workbench.ProductPublishAsync(input, token)));
+        });
+        app.MapPost("/api/documents/publish/resume", async (HttpContext http) =>
+        {
+            var (input,problem)=await Read<ProductPublishControlInput>(http);
+            if(problem is not null)return problem;
+            if(!ctx.CanContribute(http))return Forbidden("Solo quien aporta documentos puede reanudar.");
+            return await Exclusive(http,token=>{
+                if(workbench.ProductPublishRequiresAdmin(input!.Job)&&!ctx.IsAdmin(http))return Task.FromResult(Forbidden("Este trabajo requiere un administrador; conserva su opción original de visibilidad."));
+                return Task.FromResult<IResult>(Results.Ok(workbench.ResumeProductPublish(input!.Job,token)));
+            });
+        });
+        app.MapPost("/api/documents/publish/cancel", async (HttpContext http) =>
+        {
+            var (input,problem)=await Read<ProductPublishControlInput>(http);
+            if(problem is not null)return problem;
+            if(!ctx.CanContribute(http))return Forbidden("Solo quien aporta documentos puede cancelar.");
+            return await Exclusive(http,_=>{
+                if(workbench.ProductPublishRequiresAdmin(input!.Job)&&!ctx.IsAdmin(http))return Task.FromResult(Forbidden("Este trabajo requiere un administrador."));
+                return Task.FromResult<IResult>(Results.Ok(workbench.CancelProductPublish(input!.Job)));
+            });
         });
         app.MapPost("/api/documents/{resourceId}/visibility", async (string resourceId, HttpContext http) =>
         {

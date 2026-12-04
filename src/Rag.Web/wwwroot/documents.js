@@ -30,7 +30,7 @@
       const p = s.value.publishing;
       if (p.state === "Running") { show(p); return; }
       clearInterval(polling); polling = null;
-      await render(p.state === "Done" ? p.result.message : `La publicación no terminó: ${p.error || p.blocked || "error desconocido"}. Vuelve a publicar para retomarla.`);
+      await render(p.state === "Done" ? p.result.message : `La publicación no terminó: ${p.error || p.blocked || "error desconocido"}.`);
     }, 2000);
   }
 
@@ -42,9 +42,38 @@
     status.textContent = message ?? "";
     if (r.outcome.kind !== "ok") { root.append(el("p", { class: "product-notice warning", text: r.outcome.message })); return; }
     const data = r.value;
+    if (!message && data.publishing?.state === "Done") status.textContent = data.publishing.result?.message || "Publicado.";
     if (!data.manageable) { root.append(el("p", { class: "product-notice warning", text: data.notice })); return; }
     const running = data.publishing && data.publishing.state === "Running";
+    const recoverable = data.publishing?.canResume === true;
+    const unresolved = running || recoverable;
     if (running) watch(data.publishing);
+    if (data.publishing && data.publishing.state !== "Done") {
+      const p = data.publishing;
+      const jobBox = el("section", { class: "doc-section panel", "aria-labelledby": "doc-job-title" },
+        el("h2", { id: "doc-job-title", text: "Publicación guardada" }),
+        el("p", { text: p.error || "El trabajo sigue en curso. La publicación anterior permanece consultable." }));
+      root.append(jobBox);
+      if (recoverable || running) {
+        const permitted = !p.requiresAdmin || isAdmin;
+        if (!permitted) jobBox.append(el("p", { text: "Un administrador debe retomar o cancelar este trabajo; se conserva su opción original de visibilidad." }));
+        const actions = el("div", { class: "settings-actions" });
+        let controlBusy = false;
+        for (const [action, label] of [["resume", "Reanudar publicación"], ["cancel", "Cancelar publicación"]]) {
+          if (action === "resume" && !recoverable) continue;
+          const control = el("button", { type: "button", class: "secondary", text: label, disabled: !permitted });
+          control.addEventListener("click", async () => {
+            if (controlBusy) return;
+            controlBusy = true;
+            for (const button of actions.querySelectorAll("button")) button.disabled = true;
+            const response = await post(`/api/documents/publish/${action}`, { job: p.job });
+            await render(response.outcome.kind === "ok" ? response.value.message : response.outcome.message);
+          });
+          actions.append(control);
+        }
+        jobBox.append(actions);
+      }
+    }
 
     // Subir archivos.
     const limits = data.limits;
@@ -59,7 +88,7 @@
     let chosen = [];
     let busy = true;
     function setBusy(value) {
-      busy = value; input.disabled = value;
+      busy = value; input.disabled = value || unresolved;
       const message = status.textContent;
       choose(chosen);
       if (!chosen.length) status.textContent = message;
@@ -74,7 +103,7 @@
       if (big.length) problems.push(`Superan ${mib(limits.maxFileBytes)}: ${big.join(", ")}.`);
       const bad = chosen.filter((f) => !limits.extensions.some((e) => f.name.toLowerCase().endsWith(e))).map((f) => f.name);
       if (bad.length) problems.push(`Formato no admitido: ${bad.join(", ")}.`);
-      upload.disabled = busy || chosen.length === 0 || problems.length > 0;
+      upload.disabled = busy || unresolved || chosen.length === 0 || problems.length > 0;
       status.textContent = problems.length ? problems.join(" ") : chosen.length ? `${chosen.length} archivo(s) listos para subir.` : "";
     }
     input.addEventListener("change", () => choose(input.files));
@@ -82,11 +111,11 @@
     drop.addEventListener("dragleave", () => drop.classList.remove("dragging"));
     drop.addEventListener("drop", (e) => {
       e.preventDefault(); drop.classList.remove("dragging");
-      if (busy) { status.textContent = "Espera a que termine la operación actual antes de soltar más archivos."; return; }
+      if (busy || unresolved) { status.textContent = "Espera o resuelve la publicación guardada antes de soltar más archivos."; return; }
       choose(e.dataTransfer.files);
     });
     upload.addEventListener("click", async () => {
-      if (busy) return;
+      if (busy || unresolved) return;
       setBusy(true); status.textContent = "Subiendo…";
       const form = new FormData();
       for (const f of chosen) form.append("files", f, f.name);
@@ -101,7 +130,7 @@
     const planBox = el("section", { class: "doc-section panel doc-plan", "aria-labelledby": "doc-plan-title" }, el("h2", { id: "doc-plan-title", text: "Publicar" }));
     root.append(planBox);
     if (data.problem) planBox.append(el("p", { class: "product-notice warning", text: data.problem }));
-    else if (running) planBox.append(el("p", { class: "muted", text: "Hay una publicación en curso. La vista previa vuelve cuando termine." }));
+    else if (unresolved) planBox.append(el("p", { class: "muted", text: "Hay una publicación guardada. Reanúdala o cancélala antes de revisar otra." }));
     else {
       const p = await post("/api/documents/plan");
       if (p.outcome.kind !== "ok") planBox.append(el("p", { class: "product-notice warning", text: p.outcome.message }));

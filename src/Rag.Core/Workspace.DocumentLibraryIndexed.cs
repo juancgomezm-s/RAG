@@ -122,12 +122,15 @@ public sealed partial class Workspace
         var unembedded = new List<LibraryCheckpoint>();
         var unembeddedSegments = 0;
         var clock = Stopwatch.StartNew();
+        var cancellationClock = Stopwatch.StartNew();
 
         async Task EmbedAsync()
         {
             if (unembedded.Count == 0) return;
+            ProbeProductPublish(libraryId);
             await EmbedIndexedVersionsAsync(store, unembedded.Select(x => x.Document.VersionId).ToList(), embeddings, space,
                 cancellation).ConfigureAwait(false);
+            ProbeProductPublish(libraryId);
             staged.AddRange(unembedded);
             unembedded.Clear();
             unembeddedSegments = 0;
@@ -150,6 +153,7 @@ public sealed partial class Workspace
         foreach (var document in documents)
         {
             cancellation.ThrowIfCancellationRequested();
+            if(cancellationClock.Elapsed>=TimeSpan.FromSeconds(1)){ProbeProductPublish(libraryId);cancellationClock.Restart();}
             var step = await StageIndexedLibraryDocumentAsync(store, root, document, extractPdfByExtractor,
                 extractPdfFromVerifiedBytes, expectedPdfPreviews, cancellation).ConfigureAwait(false);
             unembedded.Add(step);
@@ -251,6 +255,7 @@ public sealed partial class Workspace
         foreach (var document in pending.Documents)
             ReadLibraryBytes(LibraryVersionRoot(document), document, Path.GetFileName(document.Path), cancellation);
         using var access = OpenLibraryLock("access");
+        ProductPublishCheckpoint?.Invoke("BeforeSeal");
         var library = ChangeLibrary(libraryId, current =>
         {
             if (!IsIndexedLibrary(current)
@@ -259,8 +264,9 @@ public sealed partial class Workspace
                 || LibraryManifestId(libraryId, space, EligibleLibraryDocuments(current, latest, structuredPdf), contentBudget) != publishedId)
                 throw new LibrarySourceChangedException("La fuente cambió durante la sincronización. Se conserva la publicación anterior.");
             PreserveLibraryPublication(current, cancellation);
-            return current with { Pending = null, Published = new(pending with { Id = publishedId }, null, Now), Blocked = null };
+            return SealProductPublication(current,current with { Pending = null, Published = new(pending with { Id = publishedId }, null, Now), Blocked = null });
         });
+        ProductPublishCheckpoint?.Invoke("AfterSeal");
         // Readers hold the shared access lock, so nothing reads the previous publication while it is removed.
         store.Prune([publishedId], cancellation);
         return new(LibrarySyncOutcome.Published, LibraryStatus(library));
