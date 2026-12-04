@@ -50,9 +50,9 @@ public sealed partial class Workspace
             "Una identidad del lote ya pertenece al catálogo documental.");
         cancellation.ThrowIfCancellationRequested();
 
-        // Scanning the authorized source can take seconds. Keep the producer lease,
-        // but exclude readers only for the commit, which rechecks revision and job/access generation.
-        using var access = OpenLibraryLock("access", cancellation: cancellation);
+        // This commit only adds hidden entries; the immutable publication and its existing
+        // ACL are unchanged. The workspace transaction rechecks revision/job/access generation
+        // and preserves concurrent revocations. Keep the producer lease without excluding readers.
         return _store.Update(state =>
         {
             var current = MaintenanceLibrary(state, id, authorizedRoot);

@@ -1,8 +1,8 @@
 # F7-H6 · Capacidad de biblioteca
 
-**Objetivo:** que una biblioteca admita decenas de miles de documentos. Hoy admite unos 8.
+**Objetivo:** que una biblioteca admita decenas de miles de documentos. El punto de partida del hito era de unos ocho.
 
-**Validación operativa al 4 de diciembre:** el ciclo de producto quedó comprobado hasta **5.000 documentos sintéticos**. Los 50.000 siguen siendo un tope técnico, no una capacidad operativa acreditada; el intento de ampliación a 10.000 se canceló por el presupuesto de memoria del ensayo. No se migró la biblioteca del usuario.
+**Validación operativa al 4 de diciembre:** el ciclo de producto quedó comprobado hasta **15.000 documentos sintéticos**, con consulta y cita tras reiniciar. Los 50.000 siguen siendo un tope técnico, no una capacidad operativa acreditada; el intento de 20.000 se canceló por memoria. Los cortes históricos y las métricas se detallan abajo. No se migró la biblioteca del usuario.
 
 ## Por qué el límite actual no es un número que se pueda subir
 
@@ -412,3 +412,74 @@ Evidencia y arneses locales: `artifacts/manifest-dominator-20261204`, con
 **10.000 están comprobados; 25.000, 50.000 y el exceso de 50.001 siguen sin
 probarse. F7-H6 sigue parcial.** No se tocó 5079, datos reales, motores/GPU,
 red ni instalador; el cambio solo se publica como código en Main.
+
+### Crecimiento a 15.000 y corte en 20.000 (4 de diciembre, cuarto corte)
+
+Se partió de Main `12f61d4` y de los 10.000 sintéticos del corte anterior, con
+el mismo fixture TXT/vectorizador determinista. Antes de ampliar se copió y
+verificó por SHA-256 todo su estado (10.014 archivos, 166.195.654 bytes). No se
+copió ni abrió la biblioteca real. Los originales sintéticos ya publicados
+permanecieron en su ruta; no se reescribieron referencias absolutas.
+
+La publicación incremental **10.000 → 15.000 terminó en 467,7 s**. Se verificaron
+15.000 versiones/fragmentos, paginación de 200, última página, filtro del último
+documento, Preguntar y su cita literal. Estado al terminar: 252.763.052 bytes;
+fuentes TXT: 1.698.890 bytes. Las diez preguntas calientes a 15.000 dieron
+p50 **2.384 ms** y p95 **2.531 ms** (rango más cercano). Las 37 consultas a la
+publicación anterior durante la construcción respondieron con evidencia:
+p50 6.276 ms, p95 7.712 ms. Las páginas y el filtro tardaron unos 9,6 s: no es
+un SLA ni una afirmación de buena latencia a esa escala.
+
+| Medida | 15.000 completos | Intento posterior de 20.000 |
+| --- | --- | --- |
+| Pico privado muestreado, incluidas fases | 2,365 GiB | 2,742 GiB |
+| Pico residente muestreado | 2,143 GiB | 2,108 GiB |
+| Pico residente registrado por Windows | 2,505 GiB | 2,167 GiB |
+| Pico de compromiso registrado por Windows | 2,774 GiB | 2,836 GiB |
+| Mínimo de memoria física libre del sistema | 2.735 MiB | 2.532 MiB |
+
+Se conservaron las guardas blandas: 2,5 GiB privados muestreados, 2 GiB físicos
+libres, 45 minutos y muestra cada diez segundos, más una guarda de disco de
+10 GiB libres. Los picos de Windows muestran subidas entre muestras: **no se
+ha acreditado una cota dura de 2,5 GiB**, ni se confunden compromiso, memoria
+privada, working set y bytes asignados. La memoria del sistema es compartida.
+El controlador Node se midió aparte (máximo de unos 84 MiB en el primer tramo).
+
+El primer intento de 20.000 se detuvo por HTTP 409 al consultar los 15.000
+anteriores: agotó 5.005 ms esperando `access.lock`, antes de entrar en Sync.
+El registro oculto y la preparación del trabajo excluían lectores aunque no
+cambian contenido publicado ni permisos existentes. Dos controles rojos con un
+handle real reproducen esa exclusión. Ahora ambas etapas conservan su lease de
+productor y confirman dentro de la transacción de estado con guardas de
+revisión, trabajo y acceso, sin tomar ese bloqueo de lectores. Los cambios de
+publicación y permisos siguen protegidos. No se aumentó la espera ni se omitió
+la validación. Revocación antes de confirmar, cancelación, alcance publicado
+exacto, entrada nueva oculta y otra biblioteca tienen regresiones deterministas.
+
+La revocación/restauración de ensayo invalidó correctamente la generación del
+trabajo interrumpido: reanudarlo recibió 409 y quedó `Conflict`. Se creó un
+**plan nuevo explícito**, sin reinterpretar el permiso anterior. Ese segundo
+intento pasó registro/preparación sin el 409 de acceso, pero activó la guarda
+de memoria al comenzar Sync, **antes de generar embeddings nuevos**: cero
+documentos nuevos y cero bytes asignados por el vectorizador documental.
+El heap informado entonces era 1.576.086.552 bytes, con 618.692.792 bytes de
+fragmentación en la última información GC y 2.136.637.440 bytes comprometidos
+por GC. El límite queda en la preparación/lectura/validación del manifiesto;
+no se ha aislado una raíz retenida concluyente ni se atribuye al tamaño de los
+vectores nuevos o a una falta de capacidad de SQLite.
+
+La cancelación por el API respondió 200 y se cerró el host propio. Un lector
+fresco confirmó la misma publicación/digest de **15.000** y el intento nuevo
+`Cancelled`, con 15.000 completados y 5.000 restantes en el manifiesto pendiente.
+Edge real comprobó después lista, filtro, Preguntar, cita, exclusión del
+documento pendiente, revocación y denegación de enlace guardado. Los detalles,
+capturas, fallos originales, mediciones y comandos están en
+`artifacts/library-growth-20261204/RECIBO.md`. El recibo distingue las pruebas
+del Core, las rutas API y Edge, así como un sondeo adicional que recibió 429
+por concurrencia y no fue una exposición de contenido.
+
+**15.000 están comprobados funcionalmente; 20.000 no se completaron y
+25.000–50.000 no se intentaron. F7-H6 sigue parcial.** El siguiente trabajo es
+aislar el coste restante del manifiesto antes de repetir escala con las mismas
+guardas, sin ocultar las latencias medidas. No se tocó 5079, modelos/GPU,
+biblioteca real, red, migración ni ZIP; no quedó un nuevo worktree.

@@ -62,5 +62,57 @@ using(var released=new ManualResetEventSlim())using(var cancel=new CancellationT
  Check("cancelled-scan-does-not-commit-registration",stopped&&w.DocumentMaintenance("control",input).Maintenance!.Revision==revision);
 }
 Check("other-library-unchanged-after-registration-contention",new WorkspaceStore(state).Read(s=>Wire.Encode(s.DocumentLibraries!["other"]))==otherBefore);
+File.WriteAllText(Path.Combine(input,"reader-held.txt"),"FICTICIO entrada nueva, oculta hasta publicar.");
+var priorAdministration=Wire.Encode(w.GetDocumentLibraryAdministration("control"));
+var registeredWithoutExclusion=false;
+using(var readerHeld=new FileStream(lockPath,FileMode.Open,FileAccess.Read,FileShare.Read)){
+ var entered=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+ w.ProductPublishCheckpoint=stage=>{if(stage=="BeforeRegistrationScan")entered.TrySetResult();};
+ var revision=w.DocumentMaintenance("control",input).Maintenance!.Revision;
+ var producer=Task.Run(()=>w.AddDocumentMaintenanceBatch("control",input,revision,Guid.NewGuid(),["reader-held.txt"]));
+ try{await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));await producer.WaitAsync(TimeSpan.FromSeconds(3));registeredWithoutExclusion=true;}
+ catch(TimeoutException){}
+ finally{readerHeld.Dispose();await producer.WaitAsync(TimeSpan.FromSeconds(5));w.ProductPublishCheckpoint=null;}
+}
+Check("hidden-registration-does-not-exclude-existing-reader",registeredWithoutExclusion);
+Check("registration-keeps-published-scope-and-ACL-exact",Wire.Encode(w.GetDocumentLibraryAdministration("control"))==priorAdministration);
+Check("registered-entry-remains-hidden",new WorkspaceStore(state).Read(s=>{
+ var library=s.DocumentLibraries!["control"];var added=library.Maintenance!.Documents.Values.Single(d=>d.Path=="reader-held.txt");
+ return library.Revoked.Contains(added.ResourceId)&&!library.Published!.Manifest.Documents.Any(d=>d.ResourceId==added.ResourceId);
+}));
+var fingerprint=Wire.Id(Wire.Encode(Directory.GetFiles(input).Order(StringComparer.Ordinal).Select(p=>new[]{Path.GetFileName(p),Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(p))).ToLowerInvariant()})));
+var readyJob=w.BeginDocumentLibraryPublish("control",input,new string('a',64),fingerprint,new string('b',64),w.DocumentLibraryAccessRevision("control"),false,[],[],[]);
+var readyWithoutExclusion=false;
+using(var readerHeld=new FileStream(lockPath,FileMode.Open,FileAccess.Read,FileShare.Read)){
+ var entered=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+ var producer=Task.Run(()=>{entered.TrySetResult();return w.ReadyDocumentLibraryPublish("control",readyJob.Id,default);});
+ try{await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));await producer.WaitAsync(TimeSpan.FromSeconds(3));readyWithoutExclusion=true;}
+ catch(TimeoutException){}
+ finally{readerHeld.Dispose();await producer.WaitAsync(TimeSpan.FromSeconds(5));}
+}
+Check("preparation-does-not-exclude-existing-reader",readyWithoutExclusion);
+Check("preparation-keeps-published-scope-and-ACL-exact",Wire.Encode(w.GetDocumentLibraryAdministration("control"))==priorAdministration);
+w.StopDocumentLibraryPublish("control",readyJob.Id,"Cancelled");
+foreach(var revoke in new[]{false,true}){
+ var allowed=w.GetDocumentLibraryAdministration("control")!.Documents.Single().Allowed;
+ if(!allowed)w.SetPublishedDocumentLibraryAccess("control",publication,resource,false,true);
+ var job=w.BeginDocumentLibraryPublish("control",input,new string('a',64),fingerprint,new string('b',64),w.DocumentLibraryAccessRevision("control"),false,[],[],[]);
+ using var released=new ManualResetEventSlim();using var cancel=new CancellationTokenSource();
+ var entered=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+ w.ProductPublishCheckpoint=stage=>{if(stage=="BeforeReadyCommit"){entered.TrySetResult();if(!released.Wait(TimeSpan.FromSeconds(10)))throw new TimeoutException("Own preparation barrier");}};
+ var producer=Task.Run(()=>w.ReadyDocumentLibraryPublish("control",job.Id,cancel.Token));
+ var rejected=false;
+ try{await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+  if(revoke)w.SetPublishedDocumentLibraryAccess("control",publication,resource,true,false);else cancel.Cancel();
+  released.Set();try{await producer.WaitAsync(TimeSpan.FromSeconds(5));}
+  catch(DocumentPublishConflictException) when(revoke){rejected=true;}
+  catch(OperationCanceledException) when(!revoke){rejected=true;}
+ }finally{released.Set();w.ProductPublishCheckpoint=null;}
+ Check(revoke?"preparation-rechecks-concurrent-revocation":"cancelled-preparation-never-commits",rejected
+  &&w.ReadDocumentLibraryPublishJob("control")!.Stage=="Registering"&&w.GetDocumentLibraryStatus("control").PublishedId==publication);
+ if(revoke)Check("preparation-never-restores-revoked-access",!w.GetDocumentLibraryAdministration("control")!.Documents.Single().Allowed);
+ w.StopDocumentLibraryPublish("control",job.Id,revoke?"Conflict":"Cancelled");
+}
+Check("other-library-unchanged-after-preparation",new WorkspaceStore(state).Read(s=>Wire.Encode(s.DocumentLibraries!["other"]))==otherBefore);
 File.WriteAllText(Path.Combine(root,"result.json"),Wire.Encode(new{passed=checks.Count,synthetic=true,maxAccessWaitSeconds=5,deterministicOrdering="OS lock plus contention callback, no sleeps to decide ordering"}));
 sealed class Synthetic:IDocumentEmbeddings{public DocumentVectorSpace Space=>new("synthetic","access",2);public Task<List<double[]>> EmbedDocumentsAsync(IReadOnlyList<string> t,CancellationToken c)=>Task.FromResult(t.Select(_=>new double[]{1,0}).ToList());public Task<List<double[]>> EmbedQueriesAsync(IReadOnlyList<string> t,CancellationToken c)=>EmbedDocumentsAsync(t,c);public void Dispose(){}}

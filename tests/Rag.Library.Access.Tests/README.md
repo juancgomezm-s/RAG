@@ -30,10 +30,19 @@ requieren ademas el flujo de producto y su evidencia correspondiente.
 
 El arnés también retiene el escaneo de fuente en una barrera explícita. La
 publicación anterior debe responder mientras el productor conserva su lease de
-sincronización. El escaneo no ocupa `access.lock`: éste protege sólo el commit,
-que vuelve a comprobar mantenimiento y generación del trabajo. No se amplía el
-plazo de cinco segundos ni se omiten comprobaciones de acceso.
+sincronización. Registrar entradas nuevas y ocultas y preparar el mismo trabajo
+no cambian el contenido publicado ni su ACL: no ocupan `access.lock`. La
+transacción del estado vuelve a comprobar mantenimiento y generación del
+trabajo/acceso y conserva revocaciones concurrentes. Los cambios de permisos y
+de publicación conservan su bloqueo; no se amplía la espera de cinco segundos.
 
 Incluye revocación durante el escaneo, cancelación antes de confirmar el lote y
 conservación de otra biblioteca. Las barreras y la señal de contención deciden
 el orden, sin sleeps. La evidencia roja conserva el comportamiento anterior.
+
+Un lector real mantiene su handle mientras se registra una entrada oculta o se
+prepara el trabajo; ambas operaciones deben completar sin excluirlo. Se compara
+exactamente el alcance publicado y su ACL y se verifica que la entrada nueva
+sigue oculta. Una barrera antes del commit de preparación fuerza cancelación o
+revocación: no debe avanzar el trabajo ni restaurar acceso. La biblioteca
+independiente conserva exactamente su estado.

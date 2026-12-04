@@ -85,12 +85,15 @@ public sealed partial class Workspace
     }
     public LibraryProductPublishJob ReadyDocumentLibraryPublish(string id,Guid jobId,CancellationToken token)
     {
-        using var sync=OpenLibraryLock("sync",create:true);using var access=OpenLibraryLock("access");
+        // Preparing the same job changes no published content or access. The producer lease
+        // and final workspace guard protect it without excluding readers during source scans.
+        using var sync=OpenLibraryLock("sync",create:true);
         var library=_store.Read(s=>RequireLibrary(s,id));var job=RequireProductJob(library,jobId);ProductUnsealedGuard(library,job);
         Wire.Require(job.Stage=="Registering"&&job.Registration.All(p=>library.Maintenance!.KnownPaths.ContainsKey(p)),"El lote no está registrado.");
         var files=ReadMaintenanceSource(library,token);Wire.Require(ProductSourceFingerprint(files)==job.SourceSha256,"Cambió la fuente del trabajo.");
         var documents=EligibleLibraryDocuments(library,ScanLibrary(id,library.Root,token,false,LibraryCapacity(library)));
         job=job with{Stage="Syncing",TargetDocumentsSha256=Wire.Id(Wire.Encode(documents))};
+        ProductPublishCheckpoint?.Invoke("BeforeReadyCommit");token.ThrowIfCancellationRequested();
         return _store.Update(s=>{var current=RequireLibrary(s,id);ProductUnsealedGuard(current,RequireProductJob(current,jobId));s.DocumentLibraries![id]=current with{ProductPublish=job};return job;});
     }
     public LibraryProductPublishJob ResumeDocumentLibraryPublish(string id,Guid jobId,string profileId)
