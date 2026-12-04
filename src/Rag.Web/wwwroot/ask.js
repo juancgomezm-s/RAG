@@ -21,7 +21,7 @@
     if (!pointsStatus?.enabled) return;
   }
 
-  let current = null, sending = null, navigation = 0, listing = 0;
+  let current = null, sending = null, navigation = 0, listing = 0, rendering = 0;
   const form = el("form", { class: "ask-form panel" });
   const question = el("textarea", { id: "ask-question", rows: "3", maxlength: "2048", placeholder: "Escribe tu pregunta. Por ejemplo: ¿en cuántos días se reportan los viáticos?" });
   const send = el("button", { type: "submit", text: "Preguntar" });
@@ -67,9 +67,10 @@
   }
 
   function citationList(view) {
-    if (!view.citations.length) return null;
+    const citations=view.citations.filter(c=>!c.walkthrough);
+    if (!citations.length) return null;
     const ol = el("ol", { class: "ask-sources" });
-    for (const c of view.citations) {
+    for (const c of citations) {
       const li = el("li", { id: null });
       if (c.withheld) { li.append(el("span", { class: "muted", text: "Fuente que ya no puedes consultar." })); ol.append(li); continue; }
       const more = el("button", { type: "button", class: "link-button", text: "Ver el pasaje completo" });
@@ -133,6 +134,13 @@
     if (view.answer) body.append(el("div", { class: "ask-answer", text: view.answer }));
     const sources = citationList({ ...view, question: turn.question });
     if (sources) body.append(sources);
+    if(view.citations.some(c=>!c.withheld)&&window.renderVisualWalkthrough){
+      const visual=el("div",{class:"ask-walkthroughs"}),epoch=rendering;body.append(visual);
+      void window.renderVisualWalkthrough({area:visual,citations:view.citations.filter(c=>!c.withheld),compact:true,canIngest:false,
+        isCurrent:()=>rendering===epoch&&thread.contains(visual),
+        api:async url=>{const r=await uxFetch(url,{cache:"no-store"});if(r.outcome.kind!=="ok")throw new Error("Recorrido no disponible.");return r.value;},
+        element:(tag,text,cls)=>el(tag,{text,class:cls})});
+    }
     const web = webList(view.web);
     if (web) body.append(web);
     else if (product.web?.enabled && turn.state === "Completed" && !view.answer && turn.requestId) {
@@ -164,6 +172,7 @@
   }
 
   function renderSession() {
+    ++rendering;
     thread.replaceChildren();
     if (!current) return;
     for (const turn of [...current.turns].reverse()) thread.append(renderTurn(turn));

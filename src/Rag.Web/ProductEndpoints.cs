@@ -49,6 +49,7 @@ internal static class ProductAnswer
         if (state == "none" && web is { Status: "results" }) state = "web";
         var title = state switch
         {
+            "none" when result.Status == "Clarification" => result.Message,
             "web" => "No encontré esto en tus documentos. Esto es lo que encontré en la web:",
             "answer" => "Respuesta",
             "partial" => "Respuesta parcial: los documentos solo cubren parte de la pregunta.",

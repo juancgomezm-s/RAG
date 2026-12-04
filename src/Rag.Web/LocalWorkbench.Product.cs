@@ -56,9 +56,9 @@ internal sealed partial class LocalWorkbench
             throw new InvalidOperationException("La consulta de fidelización usa su fuente de datos en Preguntar; no se envía a inferencia documental.");
         var mode = AutoMode();
         var result = await SearchWithSourcePagesAsync(new SearchInput(question, mode, null), token);
-        if (mode != "synthesis" || !string.IsNullOrWhiteSpace(result.Answer)) return result;
+        if (mode != "synthesis" || !string.IsNullOrWhiteSpace(result.Answer)) return SelectQuestionWalkthrough(question,result,token);
         var passages = await SearchWithSourcePagesAsync(new SearchInput(question, "hybrid", null), token);
-        return passages with { Status = passages.Citations.Count > 0 ? ProductAnswer.NoAnswerStatus : passages.Status, Message = result.Message };
+        return SelectQuestionWalkthrough(question,passages with { Status = passages.Citations.Count > 0 ? ProductAnswer.NoAnswerStatus : passages.Status, Message = result.Message },token);
     }
 
     /// <summary>

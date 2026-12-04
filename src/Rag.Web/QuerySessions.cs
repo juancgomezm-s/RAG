@@ -8,6 +8,10 @@ namespace Rag.Web;
 // UX-040 (una pregunta reenviada con el mismo requestId nunca se ejecuta dos veces).
 internal sealed record QueryTurnCitation(string ResultId, string Id, string UnitPath, int? Page, string Text)
 {
+    public string? SourceSha256 { get; init; }
+    public string? ContentVersionId { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Walkthrough { get; init; }
     /// <summary>F6-H2 (SEG-022): el documento citado ya no es visible; el texto guardado no se devuelve.</summary>
     public bool Withheld { get; init; }
 }
@@ -45,27 +49,32 @@ internal sealed class QuerySessionStore(string directory)
     /// posterior llega al contexto guardado de las conversaciones: sin texto de la cita ni respuesta que pudiera contenerlo.
     /// </summary>
     public Func<Func<string, bool>>? Visibility { get; set; }
+    public Func<Func<QueryTurnCitation, bool>>? EvidenceVisibility { get; set; }
 
-    public const string WithheldNotice = "Se retiró el acceso a un documento citado: la respuesta y las citas guardadas ya no se muestran.";
+    public const string WithheldNotice = "La fuente citada ya no se puede verificar para esta versión o acceso: la respuesta y las citas guardadas no se muestran.";
 
     internal static QueryTurn Redact(QueryTurn turn, Func<string, bool> visible)
+        => RedactEvidence(turn,c=>visible(c.UnitPath));
+    internal static QueryTurn RedactEvidence(QueryTurn turn,Func<QueryTurnCitation,bool> visible)
     {
-        if (turn.Citations.All(c => visible(c.UnitPath))) return turn;
+        if (turn.Citations.All(visible)) return turn;
         return turn with
         {
             Answer = null, Message = WithheldNotice, Withheld = true,
-            Citations = turn.Citations.Select(c => visible(c.UnitPath) ? c : c with { Text = "", Withheld = true }).ToList()
+            Citations = turn.Citations.Select(c => visible(c) ? c : new QueryTurnCitation("","","",null,""){Withheld=true}).ToList()
         };
     }
 
     private QuerySession? Redacted(QuerySession? session)
     {
-        if (session is null || Visibility is null) return session;
+        if (session is null) return session;
+        if(EvidenceVisibility is not null){var verify=EvidenceVisibility();return session with{Turns=session.Turns.Select(t=>RedactEvidence(t,verify)).ToList()};}
+        if(Visibility is null)return session;
         var visible = Visibility();
         return session with { Turns = session.Turns.Select(t => Redact(t, visible)).ToList() };
     }
 
-    private QueryTurn RedactedTurn(QueryTurn turn) => Visibility is null ? turn : Redact(turn, Visibility());
+    private QueryTurn RedactedTurn(QueryTurn turn) => EvidenceVisibility is not null?RedactEvidence(turn,EvidenceVisibility()):Visibility is null ? turn : Redact(turn, Visibility());
 
     private StoreState Load()
     {
@@ -218,13 +227,13 @@ internal sealed class QuerySessionStore(string directory)
                 {
                     State = state, FinishedUtc = DateTimeOffset.UtcNow, Status = result?.Status, Message = result?.Message, Answer = answer, Error = error, Web = result?.Web,
                     Citations = result?.Citations.Take(MaxCitations).Select(c => new QueryTurnCitation(c.ResultId, c.Id, c.UnitPath, c.Page,
-                        c.Text.Length > 600 ? c.Text[..600] : c.Text)).ToList() ?? []
+                        c.Text.Length > 600 ? c.Text[..600] : c.Text){SourceSha256=c.SourceSha256,ContentVersionId=c.SnapshotId,Walkthrough=c.Walkthrough}).ToList() ?? []
                 };
             }).ToList();
             store.Sessions[index] = session with { Turns = turns, UpdatedUtc = DateTimeOffset.UtcNow, Revision = session.Revision + 1 };
             return (true, finished is not null);
         });
-        return finished ?? throw new InvalidOperationException("El turno ya no está en curso.");
+        return RedactedTurn(finished ?? throw new InvalidOperationException("El turno ya no está en curso."));
     }
 }
 
@@ -232,6 +241,7 @@ internal static class QuerySessionEndpoints
 {
     public static void Map(WebApplication app, LocalWorkbench workbench, QuerySessionStore store, string authority, SemaphoreSlim gate, Func<HttpContext, bool> isAdmin)
     {
+        store.EvidenceVisibility=workbench.QueryCitationVisibility;
         static IResult Missing() => Results.NotFound(new { error = "Conversación inexistente o ajena." });
         bool SameOrigin(HttpContext http) => http.Request.Headers.Origin.ToString() == "http://" + authority;
         async Task<IResult> Post<T>(HttpContext http, Func<T, string, bool, IResult> action) where T : class
@@ -249,10 +259,10 @@ internal static class QuerySessionEndpoints
         app.MapGet("/api/sessions", (HttpContext http, string? text, bool? retired, bool? all, DateTimeOffset? from, DateTimeOffset? to, int? page, int? pageSize) =>
             Results.Ok(store.List(RequestIdentity.Author(http), isAdmin(http), all == true, text, retired == true, from, to, page ?? 1, pageSize ?? 20)));
         app.MapGet("/api/sessions/{id}", (string id, HttpContext http) =>
-            store.Get(id, RequestIdentity.Author(http), isAdmin(http)) is { } s ? Results.Ok(s) : Missing());
+        {http.Response.Headers.CacheControl="no-store";return store.Get(id, RequestIdentity.Author(http), isAdmin(http)) is { } s ? Results.Ok(s) : Missing();});
         app.MapGet("/api/sessions/{id}/turns/{requestId}", (string id, string requestId, HttpContext http) =>
-            store.Get(id, RequestIdentity.Author(http), isAdmin(http))?.Turns.SingleOrDefault(t => t.RequestId == requestId) is { } t
-                ? Results.Ok(t) : Results.NotFound(new { error = "La pregunta no llegó al servidor.", code = "turn_not_found" }));
+        {http.Response.Headers.CacheControl="no-store";return store.Get(id, RequestIdentity.Author(http), isAdmin(http))?.Turns.SingleOrDefault(t => t.RequestId == requestId) is { } t
+                ? Results.Ok(t) : Results.NotFound(new { error = "La pregunta no llegó al servidor.", code = "turn_not_found" });});
         app.MapPost("/api/sessions", (Func<HttpContext, Task<IResult>>)(http => Post<QuerySessionCreate>(http, (input, owner, _) => Results.Ok(store.Create(owner, input.Title)))));
         app.MapPost("/api/sessions/{id}/rename", (string id, HttpContext http) => Post<QuerySessionChange>(http, (input, owner, admin) => Results.Ok(store.Rename(id, owner, admin, input))));
         app.MapPost("/api/sessions/{id}/retire", (string id, HttpContext http) => Post<QuerySessionChange>(http, (input, owner, admin) => Results.Ok(store.Retire(id, owner, admin, input.ExpectedRevision, true))));
@@ -295,7 +305,7 @@ internal static class QuerySessionEndpoints
                     ? await workbench.ProductSearchAsync(turn.Question, http.RequestAborted, input.Web == true)
                     : await workbench.SearchWithSourcePagesAsync(new SearchInput(turn.Question, turn.Mode, null), http.RequestAborted);
                 var finished = store.FinishTurn(id, turn.RequestId, "Completed", result, null);
-                return Results.Ok(new { turn = finished, replayed = false, result });
+                return Results.Ok(new { turn = finished, replayed = false, result=finished.Withheld?null:result });
             }
             catch (OperationCanceledException) when (http.RequestAborted.IsCancellationRequested)
             {

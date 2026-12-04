@@ -1,0 +1,28 @@
+using Rag.Core;
+namespace Rag.Web;
+internal sealed partial class LocalWorkbench
+{
+    // One current catalog per history read. New citations are pinned; old records use bounded exact resolution.
+    internal Func<QueryTurnCitation,bool> QueryCitationVisibility()
+    {
+        var allowed=_library is null?null:_workspace.GetDocumentLibraryAdministration(_library)?.Documents
+            .Where(d=>d.Allowed&&DocumentReaderScope.Allows(d.Audiences)).ToDictionary(d=>d.Document.Path,d=>d.Document,StringComparer.Ordinal);
+        var cache=new Dictionary<(string,string,string,string?,string?),bool>();var legacy=0;
+        return citation=>
+        {
+            var key=(citation.ResultId,citation.Id,citation.UnitPath,citation.SourceSha256,citation.ContentVersionId);if(cache.TryGetValue(key,out var prior))return prior;
+            if(_library is not null)
+            {
+                if(allowed is null||!allowed.TryGetValue(citation.UnitPath,out var document))return cache[key]=false;
+                if(citation.SourceSha256 is not null&&citation.ContentVersionId is not null)
+                    return cache[key]=citation.SourceSha256==document.Sha256&&citation.ContentVersionId==document.VersionId;
+            }
+            // Never use a same-name path as proof for an unpinned or fixed-index citation.
+            if(++legacy>128)return cache[key]=false;
+            try{var view=Evidence(citation.ResultId,citation.Id,default).View;return cache[key]=view.UnitPath==citation.UnitPath
+                &&(citation.SourceSha256 is null||citation.SourceSha256==view.SourceSha256)
+                &&(citation.ContentVersionId is null||citation.ContentVersionId==view.SnapshotId);}
+            catch(Exception e)when(e is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or KeyNotFoundException){return cache[key]=false;}
+        };
+    }
+}

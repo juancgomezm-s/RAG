@@ -21,7 +21,7 @@ internal static class VisualEvidenceEndpoints
             Wire.Require(!sourcePage.HasValue||layout is not true,"Localizadores visuales incompatibles.");
             var bytes=sourcePage.HasValue?workbench.SourcePageFigureBytes(resultId,evidenceId,sourcePage.Value,figureId,token):workbench.PdfFigureBytes(resultId,evidenceId,figureId,token,layout??false);http.Response.Headers.CacheControl="no-store";http.Response.Headers.XContentTypeOptions="nosniff";return Results.File(bytes,"image/png");
         });
-        app.MapGet("/api/evidence/{resultId}/{evidenceId}/walkthrough",(string resultId,string evidenceId,CancellationToken token)=>Results.Ok(workbench.VisualWalkthrough(resultId,evidenceId,token)));
+        app.MapGet("/api/evidence/{resultId}/{evidenceId}/walkthrough",(string resultId,string evidenceId,HttpContext http,CancellationToken token)=>{http.Response.Headers.CacheControl="no-store";return Results.Ok(workbench.VisualWalkthrough(resultId,evidenceId,token));});
         app.MapGet("/api/evidence/{resultId}/{evidenceId}/walkthrough/captures/{stepId}",(string resultId,string evidenceId,string stepId,HttpContext http,CancellationToken token)=>{
             var bytes=workbench.WalkthroughCaptureBytes(resultId,evidenceId,stepId,token);http.Response.Headers.CacheControl="no-store";http.Response.Headers.XContentTypeOptions="nosniff";return Results.File(bytes,"image/png");
         });

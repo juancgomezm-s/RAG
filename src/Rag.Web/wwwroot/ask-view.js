@@ -4,7 +4,7 @@
 function describeTurn(turn, options) {
   const generation = Boolean(options && options.generation);
   const citations = (turn.citations || []).map((c, i) => ({
-    n: i + 1, document: c.unitPath, page: c.page ?? null, quote: c.text || "", resultId: c.resultId, id: c.id, withheld: Boolean(c.withheld)
+    n: i + 1, document: c.unitPath, unitPath: c.unitPath, page: c.page ?? null, quote: c.text || "", resultId: c.resultId, id: c.id, withheld: Boolean(c.withheld),sourceSha256:c.sourceSha256,contentVersionId:c.contentVersionId,walkthrough:Boolean(c.walkthrough)
   }));
   const done = describeDocuments(turn, generation, citations);
   done.web = describeWeb(turn.web);
@@ -37,10 +37,12 @@ function describeDocuments(turn, generation, citations) {
   if (turn.state === "Running") return { state: "running", title: "Buscando en los documentos…", answer: null, citations: [] };
   if (turn.state === "Cancelled") return { state: "cancelled", title: "Pregunta detenida antes de terminar.", answer: null, citations: [] };
   if (turn.state === "Failed") return { state: "failed", title: "No se pudo responder: " + (turn.error || "error del servidor."), answer: null, citations: [] };
-  if (turn.withheld) return { state: "withheld", title: "Esta respuesta citaba un documento que ya no puedes consultar, así que no se muestra.", answer: null, citations };
+  if (turn.withheld) return { state: "withheld", title: turn.message || "La fuente citada ya no se puede verificar para esta versión o acceso.", answer: null, citations };
+  if (turn.status === "Clarification") return {state:"clarification",title:turn.message||"Precisa la aplicación, versión o rol del recorrido.",answer:null,citations:[]};
   const answer = typeof turn.answer === "string" && turn.answer.trim() ? turn.answer : null;
   if (answer) return { state: turn.status === "Partial" ? "partial" : "answer", title: turn.status === "Partial" ? "Respuesta parcial: los documentos solo cubren parte de la pregunta." : "Respuesta", answer, citations };
   if (citations.length > 0) {
+    if(citations.every(c=>c.walkthrough))return {state:"passages",title:"Recorrido",answer:null,citations};
     const title = turn.status === "NoAnswer"
       ? "No hay evidencia suficiente para redactar una respuesta segura. Estos son los pasajes más cercanos."
       : generation ? "Estos son los pasajes más relevantes." : "Pasajes encontrados en los documentos.";
