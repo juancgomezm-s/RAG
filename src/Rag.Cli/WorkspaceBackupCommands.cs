@@ -16,6 +16,26 @@ public static partial class Program
     {
         switch (command)
         {
+            case "pilot portable-preview":
+            case "pilot portable-create":
+            {
+                args.Allow("state","config","output","preview","offline-confirmed");
+                var configs=(args.Optional("config")??"").Split(';',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries)
+                    .Select(item=>item.Split('=',2) is[var role,var path]?new PortableConfiguration(role.Trim(),path.Trim()):throw new ArgumentException("--config usa rol=ruta." )).ToList();
+                if(command.EndsWith("preview",StringComparison.Ordinal)){var p=PortableWorkspaceRecovery.Preview(args.Required("state"),configs,cancellation);return(p,p.Ready?0:2);}
+                return(PortableWorkspaceRecovery.Create(args.Required("state"),args.Required("output"),configs,args.Required("preview"),RequireOfflineConfirmation(args),cancellation),0);
+            }
+            case "pilot portable-check":
+                args.Allow("package","destination","sha256");
+                var check=PortableWorkspaceRecovery.PreviewRestore(args.Required("package"),args.Required("destination"),args.Required("sha256"),cancellation);
+                return(check,check.Ready?0:2);
+            case "pilot portable-restore":
+                args.Allow("package","destination","sha256","offline-confirmed");
+                return(PortableWorkspaceRecovery.Restore(args.Required("package"),args.Required("destination"),args.Required("sha256"),RequireOfflineConfirmation(args),cancellation),0);
+            case "pilot portable-rollback":
+                args.Allow("destination","quarantine","receipt-sha256","offline-confirmed");
+                PortableWorkspaceRecovery.Rollback(args.Required("destination"),args.Required("quarantine"),args.Required("receipt-sha256"),RequireOfflineConfirmation(args));
+                return(new{state="Quarantined",sourceChanged=false},0);
             case "pilot backup":
             {
                 args.Allow("state", "output", "config", "offline-confirmed");

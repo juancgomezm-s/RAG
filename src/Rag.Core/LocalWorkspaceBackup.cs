@@ -76,6 +76,16 @@ public static class LocalWorkspaceBackup
 
     public static LocalWorkspaceBackupCreateResult Create(string stateDirectory, string packagePath,
         bool offlineConfirmed, CancellationToken cancellationToken = default)
+        => CreateCore(stateDirectory,packagePath,offlineConfirmed,null,new HashSet<string>(),cancellationToken);
+
+    // Portable export reviews the inventory before copying. Exclusions are explicit credential stores;
+    // an added/changed file cannot enter between review and the locked copy.
+    internal static LocalWorkspaceBackupCreateResult CreatePinned(string stateDirectory,string packagePath,
+        IReadOnlyList<LocalWorkspaceBackupFile> expected,IReadOnlySet<string> excluded,CancellationToken token)
+        => CreateCore(stateDirectory,packagePath,true,expected,excluded,token);
+
+    private static LocalWorkspaceBackupCreateResult CreateCore(string stateDirectory,string packagePath,
+        bool offlineConfirmed,IReadOnlyList<LocalWorkspaceBackupFile>? expected,IReadOnlySet<string> excluded,CancellationToken cancellationToken)
     {
         if (!offlineConfirmed) throw Fail("OfflineConfirmationRequired", "Declare que el estado está fuera de uso antes de crear el respaldo.");
         var state = SafeFullPath(stateDirectory, "StatePathInvalid");
@@ -95,8 +105,12 @@ public static class LocalWorkspaceBackup
         {
             cancellationToken.ThrowIfCancellationRequested();
             using var locks = AcquireKnownLocks(state, cancellationToken);
-            var before = BuildSnapshot(state, cancellationToken);
-            EnsureSameLocks(locks, before);
+            var fullBefore = BuildSnapshot(state, cancellationToken);
+            EnsureSameLocks(locks, fullBefore);
+            var included=fullBefore.Files.Where(f=>!excluded.Contains(f.RelativePath)).ToList();
+            if(expected is not null&&!included.Select(PublicFile).SequenceEqual(expected))
+                throw Fail("StateChanged","El inventario revisado cambió antes de la copia.");
+            var before=fullBefore with{Files=included,TotalBytes=included.Sum(f=>f.Bytes)};
             var created = DateTimeOffset.UtcNow;
             var manifest = ToManifest(state, before, created, offlineConfirmed);
             var manifestBytes = Encoding.UTF8.GetBytes(Wire.Encode(manifest));
@@ -126,7 +140,7 @@ public static class LocalWorkspaceBackup
             cancellationToken.ThrowIfCancellationRequested();
             var after = BuildSnapshot(state, cancellationToken);
             EnsureSameLocks(locks, after);
-            if (!SnapshotsEqual(before, after)) throw Fail("StateChanged", "El inventario cambió durante la copia.");
+            if (!SnapshotsEqual(fullBefore, after)) throw Fail("StateChanged", "El inventario cambió durante la copia.");
             var verified = VerifyPackage(temp, cancellationToken);
             if (!verified.Result.Valid) throw Fail("PackageInvalid", "El paquete creado no superó su verificación interna.", artifactPath: temp);
             cancellationToken.ThrowIfCancellationRequested();

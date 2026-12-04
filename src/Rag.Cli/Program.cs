@@ -981,6 +981,13 @@ public static partial class Program
     profile          (plantilla JSON con configuración desconocida)
     models preflight --managed-root DIRECTORIO_ABSOLUTO --spec modelo-local.json
     models import    --managed-root DIRECTORIO_ABSOLUTO --spec modelo-local.json
+    pilot portable-preview --state DIRECTORIO [--config "rol=ruta;rol=ruta"]
+    pilot portable-create --state DIRECTORIO --output PAQUETE --preview REVISION --offline-confirmed true [--config "rol=ruta;rol=ruta"]
+    pilot portable-check --package PAQUETE --destination RAIZ_NUEVA --sha256 HUELLA
+    pilot portable-restore --package PAQUETE --destination RAIZ_NUEVA --sha256 HUELLA --offline-confirmed true
+    pilot portable-rollback --destination RAIZ_NUEVA --quarantine CARPETA_AUSENTE --receipt-sha256 HUELLA --offline-confirmed true
+    portable sólo reubica bibliotecas publicadas; no sustituye destinos ni transforma raíces ABL/repositorio.
+    No incluye credenciales; runtime/identidad y dependencias externas requieren preflight del operador.
     backup inspect  --state DIRECTORIO
     backup create   --state DIRECTORIO --output PAQUETE --offline-confirmed true
     backup verify   --package PAQUETE
