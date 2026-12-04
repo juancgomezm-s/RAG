@@ -266,7 +266,7 @@ formato, migración ni ampliación de permisos. La regresión reproducible está
 2,5 GiB de memoria privada, 2 GiB físicos libres y un presupuesto temporal de
 45 minutos para la corrida corregida. El monitor muestrea cada diez segundos:
 son guardas de cancelación, no límites duros de asignación. Al preparar 10.000
-observó 3,38 GiB privados, 2,13 GiB residentes y 3,39 GiB libres. Solicitó cancelar
+observó 3,39 GiB privados, 2,13 GiB residentes y 3,39 GiB libres. Solicitó cancelar
 el trabajo por el API, recibió confirmación y cerró su host. No hubo OOM ni
 rechazo de capacidad de SQLite; tampoco se completaron 10.000, 25.000, 50.000 o
 el control de exceso de 50.001. No se ha demostrado la causa de esa asignación
