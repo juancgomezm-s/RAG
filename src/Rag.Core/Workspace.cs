@@ -33,7 +33,7 @@ public sealed partial class Workspace
 
         or AblDataAnalyzer.LegacyExtractKind or AblDataAnalyzer.LegacyMapKind
 
-        or HypothesisProjection.Kind or HypothesisProjection.ContrastKind or HypothesisEvaluationProjection.Kind or EvaluationReferenceProjection.Kind or EvaluationCampaignProjection.Kind or DiscoveryContract.Kind or EvidenceAuditProjection.Kind or PackageComparisonProjection.Kind or SchemaTypeProjection.Kind or DataLineageProjection.Kind or DocumentTextExtraction.Kind or DocumentContextProjection.Kind or DocumentProposalProjection.Kind or DocumentEvaluationProjection.Kind;
+        or HypothesisProjection.Kind or HypothesisProjection.ContrastKind or HypothesisEvaluationProjection.Kind or EvaluationReferenceProjection.Kind or EvaluationCampaignProjection.Kind or DiscoveryContract.Kind or EvidenceAuditProjection.Kind or PackageComparisonProjection.Kind or SchemaTypeProjection.Kind or DataLineageProjection.Kind or DataLineageProjection.LegacyKind or DocumentTextExtraction.Kind or DocumentContextProjection.Kind or DocumentProposalProjection.Kind or DocumentEvaluationProjection.Kind;
 
     private readonly WorkspaceStore _store;
 

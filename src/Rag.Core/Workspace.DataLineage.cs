@@ -4,7 +4,7 @@ public sealed partial class Workspace
 {
     private static bool CurrentDataLineage(WorkspaceState s, DataLineagePlan p)
     {
-        var r = s.SchemaTypeResults[p.TypesResultId]; return CurrentAbl(s, r.TaskId, r.Attempt) && CurrentSchemaTypes(s, s.SchemaTypePlans[r.PlanId]) && CurrentModuleMap(s, s.ModuleMaps[p.ModuleMapId]);
+        var r = s.SchemaTypeResults[p.TypesResultId]; return p.Version == DataLineageProjection.Version && CurrentAbl(s, r.TaskId, r.Attempt) && CurrentSchemaTypes(s, s.SchemaTypePlans[r.PlanId]) && CurrentModuleMap(s, s.ModuleMaps[p.ModuleMapId]);
     }
     private static DataLineagePlan RequireDataLineage(WorkspaceState s, string id)
     { Wire.Require(s.DataLineagePlans.TryGetValue(id, out var p) && CurrentDataLineage(s, p), "Plan de linaje desconocido u obsoleto."); return p; }

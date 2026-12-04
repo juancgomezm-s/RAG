@@ -32,8 +32,9 @@ Los contratos nuevos crean tareas y mapas nuevos; datos `/1`-`/8` y estructura
 retrospectivamente ni se migran bibliotecas. Se comprueba que el parser
 estructural anterior conserva exactamente su salida y que los mapas coexisten.
 Los campos EXCEPT/USING de `/7` permanecen con el mismo alcance; alias e herencia
-LIKE no habilitan expansión de campos. LIKE queda como siguiente hueco: su
-declaración de esquema no se cuenta como lectura de datos.
+LIKE no habilitan expansión de campos. La dependencia de esquema LIKE calificada
+se incorpora separadamente en linaje `/2`; véase [su alcance](../Rag.Abl.Like.Tests/README.md).
+No se cuenta como lectura de datos y la expansión de campos sigue pendiente.
 
 ```powershell
 dotnet build tests/Rag.Abl.BufferAlias.Tests -c Release -m:1 /nodeReuse:false /p:UseSharedCompilation=false /p:IncludeBundledOmniIkRuntime=false
