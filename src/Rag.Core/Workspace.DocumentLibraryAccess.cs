@@ -137,7 +137,7 @@ public sealed partial class Workspace
         IDocumentEmbeddings embeddings, DocumentGeneration? generator, CancellationToken cancellation)
     {
         // Una revocación confirmada no puede intercalarse entre el filtro y el envío del contexto.
-        using var access = OpenLibraryLock("access", sharedRead: true);
+        using var access = OpenLibraryLock("access", sharedRead: true, cancellation: cancellation);
         var library = _store.Read(state => RequireLibrary(state, libraryId));
         var publication = RequireLibraryPublication(library);
         var visible = VisibleLibraryDocuments(library).Where(x => CheckpointSegments(x) > 0).ToList();
@@ -194,7 +194,7 @@ public sealed partial class Workspace
         CancellationToken cancellation, string? publicationId)
     {
         Wire.Require(LibraryDigest(evidenceId) && (publicationId is null || LibraryDigest(publicationId)), "Identificador de evidencia o publicación inválido.");
-        using var access = OpenLibraryLock("access", sharedRead: true);
+        using var access = OpenLibraryLock("access", sharedRead: true, cancellation: cancellation);
         var library = _store.Read(state => RequireLibrary(state, libraryId));
         var publication = RequireLibraryPublication(library);
         var generation = publication.Manifest.Id;

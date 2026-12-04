@@ -22,7 +22,7 @@ public sealed partial class Workspace
 
         // The shared access lock prevents access/publication writers during filtering and ranking.
         // Subsequent reads apply the current revocation state again.
-        using var access = OpenLibraryLock("access", sharedRead: true);
+        using var access = OpenLibraryLock("access", sharedRead: true, cancellation: cancellation);
         var library = _store.Read(state => RequireLibrary(state, libraryId));
         var publication = RequireLibraryPublication(library);
         var visible = VisibleLibraryDocuments(library).Where(x => CheckpointSegments(x) > 0).ToList();

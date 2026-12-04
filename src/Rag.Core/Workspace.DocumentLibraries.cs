@@ -526,7 +526,7 @@ public sealed partial class Workspace
             state.Pending?.Id, completed, (state.Pending?.Documents.Count ?? 0) - completed, state.Blocked);
     }
 
-    private FileStream OpenLibraryLock(string name, bool create = false, bool sharedRead = false)
+    private FileStream OpenLibraryLock(string name, bool create = false, bool sharedRead = false, CancellationToken cancellation = default)
     {
         if (_store.IsReadOnly)
         {
@@ -539,12 +539,14 @@ public sealed partial class Workspace
             var attributes = File.GetAttributes(readOnlyPath);
             if ((attributes & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0)
                 throw new IOException("El bloqueo de biblioteca debe ser un archivo regular, no un enlace.");
-            return new(readOnlyPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            return name == "access" ? OpenLibraryAccessLock(readOnlyPath, true, true, cancellation)
+                : new(readOnlyPath, FileMode.Open, FileAccess.Read, FileShare.Read);
         }
 
         Paths.NoLinks(LibraryStorage);
         if (create) Directory.CreateDirectory(LibraryStorage);
         var path = Path.Combine(LibraryStorage, name + ".lock");
+        if (name == "access") return OpenLibraryAccessLock(path, sharedRead, false, cancellation);
         if (File.Exists(path))
         {
             if (File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint))

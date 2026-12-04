@@ -2,6 +2,8 @@
 
 **Objetivo:** que una biblioteca admita decenas de miles de documentos. Hoy admite unos 8.
 
+**Validación operativa al 4 de diciembre:** el ciclo de producto quedó comprobado hasta **5.000 documentos sintéticos**. Los 50.000 siguen siendo un tope técnico, no una capacidad operativa acreditada; el intento de ampliación a 10.000 se canceló por el presupuesto de memoria del ensayo. No se migró la biblioteca del usuario.
+
 ## Por qué el límite actual no es un número que se pueda subir
 
 | Restricción | Dónde | Efecto |
@@ -207,3 +209,82 @@ La copia autorizada dio seis bitmaps y 23 omisiones en tres páginas en el worke
 [Contrato, reanudación y límites](F7_PUBLICACION_DURABLE.md): el trabajo indexado conserva lote, opción original, perfil/espacio, generación y fases dentro del estado atómico. Sello, concesión inicial y comprobante se guardan juntos; una revocación posterior no se reaplica al reanudar. Documentos muestra reanudación/cancelación explícitas, sin lanzar trabajo al consultar su avance. Los estados legados conservan el flujo síncrono y no se migran.
 
 La validación focalizada usa estado sintético local, procesos independientes, barreras de interrupción y Edge, además del middleware Windows/Bearer. No es validación empresarial, benchmark de 50.000 documentos, inferencia real ni aceptación F2/F6/F7. Este incremento es código/pruebas; no modifica el servicio 5079 ni el instalador. La receta es [Durabilidad de publicación](../tests/Rag.Publish.Durable.Tests/README.md).
+
+
+## Medición operativa sintética y contención de acceso (4 de diciembre)
+
+Base `0b52694`, único checkout, biblioteca SQLite nueva y aislada en Zephyrus,
+16 procesadores lógicos y unos 16 GB físicos. Cada archivo tiene texto UTF-8
+propio y distinto, aproximadamente 112 bytes; el índice confirmó 5.000 versiones
+con 5.000 fragmentos. El proveedor es hashing de términos en memoria, fijo en
+1.024 dimensiones. No hay modelo, generación, descarga, base empresarial ni
+servicio externo en esta medida; sus tiempos no acreditan embeddings reales ni
+calidad semántica.
+
+Se reutilizaron los handlers de producto de Documentos y Preguntar en un host
+de ensayo reducido, solo loopback, con perfil y estado propios. No es un ensayo
+de autenticación productiva: la suite de publicación durable verifica Windows/
+Bearer por separado. La medición usa vista previa, publicación en segundo plano,
+lecturas simultáneas de la publicación anterior, páginas de 200, filtro por ruta,
+pregunta sobre el último documento y apertura literal de su cita.
+
+| Publicados | Nuevos en la etapa | Publicación por API, s | Preguntar caliente p50/p95, ms | Estado e índice, MiB lógicos |
+| --- | --- | --- | --- | --- |
+| 500 | 500 | 21,2 | 140 / 195 | 12,0 |
+| 1.000 | 500 | 25,6, incluida interrupción/reanudación | 227 / 285 | 19,7 |
+| 5.000 | 4.000 | 193,3 | 990 / 1.086 | 81,9 |
+
+Las latencias son diez solicitudes calientes por etapa, percentiles empíricos
+por rango más próximo; con diez muestras p95 es el máximo observado. No son un
+SLA ni se mezclan con solicitudes frías, consulta concurrente, listado o cita.
+A 5.000, la primera página, última página y filtro midieron respectivamente
+3,28/3,29/3,40 s (una muestra cada uno); abrir la cita midió 103 ms. El cambio
+protegido de sello midió 47/172/266 ms en las tres etapas; no incluye extracción,
+vectorización, calentamiento del índice o confirmación posterior. El tiempo de
+publicación completo incluye registro, sincronización, sello, confirmación y
+sondeo. No se midió CPU por fase ni preparación de ilustraciones en esta carga
+de textos.
+
+Durante la ampliación de 1.000 a 5.000 se observaron 28 preguntas sobre la
+publicación anterior: p50 1.399 ms, p95 2.308 ms, todas con evidencia del documento
+anterior esperado. En la ampliación de 500 a 1.000 se interrumpió un hijo en una
+barrera del proveedor, después de persistir parte del índice. Un proceso fresco
+observó el mismo trabajo interrumpido; la reanudación explícita mantuvo ID y
+opción y reutilizó los vectores ya conservados. No se sustituyó la recuperación
+por un cierre de HTTP ni se editaron manifiestos.
+
+El primer defecto reproducido fue HTTP 409 al preguntar mientras se registraba
+un lote: el bloqueo exclusivo `access.lock` hacía fallar inmediatamente al
+lector. La corrección espera como máximo cinco segundos, solo ante errores de
+compartición/bloqueo del SO, sobre el mismo protocolo FileShare; permite cancelar
+la consulta y comprueba el estado/ACL después de adquirirlo. Los bloqueos de
+productor y sincronización conservan su rechazo inmediato. No hay cambio de
+formato, migración ni ampliación de permisos. La regresión reproducible está en
+[pruebas de acceso](../tests/Rag.Library.Access.Tests/README.md).
+
+**Corte seguro, no aceptación de 50.000.** Antes de empezar se fijó un umbral de
+2,5 GiB de memoria privada, 2 GiB físicos libres y un presupuesto temporal de
+45 minutos para la corrida corregida. El monitor muestrea cada diez segundos:
+son guardas de cancelación, no límites duros de asignación. Al preparar 10.000
+observó 3,38 GiB privados, 2,13 GiB residentes y 3,39 GiB libres. Solicitó cancelar
+el trabajo por el API, recibió confirmación y cerró su host. No hubo OOM ni
+rechazo de capacidad de SQLite; tampoco se completaron 10.000, 25.000, 50.000 o
+el control de exceso de 50.001. No se ha demostrado la causa de esa asignación
+ni que toda ella sea memoria retenida: falta perfilarla antes de ampliar el
+ensayo, sin subir las guardas para forzar un resultado.
+
+Un lector fresco confirmó después 5.000 documentos accesibles y la misma
+publicación/índice completos, con el intento nuevo cancelado. Edge real
+158.0.4370.45, perfil propio 1440×1000, pasó seis controles de recuperación:
+lista de 200 entre 5.000, filtro del último, Preguntar y cita literal. Las
+capturas muestran el contenido ficticio y el estado real; no es prueba móvil
+ni una validación de ilustraciones en 50.000 PDF.
+
+La evidencia local y las fuentes del arnés están en
+`artifacts/library-scale-20261204`: `run1`/`run2` preservan el rechazo anterior,
+`run3` guarda metodología, fases, tamaños, muestras, cancelación y cierre;
+`post-cancel-inspection.json` y `post-cancel-edge` comprueban la conservación.
+El recibo local incluye los comandos de repetición y hashes. Se verificaron
+10 controles de acceso, 157 del índice y 75 de publicación durable. No se cambió
+5079, biblioteca de trabajo, modelos/GPU, red o instalador. F7-H6 sigue parcial;
+el entorno PASOE y la aceptación F2 no forman parte de esta medición.

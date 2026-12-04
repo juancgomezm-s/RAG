@@ -1,0 +1,30 @@
+using System.Diagnostics;
+using Rag.Core;
+var root=Path.GetFullPath(args[0]);if(Directory.Exists(root))throw new Exception("Fresh synthetic directory required");Directory.CreateDirectory(root);
+var input=Path.Combine(root,"input");Directory.CreateDirectory(input);File.WriteAllText(Path.Combine(input,"control.txt"),"FICTICIO marcadorpropio: contenido propio de control.");var state=Path.Combine(root,"state");var w=new Workspace(state);w.RegisterIndexedDocumentLibrary("control",input);using var embeddings=new Synthetic();await w.SyncDocumentLibraryAsync("control",input,embeddings);
+var checks=new List<object>();void Check(string name,bool pass){checks.Add(new{name,pass});File.WriteAllText(Path.Combine(root,"checks.json"),Wire.Encode(checks));Console.WriteLine((pass?"PASS ":"FAIL ")+name);if(!pass)throw new Exception(name);}
+var other=Path.Combine(root,"other");Directory.CreateDirectory(other);File.WriteAllText(Path.Combine(other,"other.txt"),"FICTICIO control de otra biblioteca.");await w.SyncDocumentLibraryAsync("other",other,embeddings);var otherBefore=new WorkspaceStore(state).Read(s=>Wire.Encode(s.DocumentLibraries!["other"]));
+var search=w.SearchDocumentLibraryLexical("control",new("marcadorpropio",DocumentHybridMode.Lexical));var citation=search.Search!.Hits.Single().Citation.Id;var admin=w.GetDocumentLibraryAdministration("control")!;var publication=admin.Library.PublishedId!;var resource=admin.Documents.Single().Document.ResourceId;
+var lockPath=Path.Combine(state,"document-library","access.lock");
+TaskCompletionSource<bool> Observe(){var signal=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);w.DocumentLibraryAccessWaiting=shared=>signal.TrySetResult(shared);return signal;}
+{
+ using var activeReader=new FileStream(lockPath,FileMode.Open,FileAccess.Read,FileShare.Read);var observed=Observe();var writer=Task.Run(()=>w.SetPublishedDocumentLibraryAccess("control",publication,resource,true,false));
+ Check("writer-waits-for-existing-reader",!await observed.Task.WaitAsync(TimeSpan.FromSeconds(3))&&!writer.IsCompleted);activeReader.Dispose();await writer.WaitAsync(TimeSpan.FromSeconds(3));Check("revocation-commits-after-reader",w.GetDocumentLibraryAdministration("control")!.Documents.Single().Allowed==false);
+}
+{
+ using var activeWriter=new FileStream(lockPath,FileMode.Open,FileAccess.ReadWrite,FileShare.None);var observed=Observe();var reader=Task.Run(()=>w.SearchDocumentLibraryLexical("control",new("marcadorpropio",DocumentHybridMode.Lexical)));
+ Check("reader-waits-for-existing-writer",await observed.Task.WaitAsync(TimeSpan.FromSeconds(3))&&!reader.IsCompleted);activeWriter.Dispose();var denied=await reader.WaitAsync(TimeSpan.FromSeconds(3));Check("reader-checks-current-revocation-after-wait",denied.Search is null||denied.Search.Hits.Count==0);
+ var rejected=false;try{w.ResolveDocumentLibraryCitation("control",citation);}catch(InvalidOperationException){rejected=true;}Check("saved-citation-remains-denied",rejected);
+}
+w.SetPublishedDocumentLibraryAccess("control",publication,resource,false,true);
+{
+ using var activeWriter=new FileStream(lockPath,FileMode.Open,FileAccess.ReadWrite,FileShare.None);using var cancel=new CancellationTokenSource();var observed=Observe();var reader=Task.Run(()=>w.SearchDocumentLibraryLexical("control",new("marcadorpropio",DocumentHybridMode.Lexical),cancel.Token));await observed.Task.WaitAsync(TimeSpan.FromSeconds(3));cancel.Cancel();var rejected=false;try{await reader.WaitAsync(TimeSpan.FromSeconds(2));}catch(OperationCanceledException){rejected=true;}Check("waiting-read-is-cancellable-without-content",rejected);
+}
+{
+ using var activeWriter=new FileStream(lockPath,FileMode.Open,FileAccess.ReadWrite,FileShare.None);var observed=Observe();var watch=Stopwatch.StartNew();var reader=Task.Run(()=>w.SearchDocumentLibraryLexical("control",new("marcadorpropio",DocumentHybridMode.Lexical)));await observed.Task.WaitAsync(TimeSpan.FromSeconds(3));var bounded=false;try{await reader.WaitAsync(TimeSpan.FromSeconds(8));}catch(IOException e){bounded=e.Message.Contains("biblioteca esta ocupada")&&!e.Message.Contains(lockPath);}Check("persistent-contention-is-bounded-and-clear",bounded&&watch.Elapsed.TotalSeconds is >=4 and <10);
+}
+using(var producer=w.HoldDocumentLibraryPublish("control")){var busy=false;try{w.HoldDocumentLibraryPublish("control").Dispose();}catch(DocumentPublishBusyException){busy=true;}Check("producer-lock-still-fails-fast",busy);}
+Check("publication-and-citation-preserved",new Workspace(state).GetDocumentLibraryStatus("control").PublishedId==publication&&w.ResolveDocumentLibraryCitation("control",citation).Segment.Text.Contains("marcadorpropio"));
+Check("unrelated-library-state-identical",new WorkspaceStore(state).Read(s=>Wire.Encode(s.DocumentLibraries!["other"]))==otherBefore);
+File.WriteAllText(Path.Combine(root,"result.json"),Wire.Encode(new{passed=checks.Count,synthetic=true,maxAccessWaitSeconds=5,deterministicOrdering="OS lock plus contention callback, no sleeps to decide ordering"}));
+sealed class Synthetic:IDocumentEmbeddings{public DocumentVectorSpace Space=>new("synthetic","access",2);public Task<List<double[]>> EmbedDocumentsAsync(IReadOnlyList<string> t,CancellationToken c)=>Task.FromResult(t.Select(_=>new double[]{1,0}).ToList());public Task<List<double[]>> EmbedQueriesAsync(IReadOnlyList<string> t,CancellationToken c)=>EmbedDocumentsAsync(t,c);public void Dispose(){}}

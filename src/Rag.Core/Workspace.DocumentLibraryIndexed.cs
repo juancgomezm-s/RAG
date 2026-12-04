@@ -254,7 +254,7 @@ public sealed partial class Workspace
         var latest = ScanLibrary(libraryId, root, cancellation, structuredPdf, LibraryCapacity(registered));
         foreach (var document in pending.Documents)
             ReadLibraryBytes(LibraryVersionRoot(document), document, Path.GetFileName(document.Path), cancellation);
-        using var access = OpenLibraryLock("access");
+        using var access = OpenLibraryLock("access", cancellation: cancellation);
         ProductPublishCheckpoint?.Invoke("BeforeSeal");
         var library = ChangeLibrary(libraryId, current =>
         {
