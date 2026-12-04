@@ -19,7 +19,7 @@ public sealed class AblOwnMemberReferenceAnalyzer
     {
         cancellation.ThrowIfCancellationRequested();
         Wire.Require(structure.AdapterVersion == AblStructureAnalyzer.Version && structure.Analysis.Complete
-            && data.AdapterVersion == AblDataAnalyzer.Version && data.Analysis.Complete && data.StructureResultId == structure.Id
+            && data.AdapterVersion is AblDataAnalyzer.Version or AblDataAnalyzer.FieldCopyVersion && data.Analysis.Complete && data.StructureResultId == structure.Id
             && structure.SnapshotId == snapshot.Id && data.SnapshotId == snapshot.Id && structure.ProfileId == snapshot.Profile.Fingerprint
             && data.ProfileId == structure.ProfileId && data.Generation == structure.Generation && structure.UnitPath == unit.Path
             && data.UnitPath == unit.Path && structure.SourceSha256 == unit.Sha256 && data.SourceSha256 == unit.Sha256,

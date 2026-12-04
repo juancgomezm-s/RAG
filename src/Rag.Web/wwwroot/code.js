@@ -143,7 +143,10 @@ async function codeOpenEvidence(citation, params, pageSignal = null) {
     const detail = element("dl");
     const pairs = [
       ["Fuente", evidence.sourceId], ["Revisión", evidence.snapshotId.slice(0, 12)],
-      ["Ubicación", evidence.page ? "Página " + evidence.page : "Byte " + evidence.byteOffset + " · " + evidence.byteLength + " bytes"]
+      ["Ubicación", evidence.page ? "Página " + evidence.page :
+        (Number.isInteger(evidence.startLine) && Number.isInteger(evidence.endLine) ?
+          (evidence.startLine === evidence.endLine ? "Línea " + evidence.startLine : "Líneas " + evidence.startLine + "–" + evidence.endLine) + " · " : "") +
+        "Byte " + evidence.byteOffset + " · " + evidence.byteLength + " bytes"]
     ];
     if (evidence.profileId !== undefined) pairs.push([citation.queryCaptureId ? "Perfil de inventario asociado" : "Huella del perfil productor", evidence.profileId]);
     if (citation.queryCaptureId) pairs.push(["Perfil nativo efectivo", evidence.queryNativeProfileState === "Simulated" ? "SIMULADO; no acredita ejecución nativa." : evidence.queryNativeProfileState === "CapturedForSession" ? "Capturado en esta sesión · " + evidence.queryNativeProfileId : "No capturado; la huella corresponde al inventario asociado."]);

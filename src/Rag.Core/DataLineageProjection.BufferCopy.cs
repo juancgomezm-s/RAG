@@ -9,7 +9,7 @@ internal static partial class DataLineageProjection
     private static List<CopyField> CopyFields(WorkspaceState state, AblDataMap data, AblDataBinding from,
         AblDataBinding to, AblSchemaMap schema, CancellationToken cancellation)
     {
-        if (data.AdapterVersion != AblDataAnalyzer.FieldCopyVersion || from.CandidateIds.Count != 1
+        if (data.AdapterVersion is not (AblDataAnalyzer.FieldCopyVersion or AblDataAnalyzer.BufferAliasVersion) || from.CandidateIds.Count != 1
             || to.Status != "TemporaryTable" || from.Name is null || to.Name is null) return [];
         var unit = state.DataUnits[from.UnitResultId]; var structure = state.StructureUnits[unit.StructureResultId];
         var profile = state.Snapshots[data.SnapshotId].Profile;

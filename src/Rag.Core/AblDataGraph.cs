@@ -38,7 +38,10 @@ internal static class AblDataGraphBuilder
                 var reasons = new List<string> { "RUNTIME_EFFECTS_ORDER_AND_BUFFER_STATE_UNKNOWN" }; var candidates = new List<AblSchemaMapObject>();
                 var unknown = unit.Analysis.ContextUnknown || s.FormUnknown || s.ScopeId is null;
                 string? declarationEvidence = null;
-                var copyContract = unit.AdapterVersion is AblDataAnalyzer.BufferCopyVersion or AblDataAnalyzer.FieldCopyVersion;
+                var copyContract = unit.AdapterVersion is AblDataAnalyzer.BufferCopyVersion or AblDataAnalyzer.FieldCopyVersion or AblDataAnalyzer.BufferAliasVersion;
+                var aliasContract = unit.AdapterVersion == AblDataAnalyzer.BufferAliasVersion;
+                var databaseAlias = false;
+                var bufferAlias = false;
                 var contextReasons = splitContext ? new SortedSet<string>(StringComparer.Ordinal) : null;
                 if (splitContext)
                 {
@@ -83,13 +86,21 @@ internal static class AblDataGraphBuilder
                     if (named.Count == 0 && s.ScopeId != AblStructureAnalyzer.MainScope) named = structure.Analysis.Declarations.Where(d => d.Name.Equals(parts[0], StringComparison.OrdinalIgnoreCase) && d.ScopeId == AblStructureAnalyzer.MainScope).ToList();
                     if (named.Count > 0)
                     {
+                        if (aliasContract && named.Count == 1 && named[0].Kind == AblDeclarationKind.Buffer)
+                            declarationEvidence = structure.EvidenceByItem.GetValueOrDefault(named[0].Id);
                         if (named.Count != 1 || !named[0].DetailsComplete || named[0].Location.ByteOffset >= access.Location.ByteOffset)
-                        { unknown = true; reasons.Add("DECLARATION_AMBIGUOUS_OR_NOT_PRIOR"); contextReasons?.Add("LOCAL_DECLARATION_AMBIGUOUS_OR_NOT_PRIOR"); }
+                        { unknown = true; reasons.Add("DECLARATION_AMBIGUOUS_OR_NOT_PRIOR"); contextReasons?.Add("LOCAL_DECLARATION_AMBIGUOUS_OR_NOT_PRIOR"); if(aliasContract)name=null; }
                         else if (named[0].Kind != AblDeclarationKind.Buffer)
                         { status = parts.Length == 1 ? "LocalDeclaration" : "ContextUnknown"; reasons.Add("LOCAL_NAME_IS_NOT_DATABASE_OBJECT"); contextReasons?.Add("LOCAL_DECLARATION_NOT_DATABASE_OBJECT"); name = null; }
                         else if (named[0].TargetName is { } target)
                         {
+                            bufferAlias = true;
                             name = target + (parts.Length > 1 ? "." + string.Join('.', parts.Skip(1)) : "");
+                            // DEFINE BUFFER FOR table (without TEMP-TABLE) prefers a physical table
+                            // over a homonymous local temp-table in the native 11.7 contrast.
+                            // These remain selected-schema candidates, never an effective DB binding.
+                            databaseAlias = aliasContract && Tables(target).Count > 0;
+                            if(databaseAlias)reasons.Add("BUFFER_FOR_DATABASE_CANDIDATE_PRECEDENCE");
                             if (splitContext && !structure.Analysis.LocalBindingSafe)
                             {
                                 unknown = true;
@@ -99,7 +110,7 @@ internal static class AblDataGraphBuilder
                         }
                         else { unknown = true; name = null; reasons.Add("BUFFER_TARGET_UNKNOWN"); contextReasons?.Add("BUFFER_TARGET_UNKNOWN"); }
                     }
-                    if (copyContract && name is not null)
+                    if (copyContract && name is not null && !databaseAlias)
                     {
                         // Explicit local data syntax is never promoted to a physical
                         // schema object by a homonym or by SERIALIZE-NAME/LIKE.
@@ -111,8 +122,10 @@ internal static class AblDataGraphBuilder
                         {
                             var prior = temporaries.Count == 1 && temporaries[0].Location.ByteOffset + temporaries[0].Location.ByteLength <= access.Location.ByteOffset;
                             status = prior ? "TemporaryTable" : "ContextUnknown";
-                            if (prior) declarationEvidence = structure.EvidenceByItem[temporaries[0].Id];
-                            reasons.Add(prior ? "EXPLICIT_TEMP_TABLE_SYNTAX_NOT_PERSISTENT" : "TEMP_TABLE_AMBIGUOUS_OR_NOT_PRIOR");
+                            if(aliasContract && bufferAlias)
+                            { status="ContextUnknown"; reasons.Add("BUFFER_ALIAS_TEMP_TARGET_NOT_CONFIRMED_BY_SELECTED_SCHEMA"); contextReasons?.Add("BUFFER_ALIAS_TARGET_SCOPE_UNCONFIRMED"); }
+                            else if (prior) declarationEvidence = structure.EvidenceByItem[temporaries[0].Id];
+                            reasons.Add(aliasContract && bufferAlias ? "LOCAL_TEMP_TABLE_PRESENT_NOT_ALIAS_BINDING" : prior ? "EXPLICIT_TEMP_TABLE_SYNTAX_NOT_PERSISTENT" : "TEMP_TABLE_AMBIGUOUS_OR_NOT_PRIOR");
                             if (unqualifiedTableNames.Contains(localName)) reasons.Add("TEMP_TABLE_SCHEMA_HOMONYM_NOT_PROMOTED");
                             name = null;
                         }
@@ -147,7 +160,7 @@ internal static class AblDataGraphBuilder
             foreach (var group in bindings.Where(b => b.UnitResultId == unit.Id).GroupBy(b => b.StatementId))
             {
                 var copy = statements[group.Key];
-                if (unit.AdapterVersion is AblDataAnalyzer.BufferCopyVersion or AblDataAnalyzer.FieldCopyVersion && copy.Operation == "BufferCopy" && !copy.FormUnknown)
+                if (unit.AdapterVersion is AblDataAnalyzer.BufferCopyVersion or AblDataAnalyzer.FieldCopyVersion or AblDataAnalyzer.BufferAliasVersion && copy.Operation == "BufferCopy" && !copy.FormUnknown)
                 {
                     var input = group.Single(b => b.Role == "ReadRecord"); var target = group.Single(b => b.Role == "WriteRecord");
                     if (dependencies.Count >= limits.MaxDependencies) throw new AblDataBudgetException("Presupuesto de copias agotado.");

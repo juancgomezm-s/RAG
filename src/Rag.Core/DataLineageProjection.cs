@@ -24,7 +24,7 @@ internal static partial class DataLineageProjection
         var tr = s.SchemaTypeResults[p.TypesResultId]; var tp = s.SchemaTypePlans[tr.PlanId]; var data = s.DataMaps[tp.DataMapId]; var values = s.ValueMaps[tp.ValueMapId];
         var schema = s.SchemaMaps[data.SchemaMapId]; var modules = s.ModuleMaps[p.ModuleMapId];
         var schemaObjects = schema.Objects.ToDictionary(o => o.Id, StringComparer.Ordinal);
-        var copyContract = data.AdapterVersion is AblDataAnalyzer.BufferCopyVersion or AblDataAnalyzer.FieldCopyVersion;
+        var copyContract = data.AdapterVersion is AblDataAnalyzer.BufferCopyVersion or AblDataAnalyzer.FieldCopyVersion or AblDataAnalyzer.BufferAliasVersion;
         var nodes = new Dictionary<string, DataLineageNode>(StringComparer.Ordinal); var edges = new Dictionary<string, DataLineageEdge>(StringComparer.Ordinal);
         var usedEvidence = new HashSet<string>(StringComparer.Ordinal);
         // The original-source viewer deliberately rejects derived evidence.

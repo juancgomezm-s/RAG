@@ -12,7 +12,12 @@ public sealed record AblSnapshotView(Snapshot Snapshot, long Generation, bool Cu
 
 
 
-public sealed record AblEvidenceExcerpt(EvidenceRecord Evidence, string? Text, string RangeSha256);
+public sealed record AblEvidenceExcerpt(EvidenceRecord Evidence, string? Text, string RangeSha256)
+{
+    // Read-time metadata only; keep historical/export serialization unchanged.
+    [System.Text.Json.Serialization.JsonIgnore] public int? StartLine { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore] public int? EndLine { get; init; }
+}
 
 public sealed record AblSymbolSnapshotView(Snapshot Snapshot, long Generation, bool Current,
 
@@ -304,6 +309,7 @@ public sealed partial class Workspace
             remaining -= observation.BytesRead;
 
             var hashes = observation.Ranges.ToDictionary(range => range.EvidenceId, range => range.Sha256, StringComparer.Ordinal);
+            var lineStarts = VerifiedLineStarts(verified, encodingKnown && (encoding.IsSingleByte || encoding.CodePage == 65001));
 
             foreach (var record in group)
 
@@ -323,7 +329,10 @@ public sealed partial class Workspace
 
                 }
 
-                excerpts.Add(record.Id, new(record, text, hashes[record.Id]));
+                excerpts.Add(record.Id, new(record, text, hashes[record.Id]) {
+                    StartLine = VerifiedLineAt(lineStarts, record.Location.ByteOffset),
+                    EndLine = VerifiedLineAt(lineStarts, record.Location.ByteOffset + record.Location.ByteLength - 1)
+                });
 
             }
 

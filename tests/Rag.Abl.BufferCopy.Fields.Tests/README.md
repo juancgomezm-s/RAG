@@ -1,6 +1,6 @@
 # BUFFER-COPY con selector y campos temporales explícitos
 
-`abl-data-access/7` añade `EXCEPT` y `USING` con 1–256 nombres simples,
+`abl-data-access/7` añadió `EXCEPT` y `USING` con 1-256 nombres simples,
 distintos y literales antes de `TO`, con `NO-ERROR` opcional. Los selectores
 conservan sus bytes originales como citas. ASSIGN dentro de BUFFER-COPY,
 NO-LOBS, abreviaturas, nombres calificados de campo, extents y expresiones
@@ -15,7 +15,9 @@ la selección; no presume un esquema completo ni que sea la base efectiva.
 La copia permanece potencial, separada de ejecución y escritura persistente.
 Las asignaciones previas opacas no se usan como prueba de valor o binding.
 
-Los resultados `/1`–`/6` se conservan y no se reinterpretan. Crear `/7` es
+El analizador actual `/8` conserva ese alcance de campos y corrige la precedencia
+de alias/homónimos en el mapa nominal; véase [su regresión](../Rag.Abl.BufferAlias.Tests/README.md).
+Los resultados `/1`-`/7` se conservan y no se reinterpretan. Crear `/8` es
 explícito y no migra bibliotecas. No se importan trazas como prueba de campo:
 el contraste nativo es una referencia independiente del ensayo, no un cambio
 de soporte estático a observado. Las citas y el linaje siguen sujetos a

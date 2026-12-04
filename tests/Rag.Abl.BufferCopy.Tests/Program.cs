@@ -26,7 +26,7 @@ Check("all-offered-citations-open-original-ranges",plain.W.ReadAblEvidenceBatch(
 var inferredRejected=false;try{plain.W.ReadAblEvidenceBatch("probe",Path.Combine(root,"plain","source"),plain.Unit.SnapshotId,[plain.Map.Graph.Dependencies.Single(d=>d.Kind=="BufferCopyPotential").EvidenceId]);}catch(InvalidOperationException){inferredRejected=true;}
 Check("derived-relation-still-rejected-as-original",inferredRejected);
 var alias=Analyze("alias",declaration+"DEFINE BUFFER src FOR Ledger.\nDEFINE BUFFER dst FOR ttDraft.\nBUFFER-COPY src TO dst NO-ERROR.\n");
-Check("alias-to-temporary-never-physical",alias.Map.Graph.Bindings.Single(b=>b.Role=="WriteRecord") is {Status:"TemporaryTable",CandidateIds.Count:0});
+Check("alias-to-temporary-unconfirmed-never-physical",alias.Map.Graph.Bindings.Single(b=>b.Role=="WriteRecord") is {Status:"ContextUnknown",CandidateIds.Count:0});
 Check("alias-source-keeps-nominal-candidate",alias.Map.Graph.Bindings.Single(b=>b.Role=="ReadRecord").CandidateIds.Count==1);
 var homonym=Analyze("homonym","DEFINE TEMP-TABLE Ledger NO-UNDO FIELD Amount AS INTEGER.\nCREATE Ledger.\nBUFFER-COPY Ledger TO Ledger.\n");
 Check("physical-temp-homonym-is-not-physical-write",homonym.Map.Graph.Bindings.All(b=>b.CandidateIds.Count==0&&b.Status=="TemporaryTable"));

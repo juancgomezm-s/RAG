@@ -6,6 +6,7 @@ internal sealed partial class CodeWorkbench
     private static bool LineageTaskKind(string kind) => kind is ExtractKind or GraphKind or StructureKind or StructureMapKind
         or ContractKind or ContractMapKind or "abl.values.v1" or "abl.values-map.v1" or "abl.modules.v1" or "abl.modules-map.v1"
         or "abl.schema.v3" or "abl.schema-map.v3" or "abl.control.v2" or "abl.control-map.v2" or "abl.data.v3" or "abl.data-map.v3" or "abl.data.v4" or "abl.data-map.v4"
+        or "abl.data.v8" or "abl.data-map.v8"
         or "abl.dynamic.v1" or "abl.dynamic-map.v1" or "local.schema-types.v1" or "local.data-lineage.v1";
     private static bool LineageRetryState(WorkState state) => state is WorkState.Parcial or WorkState.Fallida or WorkState.Bloqueada or WorkState.Cancelada;
     public object LineageTasks(string snapshotId, long generation, int offset, string? q, bool onlyProblems, CodeSourceRevision? configuration)

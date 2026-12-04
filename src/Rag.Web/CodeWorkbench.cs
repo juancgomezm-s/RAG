@@ -17,6 +17,10 @@ internal sealed record CodeEvidenceView(string Id, string SourceId, string Snaps
     bool? AnalysisCurrent = null, string? StaleReason = null, bool Stale = false, bool StoredObsolete = false)
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? StartLine { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? EndLine { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? QueryNativeProfileState { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? QueryNativeProfileId { get; init; }
@@ -532,6 +536,8 @@ internal sealed partial class CodeWorkbench
             record.SourceSha256, record.Obsolete || stale, record.ProfileId, status.ConfiguredProfileId,
             status.ProfileMatchesConfigured, status.AnalysisCurrent, status.StaleReason, stale, record.Obsolete)
         {
+            StartLine = excerpt.StartLine,
+            EndLine = excerpt.EndLine,
             RepositorySourceId = selected.Snapshot.RepositorySourceId,
             RepositorySnapshotId = selected.Snapshot.RepositorySnapshotId,
             SourceRevision = selected.Snapshot.RepositorySourceRevision,
