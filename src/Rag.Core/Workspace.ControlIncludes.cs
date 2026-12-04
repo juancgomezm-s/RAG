@@ -70,6 +70,11 @@ public sealed partial class Workspace
 
     public AblProjectedControlAnalysis AnalyzeProfileIncludeControl(string profileIncludeMapId, string rootPath,
         AblLimits? textLimits = null, AblControlLimits? controlLimits = null, CancellationToken cancellation = default)
+        => AnalyzeProfileIncludeControlCore(profileIncludeMapId, rootPath, textLimits, controlLimits, cancellation, null);
+
+    private AblProjectedControlAnalysis AnalyzeProfileIncludeControlCore(string profileIncludeMapId, string rootPath,
+        AblLimits? textLimits, AblControlLimits? controlLimits, CancellationToken cancellation,
+        Action<byte[], IReadOnlyDictionary<string, byte[]>>? reconstructed)
     {
         textLimits ??= new();
         controlLimits ??= new();
@@ -201,7 +206,9 @@ public sealed partial class Workspace
             }
 
             var projectionComplete = root.Complete && !root.Truncated && root.Issues.Count == 0;
-            var control = new AblControlAnalyzer().AnalyzeProjected(projected.ToArray(), encoding.WebName,
+            var projectedBytes = projected.ToArray();
+            reconstructed?.Invoke(projectedBytes, bytesByPath);
+            var control = new AblControlAnalyzer().AnalyzeProjected(projectedBytes, encoding.WebName,
                 snapshot.Profile, textLimits, controlLimits, cancellation);
             var diagnostics = control.Diagnostics.ToList();
             if (!projectionComplete)

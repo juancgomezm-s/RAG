@@ -12,9 +12,17 @@ internal sealed partial class CodeWorkbench
     {
         var selected = LineageScope(snapshotId,generation,configuration);
         var maps = _workspace!.DynamicMaps().Where(v => v.Result.SnapshotId==snapshotId && v.Result.Generation==generation).Select(v=>v.Result).ToList();
-        return new {snapshotId,generation,readOnly=_readOnlyAnalysis||selected.Snapshot.IsPartial,total=maps.Count,
+        return new {snapshotId,generation,profileId=selected.Snapshot.Profile.Fingerprint,readOnly=_readOnlyAnalysis||selected.Snapshot.IsPartial,total=maps.Count,
             maps=maps.TakeLast(100).Select(m=>new {m.Id,m.ModuleMapId,m.AdapterVersion,m.Graph.Complete,calls=m.Graph.Resolutions.Count}),
+            includeMaps=_workspace.ProfileIncludeMaps().Where(m=>m.Result.SnapshotId==snapshotId&&m.Result.Generation==generation)
+                .TakeLast(20).Select(m=>new{m.Result.Id,roots=m.Result.Projection.Roots.Take(32).Select(r=>r.UnitPath),totalRoots=m.Result.Projection.Roots.Count}),
             scopeStatement="Destinos candidatos por nombres y dependencias textuales. No se evalua ni ejecuta la llamada."};
+    }
+    public object IncludedDynamicNames(string snapshotId,long generation,string includeMapId,string rootPath,CodeSourceRevision? configuration,CancellationToken cancellation)
+    {
+        IncludesScope(snapshotId,generation,configuration);IncludesMap(snapshotId,generation,includeMapId);
+        Wire.Require(rootPath.Length<=512&&Paths.SafeRelative(rootPath),"Raíz de includes no válida.");
+        return _workspace!.ReadIncludedRunCandidates(includeMapId,rootPath,cancellation);
     }
     public object BuildDynamic(string snapshotId, CodeDynamicBuild input, CodeSourceRevision? configuration, CancellationToken cancellation)
     {

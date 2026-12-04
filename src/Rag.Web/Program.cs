@@ -1152,6 +1152,7 @@ void MapManagedExplorationRoutes(RouteGroupBuilder group)
     group.MapGet(includesProfile + "/{mapId}/locate", (HttpContext http, string id, string mapId, long generation, string rootPath, long offset) =>
         Code(http, (w, c) => w.IncludesLocate(id, generation, mapId, rootPath, offset, c)));
     group.MapGet("/revisions/{id}/runtime-observations",(HttpContext http,string id,long generation,string? runId)=>Code(http,(w,c)=>w.RuntimeObservations(id,generation,runtimeObservationsFile,runId,c)));
+    group.MapGet("/revisions/{id}/dynamic-calls/include-origins",(HttpContext http,string id,long generation,string includeMapId,string rootPath,CancellationToken token)=>Code(http,(w,c)=>w.IncludedDynamicNames(id,generation,includeMapId,rootPath,c,token)));
     group.MapGet("/revisions/{id}/query-observations", (HttpContext http,string id,long generation,string? captureId) => Code(http,(w,c)=>w.QueryObservations(id,generation,queryObservationsFile,captureId,c)));
     group.MapGet("/revisions/{id}/query-observations/{captureId}/evidence/{kind}", (HttpContext http,string id,long generation,string captureId,string kind,string expectedCaptureKey) => Code(http,(w,c)=>w.QueryObservationEvidence(id,generation,queryObservationsFile,captureId,kind,expectedCaptureKey,c)));
     const string dynamicCalls = "/revisions/{id}/dynamic-calls";
