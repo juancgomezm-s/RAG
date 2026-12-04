@@ -1,0 +1,4 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup><AssemblyName>Rag.IntegrationTests</AssemblyName></PropertyGroup>
+  <ItemGroup><ProjectReference Include="../../src/Rag.Web/Rag.Web.csproj" /><ProjectReference Include="../../src/Rag.Cli/Rag.Cli.csproj" /></ItemGroup>
+</Project>

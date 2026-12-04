@@ -20,6 +20,8 @@ internal sealed record CitationView(string ResultId, string Id, string SourceId,
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public bool? QueryWordMatch { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public WikipediaOrigin? Wikipedia { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public DocumentCsvLocator? Csv { get; init; }
 
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -528,7 +530,8 @@ internal sealed partial class LocalWorkbench
             {
                 Csv = location.Csv,
                 Docx = location.Docx,
-                SourceSha256 = resolved.Document.Sha256
+                SourceSha256 = resolved.Document.Sha256,
+                Wikipedia = _workspace.ResolveWikipediaOrigin(_library, resultId, evidenceId, cancellation)
             };
             var original = includeOriginal
                 ? location.Csv is not null ? resolved.CsvBytes

@@ -114,6 +114,12 @@ public static partial class Program
                 output.WriteLine(Wire.Encode(RunConfluenceSnapshot(parsed, cancellation)));
                 return 0;
             }
+            if (command == "documents wikipedia prepare")
+            {
+                parsed.Allow("package", "output");
+                output.WriteLine(Wire.Encode(WikipediaOffline.Prepare(parsed.Required("package"), parsed.Required("output"))));
+                return 0;
+            }
 
             // El estado predeterminado se carga solo para comandos que realmente lo necesitan.
             var stateDirectory = parsed.Optional("state") ?? Path.Combine(Environment.CurrentDirectory, ".rag-state");
@@ -137,6 +143,7 @@ public static partial class Program
                 case "documents library cite":
                 case "documents library register-indexed":
                 case "documents library migrate-index":
+                case "documents library seal-wikipedia":
                     result = RunDocumentLibrary(command, parsed, workspace, createEmbeddingProvider, createGenerationProvider, cancellation);
                     break;
                 case "provenance register":
@@ -1043,6 +1050,8 @@ public static partial class Program
     documents embeddings index --provider perfil-local.json --spec corpus.json [--state DIR]
     documents library sync --library ID --root DIR --provider JSON [--max-documents 8 --python EXE --worker PY --preview-id ID --structured-pdf true --state DIR]
     documents library preview --library ID [--structured-pdf true --state DIR]
+    documents wikipedia prepare --package JSON --output NEW_DIR
+    documents library seal-wikipedia --library ID --manifest PREPARED/wikipedia.json [--state DIR]
     documents library status [--library ID --state DIR]
     documents library list --library ID [--state DIR]
     documents library access --library ID --path RUTA --allowed true|false [--state DIR]

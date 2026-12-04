@@ -42,6 +42,8 @@ public sealed record DocumentLibraryState(string Id, string Root, LibrarySync? P
     List<string> Revoked, string? Blocked)
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, string>? WikipediaEvidenceSeals { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public LibraryIndexMigrationReceipt? IndexMigration { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public long AccessRevision { get; init; }

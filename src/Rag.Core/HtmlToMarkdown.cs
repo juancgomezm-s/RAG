@@ -25,6 +25,42 @@ public static class HtmlToMarkdown
 
     public sealed record Result(string Title, string Markdown, bool NoIndex);
 
+    // Select only an actual heading in the captured HTML, not a heading-shaped string in script/style.
+    // MediaWiki has used both heading id= and a nested span id=.
+    internal static string WikipediaSection(string html, string anchor)
+    {
+        Wire.Require(html.Length <= MaxInputChars, "La página excede el tamaño admitido.");
+        var headings = new List<(int Start, int Level, List<string> Anchors)>();
+        var skip = new Stack<string>();
+        var active = -1;
+        foreach (Match token in Token.Matches(html))
+        {
+            var name = token.Groups[1].Value.ToLowerInvariant();
+            var closing = token.Value.StartsWith("</", StringComparison.Ordinal);
+            if (Skipped.Contains(name))
+            {
+                if (closing) { if (skip.Count > 0 && skip.Peek() == name) skip.Pop(); }
+                else if (!Void.Contains(name) && !token.Value.EndsWith("/>", StringComparison.Ordinal)) skip.Push(name);
+                continue;
+            }
+            if (skip.Count > 0) continue;
+            if (name.Length == 2 && name[0] == 'h' && name[1] is >= '1' and <= '6')
+            {
+                if (closing) { active = -1; continue; }
+                active = headings.Count;
+                headings.Add((token.Index, name[1] - '0', []));
+            }
+            if (!closing && active >= 0 && AttributeValue(token.Groups[2].Value, "id") is { Length: > 0 } id)
+                headings[active].Anchors.Add(Decode(id));
+        }
+        if (anchor.Length == 0) return html[..(headings.Count == 0 ? html.Length : headings[0].Start)];
+        var found = headings.Select((h, i) => (h, i)).Where(x => x.h.Anchors.Contains(anchor, StringComparer.Ordinal)).ToList();
+        Wire.Require(found.Count == 1, "Ancla HTML ausente o ambigua en la captura.");
+        var (heading, index) = found[0];
+        var end = headings.Skip(index + 1).FirstOrDefault(h => h.Level <= heading.Level).Start;
+        return html[heading.Start..(end == 0 ? html.Length : end)];
+    }
+
     public static Result Convert(string html, Uri? baseUri = null)
     {
         ArgumentNullException.ThrowIfNull(html);

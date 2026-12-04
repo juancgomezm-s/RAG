@@ -129,6 +129,20 @@
     if (r.outcome.kind !== "ok") { detail.replaceChildren(el("p", { class: "product-notice warning", text: r.outcome.message })); return; }
     const children = [el("pre", { class: "ask-passage", text: r.value.text ?? c.quote })];
     if (r.value.link) children.push(el("p", {}, el("a", { href: r.value.link, target: "_blank", rel: "noopener", text: "Abrir el documento original" })));
+    // Only a fresh, access-checked evidence response supplies origin metadata; never session history.
+    const wiki = r.value.wikipedia;
+    if (wiki && Number.isSafeInteger(wiki.oldId) && wiki.oldId > 0) {
+      let verified = false;
+      try {
+        const url = new URL(wiki.url);
+        verified = url.origin === "https://es.wikipedia.org" && url.pathname === "/w/index.php" && !url.username && !url.password
+          && url.search === `?oldid=${wiki.oldId}` && decodeURIComponent(url.hash.slice(1)) === wiki.section;
+      } catch { /* A malformed origin is never rendered as a link. */ }
+      if (verified) {
+        children.push(el("p", { class: "ask-native-source" }, el("a", { href: wiki.url, target: "_blank", rel: "noopener noreferrer", text: `${wiki.title} · revisión ${wiki.oldId}` })));
+        children.push(el("p", { class: "compact muted", text: `${wiki.attribution} · ${wiki.license}` }));
+      }
+    }
     detail.replaceChildren(...children);
   }
 

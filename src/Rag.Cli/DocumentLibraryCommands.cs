@@ -21,6 +21,9 @@ public static partial class Program
         var library = args.Required("library");
         switch (command)
         {
+            case "documents library seal-wikipedia":
+                args.Allow("state", "library", "manifest");
+                return new { SealSha256 = workspace.SealWikipediaEvidence(library, args.Required("manifest"), cancellation) };
             case "documents library register-indexed":
                 args.Allow("state", "library", "root");
                 return workspace.RegisterIndexedDocumentLibrary(library, args.Required("root"));
