@@ -15,13 +15,25 @@ public sealed partial class AblStructureAnalyzer
             bool Simple(int n)=>n<s.Length-1&&s[n].Kind=="word"&&Name(s[n].Value);
             if(scope!=MainScope||_stack.Count!=0&&!inClass||access is not null&&!inClass||s[^1].Kind!="."||!Simple(p))return Reject();
             var name=s[p++].Value;var id=Id("data:"+kind,name,location);var owner=inClass?_stack[0].DeclaredName:null;
-            var children=new List<AblDataDeclaration>();var targets=new List<string>();
+            var children=new List<AblDataDeclaration>();var targets=new List<string>();var tableOptions=new List<AblDataOption>();
             void Reserve(){cancellation.ThrowIfCancellationRequested();if(1L+children.Count+_items>limits.MaxItems)throw new BudgetExceeded();}
             AblDataDeclaration Child(string childName,AblDataDeclarationKind childKind,int start,int end,List<string>? childTargets=null)
             {var span=Span(s[start..end]);return new(Id("data:"+childKind,childName,span),childName,childKind,null,owner,id,null,null,childTargets??[],span);}
             if(kind==AblDataDeclarationKind.TempTable)
             {
                 if(p<s.Length-1&&Is(s[p],"NO-UNDO"))p++;
+                if(p<s.Length-1&&Is(s[p],"SERIALIZE-NAME"))
+                {var start=p++;if(p>=s.Length-1||s[p].Kind!="string"||!s[p].Literal)return Reject();var value=s[p++];tableOptions.Add(new("SERIALIZE-NAME",value.Value,value.Kind,Span(s[start..p])));}
+                if(p<s.Length-1&&Is(s[p],"LIKE"))
+                {
+                    var start=p++;if(p>=s.Length-1||s[p].Kind!="word"||!AblDataAnalyzer.Name(s[p].Value))return Reject();var value=s[p++];
+                    tableOptions.Add(new("LIKE",value.Value,value.Kind,Span(s[start..p])));
+                    // Preserve the nominal inheritance only. Extra clauses are not
+                    // accepted as a valid prefix and fields are never synthesized.
+                    if(p!=s.Length-1)return Reject();
+                    Reserve();Tick();_dataDeclarations.Add(new(id,name,kind,inClass?null:scope,owner,null,null,null,[],location){Options=tableOptions});
+                    Gap("STRUCT_TYPED_DATA_CONTEXT","Temp-table LIKE nominal; SERIALIZE-NAME no es identidad de BD y los campos heredados no se expanden.",location,true);return true;
+                }
                 if(p<s.Length-1&&Is(s[p],"BEFORE-TABLE"))
                 {var start=p++;if(!Simple(p)||s[p].Value.Equals(name,StringComparison.OrdinalIgnoreCase))return Reject();var before=s[p++].Value;children.Add(Child(before,AblDataDeclarationKind.BeforeTable,start,p));Reserve();}
                 var fields=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -98,7 +110,7 @@ public sealed partial class AblStructureAnalyzer
                     children.Add(Child(relation,AblDataDeclarationKind.DataRelation,start,p,[parent,child]) with {RelationFields=pairs,Options=options.Count==0?null:options});Reserve();
                 }
             }
-            Reserve();Tick();_dataDeclarations.Add(new(id,name,kind,inClass?null:scope,owner,null,null,null,targets,location));
+            Reserve();Tick();_dataDeclarations.Add(new(id,name,kind,inClass?null:scope,owner,null,null,null,targets,location){Options=tableOptions.Count==0?null:tableOptions});
             foreach(var child in children){Tick();_dataDeclarations.Add(child);}
             Gap("STRUCT_TYPED_DATA_CONTEXT","Datos /7 tipados; opciones, indices y relaciones son sintaxis, no valores/constraints/runtime verificados.",location,true);
             return true;

@@ -21,6 +21,8 @@ public sealed record AblDataBinding(string Id, string UnitResultId, string Acces
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<string>? ContextReasons { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DeclarationEvidenceId { get; init; }
 }
 public sealed record AblDataDependency(string Id, string FromBindingId, string ToBindingId, string Kind, string EvidenceId);
 public sealed record AblDataGraph(List<AblDataBinding> Bindings, List<AblDataDependency> Dependencies);

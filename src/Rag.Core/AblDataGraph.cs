@@ -17,6 +17,7 @@ internal static class AblDataGraphBuilder
             throw new AblDataBudgetException("Presupuesto agregado de sentencias/accesos agotado.");
         var tables = schema.Objects.Where(o => o.Definition.Kind == "Table").ToList();
         var fields = schema.Objects.Where(o => o.Definition.Kind == "Field").ToList();
+        var unqualifiedTableNames = tables.Select(o => o.Definition.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var tableNames = tables.SelectMany(o => new[] { o.Definition.Name, (o.Definition.Database is null ? "" : o.Definition.Database + ".") + o.Definition.Name }
             .Distinct(StringComparer.OrdinalIgnoreCase).Select(name => (Name: name, Table: o))).ToLookup(p => p.Name, p => p.Table, StringComparer.OrdinalIgnoreCase);
         var fieldNames = fields.ToLookup(o => o.Definition.ParentId + "|" + o.UnitResultId, StringComparer.Ordinal);
@@ -28,11 +29,15 @@ internal static class AblDataGraphBuilder
             var statements = unit.Analysis.Statements.ToDictionary(s => s.Id, StringComparer.Ordinal);
             var structureCodes = structure.Analysis.Diagnostics.Select(d => d.Code).ToHashSet(StringComparer.Ordinal);
             var profileUnknown = state.Snapshots[unit.SnapshotId].Profile.Unknowns().Count > 0;
+            var temporaryNames = (structure.Analysis.DataDeclarations ?? []).Where(d => d.Kind == AblDataDeclarationKind.TempTable)
+                .ToLookup(d => d.Name, StringComparer.OrdinalIgnoreCase);
             foreach (var access in unit.Analysis.Accesses)
             {
                 cancellation.ThrowIfCancellationRequested(); var s = statements[access.StatementId]; var name = access.Name; var status = "Unknown";
                 var reasons = new List<string> { "RUNTIME_EFFECTS_ORDER_AND_BUFFER_STATE_UNKNOWN" }; var candidates = new List<AblSchemaMapObject>();
                 var unknown = unit.Analysis.ContextUnknown || s.FormUnknown || s.ScopeId is null;
+                string? declarationEvidence = null;
+                var copyContract = unit.AdapterVersion == AblDataAnalyzer.BufferCopyVersion;
                 var contextReasons = splitContext ? new SortedSet<string>(StringComparer.Ordinal) : null;
                 if (splitContext)
                 {
@@ -93,10 +98,28 @@ internal static class AblDataGraphBuilder
                         }
                         else { unknown = true; name = null; reasons.Add("BUFFER_TARGET_UNKNOWN"); contextReasons?.Add("BUFFER_TARGET_UNKNOWN"); }
                     }
+                    if (copyContract && name is not null)
+                    {
+                        // Explicit local data syntax is never promoted to a physical
+                        // schema object by a homonym or by SERIALIZE-NAME/LIKE.
+                        var names = name.Split('.'); var localName = names[0];
+                        var record = access.Role is "ReadRecord" or "WriteRecord" or "CreateRecord" or "DeleteRecord";
+                        var temporaries = temporaryNames[localName].Where(d => (record ? names.Length == 1 : names.Length == 2)
+                            && (d.ScopeId == s.ScopeId || d.ScopeId == AblStructureAnalyzer.MainScope || d.DeclaringClass is not null)).ToList();
+                        if (temporaries.Count > 0)
+                        {
+                            var prior = temporaries.Count == 1 && temporaries[0].Location.ByteOffset + temporaries[0].Location.ByteLength <= access.Location.ByteOffset;
+                            status = prior ? "TemporaryTable" : "ContextUnknown";
+                            if (prior) declarationEvidence = structure.EvidenceByItem[temporaries[0].Id];
+                            reasons.Add(prior ? "EXPLICIT_TEMP_TABLE_SYNTAX_NOT_PERSISTENT" : "TEMP_TABLE_AMBIGUOUS_OR_NOT_PRIOR");
+                            if (unqualifiedTableNames.Contains(localName)) reasons.Add("TEMP_TABLE_SCHEMA_HOMONYM_NOT_PROMOTED");
+                            name = null;
+                        }
+                    }
                     if (name is not null)
                     {
                         parts = name.Split('.');
-                        if (access.Role is "ReadRecord" or "CreateRecord" or "DeleteRecord") candidates = Tables(name);
+                        if (access.Role is "ReadRecord" or "CreateRecord" or "DeleteRecord" or "WriteRecord") candidates = Tables(name);
                         else if (parts.Length is 2 or 3)
                         {
                             var tableIds = Tables(string.Join('.', parts[..^1])).Select(o => o.LocalId + "|" + o.UnitResultId).ToHashSet(StringComparer.Ordinal);
@@ -106,7 +129,7 @@ internal static class AblDataGraphBuilder
                         if (status == "Unknown") status = candidates.Count switch { 0 => "MissingInSelection", 1 => "NominalCandidate", _ => "Ambiguous" };
                     }
                 }
-                if (unknown) { status = "ContextUnknown"; reasons.Add("PROFILE_SCOPE_OR_SOURCE_CONTEXT_UNKNOWN"); }
+                if (unknown) { if (status != "TemporaryTable") status = "ContextUnknown"; reasons.Add("PROFILE_SCOPE_OR_SOURCE_CONTEXT_UNKNOWN"); }
                 if (splitContext && status == "ContextUnknown" && contextReasons!.Count == 0)
                     contextReasons.Add("ACCESS_CONTEXT_UNRESOLVED");
                 if (status == "MissingInSelection") reasons.Add("OBJECT_NOT_IN_SELECTED_SCHEMA");
@@ -117,10 +140,18 @@ internal static class AblDataGraphBuilder
                     candidates.Select(o => o.Id).Distinct().Order(StringComparer.Ordinal).ToList(), reasons.Order(StringComparer.Ordinal).ToList(), unit.EvidenceByItem[access.Id],
                     unit.EvidenceByItem[s.Id], unit.EvidenceByItem.GetValueOrDefault("predicate:" + s.Id), unit.EvidenceByItem.GetValueOrDefault("ordering:" + s.Id), evidence, "");
                 if (splitContext && contextReasons!.Count > 0) binding = binding with { ContextReasons = contextReasons.ToList() };
+                if (declarationEvidence is not null) binding = binding with { DeclarationEvidenceId = declarationEvidence };
                 bindings.Add(binding);
             }
             foreach (var group in bindings.Where(b => b.UnitResultId == unit.Id).GroupBy(b => b.StatementId))
             {
+                var copy = statements[group.Key];
+                if (unit.AdapterVersion == AblDataAnalyzer.BufferCopyVersion && copy.Operation == "BufferCopy" && !copy.FormUnknown)
+                {
+                    var input = group.Single(b => b.Role == "ReadRecord"); var target = group.Single(b => b.Role == "WriteRecord");
+                    if (dependencies.Count >= limits.MaxDependencies) throw new AblDataBudgetException("Presupuesto de copias agotado.");
+                    dependencies.Add(new(Wire.Id(input.Id, target.Id, "BufferCopyPotential"), input.Id, target.Id, "BufferCopyPotential", ""));
+                }
                 var statement = statements[group.Key]; if (statement.Operation != "Assign" || statement.FormUnknown) continue;
                 foreach (var target in group.Where(b => b.Role is "WriteField" or "WriteName")) foreach (var input in group.Where(b => b.Role is "ReadField" or "ReadName"))
                 {

@@ -3,14 +3,17 @@ using T = Rag.Core.AblAnalyzer.Token;
 
 namespace Rag.Core;
 
-public sealed class AblDataAnalyzer
+public sealed partial class AblDataAnalyzer
 {
-    public const string Version = "abl-data-access/5";
+    public const string BufferCopyVersion = "abl-data-access/6";
+    public const string Version = BufferCopyVersion;
+    public const string PreCopyVersion = "abl-data-access/5";
     public const string TargetOnlyVersion = "abl-data-access/4";
     public const string PriorVersion = "abl-data-access/3";
     public const string PreviousVersion = "abl-data-access/2";
     public const string LegacyVersion = "abl-data-access/1";
-    internal const string ExtractKind = "abl.data.v5", MapKind = "abl.data-map.v5";
+    internal const string ExtractKind = "abl.data.v6", MapKind = "abl.data-map.v6";
+    internal const string PreCopyExtractKind = "abl.data.v5", PreCopyMapKind = "abl.data-map.v5";
     internal const string TargetOnlyExtractKind = "abl.data.v4", TargetOnlyMapKind = "abl.data-map.v4";
     internal const string PriorExtractKind = "abl.data.v3", PriorMapKind = "abl.data-map.v3";
     internal const string PreviousExtractKind = "abl.data.v2", PreviousMapKind = "abl.data-map.v2";
@@ -29,7 +32,7 @@ public sealed class AblDataAnalyzer
         return parser is null ? new(false, true, 0, [], [], lexical.Diagnostics, textLimits, limits) : parser.Result(lexical, snapshot.Profile);
     }
     private sealed class Budget : Exception { }
-    private sealed class Parser(IReadOnlyList<T> tokens, Func<int, int, EvidenceLocation> locate, AblStructureResult structure,
+    private sealed partial class Parser(IReadOnlyList<T> tokens, Func<int, int, EvidenceLocation> locate, AblStructureResult structure,
         AblDataLimits limits, CancellationToken cancellation)
     {
         private readonly List<AblDataStatement> _statements = [];
@@ -72,6 +75,7 @@ public sealed class AblDataAnalyzer
             if (Is(tokens[op], "ELSE")) op++;
             if (op < end && Is(tokens[op], "IF")) { var then = Enumerable.Range(op, end - op).LastOrDefault(i => Is(tokens[i], "THEN"), -1); if (then < 0) return; op = then + 1; }
             if (op >= end) return;
+            if (Is(tokens[op], "BUFFER-COPY")) { BufferCopy(op, end); return; }
             var implicitAssignment = tokens[op].Kind == "word" && Name(tokens[op].Value) && op + 1 < end && tokens[op + 1].Kind == "=";
             var operation = implicitAssignment ? "Assign" : tokens[op].Value.ToUpperInvariant() switch
             { "FIND" => "Find", "FOR" when op + 1 < end && (Is(tokens[op + 1], "EACH") || Is(tokens[op + 1], "FIRST") || Is(tokens[op + 1], "LAST")) => "For",

@@ -23,18 +23,24 @@ internal static class DataLineageProjection
         limits.Validate(); Input(s, p.TypesResultId, p.ModuleMapId, p.Spec); cancellation.ThrowIfCancellationRequested();
         var tr = s.SchemaTypeResults[p.TypesResultId]; var tp = s.SchemaTypePlans[tr.PlanId]; var data = s.DataMaps[tp.DataMapId]; var values = s.ValueMaps[tp.ValueMapId];
         var schema = s.SchemaMaps[data.SchemaMapId]; var modules = s.ModuleMaps[p.ModuleMapId];
+        var schemaObjects = schema.Objects.ToDictionary(o => o.Id, StringComparer.Ordinal);
+        var copyContract = data.AdapterVersion == AblDataAnalyzer.BufferCopyVersion;
         var nodes = new Dictionary<string, DataLineageNode>(StringComparer.Ordinal); var edges = new Dictionary<string, DataLineageEdge>(StringComparer.Ordinal);
         var usedEvidence = new HashSet<string>(StringComparer.Ordinal);
+        // The original-source viewer deliberately rejects derived evidence.
+        // Keep relation provenance in the input maps, and expose only extracted
+        // source ranges as citations in this capability version's graph.
+        List<string> Citations(IEnumerable<string> ids) => Ids(copyContract ? ids.Where(id => s.Evidence[id].Support == Support.Extraido) : ids);
         void Evidence(IEnumerable<string> ids)
         { foreach (var id in ids) { Wire.Require(s.Evidence.ContainsKey(id), "Linaje refiere evidencia inexistente."); usedEvidence.Add(id); } if (usedEvidence.Count > limits.MaxEvidence) throw new DataLineageBudgetException("Presupuesto de evidencias agotado; sin grafo incompleto."); }
         void Node(DataLineageNode n)
-        { cancellation.ThrowIfCancellationRequested(); if (nodes.Count >= limits.MaxNodes) throw new DataLineageBudgetException("Presupuesto de nodos agotado; sin grafo incompleto."); Evidence(n.EvidenceIds); Wire.Require(nodes.TryAdd(n.Id, n), "Nodo de linaje duplicado."); }
+        { cancellation.ThrowIfCancellationRequested(); if (nodes.Count >= limits.MaxNodes) throw new DataLineageBudgetException("Presupuesto de nodos agotado; sin grafo incompleto."); n = n with { EvidenceIds = Citations(n.EvidenceIds) }; Evidence(n.EvidenceIds); Wire.Require(nodes.TryAdd(n.Id, n), "Nodo de linaje duplicado."); }
         void Edge(string from, string to, string kind, string reference, IEnumerable<string> evidence, IEnumerable<string> uncertainties)
         {
             cancellation.ThrowIfCancellationRequested(); Wire.Require(nodes.ContainsKey(from) && nodes.ContainsKey(to), "Extremo de linaje ajeno al grafo.");
             var id = Wire.Id(from, to, kind, reference); if (edges.ContainsKey(id)) return;
             if (edges.Count >= limits.MaxEdges) throw new DataLineageBudgetException("Presupuesto de enlaces agotado; sin grafo incompleto.");
-            var ev = Ids(evidence); Evidence(ev); edges.Add(id, new(id, from, to, kind, ev, Ids(uncertainties.Append("POTENTIAL_RELATION"))));
+            var ev = Citations(evidence); Evidence(ev); edges.Add(id, new(id, from, to, kind, ev, Ids(uncertainties.Append("POTENTIAL_RELATION"))));
         }
         foreach (var n in values.Nodes.OrderBy(n => n.Id, StringComparer.Ordinal))
         {
@@ -46,6 +52,14 @@ internal static class DataLineageProjection
         foreach (var b in modules.Bridges.OrderBy(b => b.Id, StringComparer.Ordinal)) Edge(ValueNode(b.From), ValueNode(b.To), "Module:" + b.Kind, b.Id,
             [b.SourceEvidenceId, b.TargetEvidenceId, b.EvidenceId], ["MERGED_CALL_CONTEXT", "RUNTIME_DISPATCH_PENDING"]);
         var byLocal = schema.Objects.ToDictionary(o => (o.UnitResultId, o.LocalId));
+        if (copyContract)
+            foreach (var table in schema.Objects.Where(o => o.Definition.Kind == "Table").OrderBy(o => o.Id, StringComparer.Ordinal))
+            {
+                var unit = s.Schemas[table.UnitResultId]; var d = table.Definition;
+                Node(new(SchemaNode(table.Id), "SelectedSchema", table.Id, "SchemaTable", unit.UnitPath,
+                    (d.Database is { } db ? db + "." : "") + d.Name, unit.SourceSha256, null,
+                    [table.EvidenceId], ["SELECTED_SCHEMA_CANDIDATE_ONLY", "NO_EFFECTIVE_DATABASE_OR_EXECUTION_PROOF"]));
+            }
         foreach (var field in schema.Objects.Where(o => o.Definition.Kind == "Field").OrderBy(o => o.Id, StringComparer.Ordinal))
         {
             var definition = field.Definition; var table = definition.ParentId is { } parent ? byLocal[(field.UnitResultId, parent)].Definition.Name : "?";
@@ -58,13 +72,31 @@ internal static class DataLineageProjection
             var b = rawBindings[f.BindingId]; var unit = s.DataUnits[b.UnitResultId]; var uncertainty = new List<string> { "RUNTIME_BUFFER_STATE_UNKNOWN" };
             if (f.Status is "Ambiguous" or "ContextUnknown") uncertainty.Add("SCHEMA_" + f.Status.ToUpperInvariant());
             if (f.Shape != "ExplicitScalar") uncertainty.Add("SCALAR_SHAPE_PENDING");
-            Node(new(AccessNode(f.BindingId), "DataAccess", f.BindingId, "DataAccess", f.UnitPath, f.Name ?? f.Role, unit.SourceSha256, f.TypeName, f.EvidenceIds, Ids(uncertainty)));
+            var temporary = copyContract && b.Status == "TemporaryTable";
+            var label = temporary ? $"{f.Name} · temporal · {f.Role}" : f.Name ?? f.Role;
+            var evidence = b.DeclarationEvidenceId is { } declaration ? Ids(f.EvidenceIds.Append(declaration)) : f.EvidenceIds;
+            if (copyContract) { uncertainty.AddRange(b.Reasons); uncertainty.AddRange(b.ContextReasons ?? []); }
+            Node(new(AccessNode(f.BindingId), "DataAccess", f.BindingId, temporary ? "TemporaryDataAccess" : "DataAccess", f.UnitPath, label, unit.SourceSha256, f.TypeName, evidence, Ids(uncertainty)));
             foreach (var candidate in f.Candidates)
             {
                 if (f.Role is "ReadField" or "ReadName") Edge(SchemaNode(candidate.SchemaObjectId), AccessNode(f.BindingId), "SchemaReadCandidate", candidate.SchemaObjectId, f.EvidenceIds, uncertainty);
                 else if (f.Role is "WriteField" or "WriteName") Edge(AccessNode(f.BindingId), SchemaNode(candidate.SchemaObjectId), "SchemaWriteCandidate", candidate.SchemaObjectId, f.EvidenceIds, uncertainty);
             }
+            if (copyContract)
+                foreach (var candidate in b.CandidateIds.Select(id => schemaObjects[id]).Where(o => o.Definition.Kind == "Table"))
+                {
+                    if (b.Role == "ReadRecord") Edge(SchemaNode(candidate.Id), AccessNode(b.Id), "SchemaRecordReadCandidate", candidate.Id, evidence.Append(candidate.EvidenceId), uncertainty);
+                    else if (b.Role is "WriteRecord" or "CreateRecord" or "DeleteRecord") Edge(AccessNode(b.Id), SchemaNode(candidate.Id), "SchemaRecordWriteCandidate", candidate.Id, evidence.Append(candidate.EvidenceId), uncertainty);
+                }
         }
+        if (copyContract)
+            foreach (var copy in data.Graph.Dependencies.Where(d => d.Kind == "BufferCopyPotential"))
+            {
+                var from = rawBindings[copy.FromBindingId]; var to = rawBindings[copy.ToBindingId];
+                Edge(AccessNode(from.Id), AccessNode(to.Id), "BufferCopyPotential", copy.Id,
+                    nodes[AccessNode(from.Id)].EvidenceIds.Concat(nodes[AccessNode(to.Id)].EvidenceIds).Append(copy.EvidenceId),
+                    ["RECORD_COPY_ONLY_NO_FIELD_EXPANSION", "NO_EXECUTION_OR_PERSISTENT_WRITE_PROOF"]);
+            }
         var valueNodes = values.Nodes.ToDictionary(n => (n.UnitResultId, n.LocalId));
         var associated = new HashSet<string>(StringComparer.Ordinal);
         var expressions = values.UnitResultIds.SelectMany(id => s.Values[id].Analysis.Expressions.Where(e => e.Kind == "Unknown")
