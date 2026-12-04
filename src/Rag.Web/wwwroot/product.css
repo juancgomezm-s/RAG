@@ -59,6 +59,8 @@
 }
 
 .product-figure { display: block; max-width: 100%; max-height: 360px; object-fit: contain; }
+.ask-wikipedia-figure { max-width: 100%; margin-inline: 0; }
+.ask-wikipedia-figure figcaption, .ask-wikipedia-figure p { overflow-wrap: anywhere; }
 /* F8-W: resultados web, siempre aparte de las fuentes documentales. */
 .ask-web { margin-top: 1rem; padding: .6rem .8rem; border: 1px dashed var(--accent-border); border-radius: .4rem; }
 .ask-web h3 { margin: 0 0 .3rem; }

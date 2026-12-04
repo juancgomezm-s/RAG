@@ -61,6 +61,57 @@ public static class HtmlToMarkdown
         return html[heading.Start..(end == 0 ? html.Length : end)];
     }
 
+    internal static string CapturedCredit(string html)
+    {
+        Wire.Require(html is not null && html.Length <= 16384, "Crédito capturado demasiado grande.");
+        return Clean(Decode(Token.Replace(html, " ")));
+    }
+
+    internal static (string Url, string Caption) WikipediaImageReference(string html, string file, string variant, int width)
+    {
+        var found = new List<(string Url, string Caption)>();
+        var skip = new Stack<string>();
+        foreach (Match token in Token.Matches(html))
+        {
+            var name = token.Groups[1].Value.ToLowerInvariant();
+            var closing = token.Value.StartsWith("</", StringComparison.Ordinal);
+            if (Skipped.Contains(name))
+            {
+                if (closing) { if (skip.Count > 0 && skip.Peek() == name) skip.Pop(); }
+                else if (!Void.Contains(name) && !token.Value.EndsWith("/>", StringComparison.Ordinal)) skip.Push(name);
+                continue;
+            }
+            if (closing || name != "img" || skip.Count > 0) continue;
+            var attributes = token.Groups[2].Value;
+            var candidates = new List<string> { Decode(AttributeValue(attributes, "src") ?? "") };
+            foreach (var part in Decode(AttributeValue(attributes, "srcset") ?? "").Split(','))
+                candidates.Add(part.Trim().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "");
+            var matches = new List<string>();
+            foreach (var candidate in candidates)
+            {
+                if (!Uri.TryCreate(candidate.StartsWith("//", StringComparison.Ordinal) ? "https:" + candidate : candidate, UriKind.Absolute, out var uri)
+                    || uri.Scheme != "https" || !uri.IsDefaultPort || uri.UserInfo.Length != 0) continue;
+                var parts = Uri.UnescapeDataString(uri.AbsolutePath).Split('/');
+                var expected = file.Replace(' ', '_');
+                var match = variant == "original"
+                    ? uri.Host == "upload.wikimedia.org" && uri.AbsolutePath.StartsWith("/wikipedia/commons/", StringComparison.Ordinal)
+                        && !uri.AbsolutePath.StartsWith("/wikipedia/commons/thumb/", StringComparison.Ordinal) && parts[^1] == expected
+                    : uri.Host == "thumb.wikimedia.org" && uri.AbsolutePath.StartsWith("/wikipedia/commons/thumb/", StringComparison.Ordinal)
+                        && parts.Length >= 3 && parts[^2] == expected && parts[^1] == width + "px-" + expected;
+                if (match) matches.Add(uri.GetLeftPart(UriPartial.Path));
+            }
+            if (matches.Count > 0)
+            {
+                Wire.Require(matches.Distinct(StringComparer.Ordinal).Count() == 1, "Variante de imagen ambigua en la sección.");
+                var caption = Clean(Decode(AttributeValue(attributes, "alt") ?? ""));
+                Wire.Require(caption.Length <= 2000, "Pie de imagen demasiado grande.");
+                found.Add((matches[0], caption));
+            }
+        }
+        Wire.Require(found.Count == 1, "La figura o variante no tiene una ocurrencia inequívoca en esta sección capturada.");
+        return found[0];
+    }
+
     public static Result Convert(string html, Uri? baseUri = null)
     {
         ArgumentNullException.ThrowIfNull(html);

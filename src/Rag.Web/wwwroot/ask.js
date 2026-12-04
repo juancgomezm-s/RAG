@@ -141,6 +141,19 @@
       if (verified) {
         children.push(el("p", { class: "ask-native-source" }, el("a", { href: wiki.url, target: "_blank", rel: "noopener noreferrer", text: `${wiki.title} · revisión ${wiki.oldId}` })));
         children.push(el("p", { class: "compact muted", text: `${wiki.attribution} · ${wiki.license}` }));
+        const figure = wiki.figure;
+        // Metadata is fetched again with the citation, not cached in history. An unconfirmed match never loads a figure.
+        if (c.queryWordMatch !== false && figure && /^[a-f0-9]{64}$/.test(figure.id) && ["original", "thumbnail"].includes(figure.variant)) {
+          const src = `/api/evidence/${encodeURIComponent(c.resultId)}/${encodeURIComponent(c.id)}/wikipedia/figures/${figure.id}`;
+          const img = el("img", { src, alt: figure.caption || wiki.title, class: "product-figure" });
+          const variant = figure.variant === "original" ? "Original" : "Miniatura";
+          const box = el("figure", { class: "ask-wikipedia-figure" }, img,
+            el("figcaption", { text: `${variant} ${figure.width}×${figure.height} · ${figure.commonsFile} · ${figure.author} · ${figure.license}` }),
+            el("p", { class: "compact muted", text: figure.commonsUrl }));
+          if (figure.credit) box.append(el("p", { class: "compact muted", text: figure.credit }));
+          img.addEventListener("error", () => box.replaceChildren(el("p", { class: "muted", text: "Ilustración no disponible para esta cita." })));
+          children.push(box);
+        }
       }
     }
     detail.replaceChildren(...children);

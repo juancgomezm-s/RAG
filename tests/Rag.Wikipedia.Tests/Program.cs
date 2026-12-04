@@ -2,6 +2,9 @@ using Rag.Core;
 using Rag.Web;
 
 if (args[0] == "host") { await TestHost.Run(Path.GetFullPath(args[1]), int.Parse(args[2]), args.Length > 3 ? Path.GetFullPath(args[3]) : null); return; }
+if (args[0] == "figure-host") { await TestHost.Run(Path.GetFullPath(args[1]), int.Parse(args[2]), args.Length > 3 ? Path.GetFullPath(args[3]) : null, true); return; }
+if (args[0] == "figures") { await FigureCases.Run(Path.GetFullPath(args[1])); return; }
+if (args[0] == "real-figures") { await RealCapture.Run(Path.GetFullPath(args[1]), Path.GetFullPath(args[2]), true); return; }
 if (args[0] == "real") { await RealCapture.Run(Path.GetFullPath(args[1]), Path.GetFullPath(args[2])); return; }
 var root = Path.GetFullPath(args[0]);
 if (Directory.Exists(root)) throw new Exception("New synthetic output required");

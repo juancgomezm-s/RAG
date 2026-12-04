@@ -6,10 +6,12 @@ public sealed partial class Workspace
         string EvidenceId, string SegmentSha256, WikipediaPreparedSection Section);
     private sealed record WikipediaSeal(string Schema, string LibraryId, string PublicationId, List<WikipediaBinding> Bindings);
     private string WikipediaSealPath(string digest) => Path.Combine(LibraryStorage, "wikipedia-evidence", digest + ".json");
+    private string WikipediaImagePath(string digest) => Path.Combine(LibraryStorage, "wikipedia-images", digest + ".png");
 
     /// <summary>Explicit operator action after publication. It grants no read access and never fetches a source.</summary>
     public string SealWikipediaEvidence(string libraryId, string preparedManifest, CancellationToken cancellation = default)
     {
+        Wire.Require(!_store.IsReadOnly, "El sellado de evidencia requiere un almacenamiento con escritura autorizada.");
         var prepared = WikipediaOffline.ValidatePrepared(preparedManifest);
         var library = _store.Read(s => RequireLibrary(s, libraryId));
         var publication = RequireLibraryPublication(library).Manifest;
@@ -27,8 +29,14 @@ public sealed partial class Workspace
                 _ = ResolveDocumentLibraryCitation(libraryId, segment.EvidenceId, cancellation, publication.Id);
                 bindings.Add(new(document.ResourceId, document.VersionId, document.Sha256, segment.EvidenceId, segment.Sha256, section));
             }
+            if (section.Figure is { } figure)
+            {
+                var image = WikipediaOffline.Bytes(WikipediaOffline.Child(Path.GetDirectoryName(Paths.Full(preparedManifest))!, figure.File));
+                _ = WikipediaPngEvidence.Validate(image, figure.Metadata.Sha256);
+                PreserveWikipediaImage(figure.Metadata.Sha256, image);
+            }
         }
-        var seal = new WikipediaSeal("wikipedia-evidence/1", libraryId, publication.Id, bindings);
+        var seal = new WikipediaSeal(prepared.Schema == WikipediaOffline.FiguresSchema ? "wikipedia-evidence/2" : "wikipedia-evidence/1", libraryId, publication.Id, bindings);
         var bytes = WikipediaOffline.Utf8.GetBytes(Wire.Encode(seal));
         Wire.Require(bytes.Length <= WikipediaOffline.MaximumBytes, "Sello de evidencia demasiado grande.");
         var digest = WikipediaOffline.Sha(bytes);
@@ -70,7 +78,7 @@ public sealed partial class Workspace
         var bytes = WikipediaOffline.Bytes(WikipediaSealPath(digest));
         Wire.Require(WikipediaOffline.Sha(bytes) == digest, "La evidencia de origen fue alterada.");
         var seal = Wire.Decode<WikipediaSeal>(WikipediaOffline.Utf8.GetString(bytes));
-        Wire.Require(seal.Schema == "wikipedia-evidence/1" && seal.LibraryId == libraryId && seal.PublicationId == publicationId,
+        Wire.Require(seal.Schema is "wikipedia-evidence/1" or "wikipedia-evidence/2" && seal.LibraryId == libraryId && seal.PublicationId == publicationId,
             "El sello pertenece a otra biblioteca o publicación.");
         var binding = seal.Bindings.SingleOrDefault(x => x.EvidenceId == evidenceId);
         if (binding is null) return null; // Other ordinary documents remain ordinary citations.
@@ -81,6 +89,35 @@ public sealed partial class Workspace
         Wire.Require(section.Sha256 == binding.DocumentSha256 && section.OldId > 0, "Sección de origen inconsistente.");
         _ = ResolveDocumentLibraryCitation(libraryId, evidenceId, cancellation, publicationId);
         return new(section.Title, section.OldId, section.Anchor, section.LinkAnchor, WikipediaOffline.RevisionUrl(section.OldId, section.Anchor, section.LinkAnchor), "es-ES",
-            section.CaptureSha256, section.Sha256, section.CapturedUtc, section.Attribution, section.License);
+            section.CaptureSha256, section.Sha256, section.CapturedUtc, section.Attribution, section.License)
+        { Figure = section.Figure?.Metadata };
+    }
+
+    public byte[] ReadWikipediaFigure(string libraryId, string publicationId, string evidenceId, string figureId, CancellationToken cancellation = default)
+    {
+        var origin = ResolveWikipediaOrigin(libraryId, publicationId, evidenceId, cancellation);
+        Wire.Require(origin?.Figure is { } && origin.Figure.Id == figureId, "La figura no pertenece a esta sección y revisión autorizadas.");
+        var figure = origin.Figure;
+        Wire.Require(WikipediaOffline.Digest(figure.Sha256), "Huella de figura no admitida.");
+        var bytes = WikipediaOffline.Bytes(WikipediaImagePath(figure.Sha256));
+        var size = WikipediaPngEvidence.Validate(bytes, figure.Sha256);
+        Wire.Require(size.Width == figure.Width && size.Height == figure.Height, "Dimensiones distintas de la variante sellada.");
+        _ = ResolveWikipediaOrigin(libraryId, publicationId, evidenceId, cancellation);
+        return bytes;
+    }
+
+    private void PreserveWikipediaImage(string sha256, byte[] bytes)
+    {
+        var path = WikipediaImagePath(sha256); Paths.NoLinks(path);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None)) { output.Write(bytes); output.Flush(true); }
+            try { File.Move(temporary, path); }
+            catch (IOException) when (File.Exists(path))
+            { Wire.Require(WikipediaOffline.Sha(WikipediaOffline.Bytes(path)) == sha256, "PNG inmutable existente alterado."); }
+        }
+        finally { if (File.Exists(temporary)) File.Delete(temporary); }
     }
 }

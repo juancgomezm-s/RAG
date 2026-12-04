@@ -5,13 +5,13 @@ using Rag.Web;
 
 static class TestHost
 {
-    internal static async Task Run(string root, int port, string? capture = null)
+    internal static async Task Run(string root, int port, string? capture = null, bool figures = false)
     {
         if (port is 5078 or 5079 or 5197 || Directory.Exists(root)) throw new Exception("New synthetic state and own loopback port required");
         WikipediaPrepared prepared;
         var library = capture is null ? "water" : "wiki";
-        if (capture is null) prepared = Fixture.Prepare(Path.Combine(root, "v1"));
-        else { await RealCapture.Run(root, capture); prepared = Wire.Decode<WikipediaPrepared>(File.ReadAllText(Path.Combine(root, "prepared", "wikipedia.json"))); }
+        if (capture is null) prepared = figures ? FigureFixture.Prepare(Path.Combine(root, "v1")) : Fixture.Prepare(Path.Combine(root, "v1"));
+        else { await RealCapture.Run(root, capture, figures); prepared = Wire.Decode<WikipediaPrepared>(File.ReadAllText(Path.Combine(root, "prepared", "wikipedia.json"))); }
         var manifest = capture is null ? Path.Combine(root, "v1", "prepared", "wikipedia.json") : Path.Combine(root, "prepared", "wikipedia.json");
         var source = Path.Combine(Path.GetDirectoryName(manifest)!, "documents");
         var core = new Workspace(Path.Combine(root, "state"));
@@ -40,6 +40,23 @@ static class TestHost
         // Test controls only in this synthetic executable, never Rag.Web.
         app.MapPost("/test/revoke", () => { core.SetDocumentLibraryAccess(library, prepared.Sections[0].Path, false); return Results.Ok(); });
         app.MapPost("/test/restore", () => { core.SetDocumentLibraryAccess(library, prepared.Sections[0].Path, true); return Results.Ok(); });
+        if (figures)
+        {
+            var referenceFile = capture is null ? Path.Combine(root, "v1", "image.png") : Path.Combine(root, "figure.png");
+            // Independent input bytes, solely an oracle in this test executable (never a product route).
+            app.MapGet("/test/reference", () => Results.Bytes(File.ReadAllBytes(referenceFile), "image/png"));
+            app.MapGet("/test/info", () => new { path = prepared.Sections[0].Path, noFigurePath = prepared.Sections[1].Path, figure = prepared.Sections[0].Figure!.Metadata });
+            if (capture is null) app.MapPost("/test/version", async () =>
+            {
+                var next = FigureFixture.Prepare(Path.Combine(root, "v2"), 102, 20, 200);
+                foreach (var document in prepared.Sections) File.Delete(Path.Combine(source, document.Path)); // this harness's known files only
+                foreach (var file in Directory.GetFiles(Path.Combine(root, "v2", "prepared", "documents"))) File.Copy(file, Path.Combine(source, Path.GetFileName(file)));
+                await core.SyncDocumentLibraryAsync(library, source, new Fixture.Constant());
+                core.SealWikipediaEvidence(library, Path.Combine(root, "v2", "prepared", "wikipedia.json")); prepared = next;
+                referenceFile = Path.Combine(root, "v2", "image.png");
+                return Results.Ok();
+            });
+        }
         await app.RunAsync();
     }
 }

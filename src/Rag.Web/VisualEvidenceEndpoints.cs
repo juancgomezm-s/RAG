@@ -16,6 +16,12 @@ internal static class VisualEvidenceEndpoints
     }
     internal static void MapReadOnly(WebApplication app,LocalWorkbench workbench)
     {
+        app.MapGet("/api/evidence/{resultId}/{evidenceId}/wikipedia/figures/{figureId}",
+            (string resultId,string evidenceId,string figureId,HttpContext http,CancellationToken token)=>{
+                var bytes=workbench.WikipediaFigureBytes(resultId,evidenceId,figureId,token);
+                http.Response.Headers.CacheControl="no-store";http.Response.Headers.XContentTypeOptions="nosniff";
+                return Results.File(bytes,"image/png");
+            });
         app.MapGet("/api/evidence/{resultId}/{evidenceId}/figures",(string resultId,string evidenceId,string? query,CancellationToken token)=>Results.Ok(workbench.PdfFigures(resultId,evidenceId,query??"",token)));
         app.MapGet("/api/evidence/{resultId}/{evidenceId}/figures/{figureId}",(string resultId,string evidenceId,string figureId,int? sourcePage,string? sourceVersion,bool? layout,HttpContext http,CancellationToken token)=>{
             Wire.Require(!sourcePage.HasValue||layout is not true,"Localizadores visuales incompatibles.");

@@ -1,6 +1,6 @@
 # Wikipedia offline: secciones y citas nativas
 
-Primer corte: texto de artículos es-ES capturados con MediaWiki `action=parse`,
+Texto y figuras locales de artículos es-ES capturados con MediaWiki `action=parse`,
 `formatversion=2`, `prop=text|sections|revid`, una sección por Markdown. No fabrica
 un PDF. No descarga nada durante preparación, sellado, búsqueda o lectura de cita.
 El operador debe conservar el recibo de captura, procedencia y licencia: un JSON
@@ -75,7 +75,11 @@ los metadatos. Esto no borra una respuesta que un cliente ya recibió anteriorme
 ## Actualización y límites
 
 Preparar cada nueva captura en otro destino, publicar sus Markdown por el flujo
-normal y sellar esa publicación. Las rutas generadas son estables por título/ancla.
+normal y sellar esa publicación. En v1 las rutas son estables por título/ancla;
+en v2 incluyen también la identidad de la captura y de la figura. Así, cambiar
+sólo una ilustración crea una ocurrencia/publicación distinta aunque el texto sea
+idéntico. Retirar los documentos anteriores por el flujo normal al reemplazar un
+corte; no acumular ambas revisiones y tratarlas como una sola.
 Si se copian a una raíz de biblioteca existente, conservar los nombres y usar el
 manifiesto de la captura nueva. No sustituir el sello de una publicación existente:
 un origen diferente requiere otra publicación o una decisión explícita del operador.
@@ -85,8 +89,66 @@ revisión nueva. No se habilita almacenamiento histórico de originales adiciona
 
 `oldid` identifica la revisión del artículo, pero no congela bytes de plantillas ni
 medios. Por eso se conserva también la huella de la captura HTML/API y del texto.
-Este corte **no sirve figuras de Wikipedia** ni añade un asistente de ingesta Web.
-El siguiente incremento debe unir PNG local, sección y versión, con hash real de
-bytes, atribución/licencia y metadatos de Commons separados de la revisión del artículo.
 No se importa SVG, no se hacen peticiones de medios al consultar y no se reutilizan
-imágenes de otra publicación como sustituto.
+imágenes de otra publicación como sustituto. El asistente visual de ingesta en Web
+sigue pendiente: preparación y sellado se realizan con los comandos anteriores.
+
+## Figuras nativas: contrato v2
+
+Para medios usar `schema: "wikipedia-offline/2"` y añadir `figures` al artículo.
+La versión 1 sigue admitiendo texto sin figuras. Ejemplo de una entrada (las huellas
+deben obtenerse de los archivos reales; no son valores utilizables de ejemplo):
+
+```json
+{
+  "anchor": "",
+  "file": "figura.png",
+  "sha256": "SHA256_REAL_DEL_PNG_LOCAL",
+  "commonsFile": "USGS WaterCycle Spanish ONLINE 20230302.png",
+  "author": "TRANSCRIPCION_EXACTA_DEL_ARTIST_CAPTURADO",
+  "license": "Public domain",
+  "variant": "thumbnail",
+  "commonsCaptureFile": "commons-imageinfo.json",
+  "commonsCaptureSha256": "SHA256_REAL_DE_LA_RESPUESTA_IMAGEINFO",
+  "commonsDescriptionOldId": 1172445871,
+  "originalSha1": "SHA1_DEL_ORIGINAL_SI_EL_PROVEEDOR_LO_INFORMO",
+  "originalTimestamp": "2023-07-11T21:08:16Z"
+}
+```
+
+Una figura por sección seleccionada y hasta ocho por artículo. `anchor` es el ID
+DOM; vacío significa introducción. Se exige una sola ocurrencia `<img>` en esa
+sección, con `src` o `srcset` de la variante exacta de Wikimedia. No se busca por
+parecido ni por título. Un encabezado posterior no hereda la imagen de la introducción.
+
+`commonsCaptureFile` es una respuesta local MediaWiki `query.pages[]` (formatversion2)
+con un único archivo e `imageinfo[]` con una entrada: URL/dimensiones de la variante,
+`extmetadata.Artist.value` y `extmetadata.LicenseShortName.value`. Se comprueban
+archivo, variante, dimensiones, autor y licencia contra ella. HTML en créditos se
+convierte en texto; no se ejecuta. Si `sha1`/`timestamp` del original están presentes
+se conservan por separado; un valor declarado distinto se rechaza. El SHA-1 del
+original **no** se compara con el SHA-256 de una miniatura. El número de revisión de
+la ficha Commons, si se proporciona, es un dato del recibo del operador; imageinfo
+por sí solo no certifica esa revisión de la página de descripción.
+
+Se aceptan `original` y `thumbnail`, y licencias Public domain, CC0-1.0, CC-BY-4.0 o
+CC-BY-SA-4.0 con crédito capturado. El operador debe haber verificado su procedencia
+y licencia antes de admitir el paquete: las capturas locales no son una firma remota.
+Las URLs se derivan de los archivos/referencias comprobados, no de una URL libre.
+
+PNG RGB/RGBA de 8 bits, sin entrelazado, máximo 1 MiB/4 millones de píxeles. Se
+verifican firma, hash, dimensiones, chunks permitidos, CRC y longitud/filtros de las
+filas descomprimidas. Se rechazan SVG, PNG truncado, animación, chunks no soportados
+y bytes añadidos. No se convierte ni descarga un formato diferente automáticamente.
+
+El sellado guarda el PNG en almacenamiento administrado por hash y fija en el
+manifiesto su ocurrencia (sección, captura y revisión), crédito, licencia y variante.
+Identidad de ocurrencia y hash de bytes son distintos. Al abrir el pasaje en
+Preguntar, la figura se obtiene del mismo origen local con autorización vigente,
+`image/png`, `no-store` y `nosniff`. La UI muestra Original/Miniatura y dimensiones,
+crédito y procedencia, sin inventar una página PDF. Las coincidencias marcadas como
+no confirmadas no cargan imágenes ni siquiera al abrir el pasaje. Esto conserva la
+política actual de relevancia; una ilustración de una fuente no prueba una respuesta.
+No se persiste el medio ni su metadata en el historial de conversación. Una nueva
+solicitud tras revocar acceso rechaza imagen y metadata; no se promete borrar bytes
+que un cliente autorizado ya haya recibido.
