@@ -38,8 +38,9 @@ internal static class AblDataGraphBuilder
                 var reasons = new List<string> { "RUNTIME_EFFECTS_ORDER_AND_BUFFER_STATE_UNKNOWN" }; var candidates = new List<AblSchemaMapObject>();
                 var unknown = unit.Analysis.ContextUnknown || s.FormUnknown || s.ScopeId is null;
                 string? declarationEvidence = null;
-                var copyContract = unit.AdapterVersion is AblDataAnalyzer.BufferCopyVersion or AblDataAnalyzer.FieldCopyVersion or AblDataAnalyzer.BufferAliasVersion;
-                var aliasContract = unit.AdapterVersion == AblDataAnalyzer.BufferAliasVersion;
+                string? targetDeclarationEvidence = null;
+                var copyContract = unit.AdapterVersion is AblDataAnalyzer.BufferCopyVersion or AblDataAnalyzer.FieldCopyVersion or AblDataAnalyzer.BufferAliasVersion or AblDataAnalyzer.ExplicitTempBufferVersion;
+                var aliasContract = unit.AdapterVersion is AblDataAnalyzer.BufferAliasVersion or AblDataAnalyzer.ExplicitTempBufferVersion;
                 var databaseAlias = false;
                 var bufferAlias = false;
                 var contextReasons = splitContext ? new SortedSet<string>(StringComparer.Ordinal) : null;
@@ -92,6 +93,28 @@ internal static class AblDataGraphBuilder
                         { unknown = true; reasons.Add("DECLARATION_AMBIGUOUS_OR_NOT_PRIOR"); contextReasons?.Add("LOCAL_DECLARATION_AMBIGUOUS_OR_NOT_PRIOR"); if(aliasContract)name=null; }
                         else if (named[0].Kind != AblDeclarationKind.Buffer)
                         { status = parts.Length == 1 ? "LocalDeclaration" : "ContextUnknown"; reasons.Add("LOCAL_NAME_IS_NOT_DATABASE_OBJECT"); contextReasons?.Add("LOCAL_DECLARATION_NOT_DATABASE_OBJECT"); name = null; }
+                        else if (named[0].TargetKind == "TemporaryTable")
+                        {
+                            // Closed /8 structure syntax, not a physical schema lookup or a runtime handle.
+                            // Only unit-global declarations with known lexical scope are certified here.
+                            var alias = named[0];
+                            var targets = temporaryNames[alias.TargetName ?? ""].Where(d => d.ScopeId == AblStructureAnalyzer.MainScope && d.DeclaringClass is null).ToList();
+                            var knownScope = structure.Analysis.Complete && alias.ScopeId == AblStructureAnalyzer.MainScope
+                                && !structure.Analysis.Routines.Any(r => r.Body is { } body && access.Location.ByteOffset >= body.ByteOffset && access.Location.ByteOffset < body.ByteOffset + body.ByteLength)
+                                && structureCodes.All(code => code is "STRUCT_TYPED_DATA_CONTEXT" or "STRUCT_SCHEMA_UNRESOLVED");
+                            var prior = unit.AdapterVersion == AblDataAnalyzer.ExplicitTempBufferVersion
+                                && structure.AdapterVersion == AblStructureAnalyzer.Version && knownScope && targets.Count == 1
+                                && targets[0].Location.ByteOffset + targets[0].Location.ByteLength <= alias.Location.ByteOffset;
+                            var record = access.Role is "ReadRecord" or "WriteRecord" or "CreateRecord" or "DeleteRecord";
+                            var field = !record && parts.Length == 2 && targets.Count == 1
+                                && (structure.Analysis.DataDeclarations ?? []).Any(d => d.Kind == AblDataDeclarationKind.Field && d.ParentId == targets[0].Id && d.Name.Equals(parts[1], StringComparison.OrdinalIgnoreCase));
+                            status = prior && (record ? parts.Length == 1 : field) ? "TemporaryTable" : "ContextUnknown";
+                            reasons.Add("EXPLICIT_TEMP_TABLE_BUFFER_ALIAS");
+                            if (status == "TemporaryTable") targetDeclarationEvidence = structure.EvidenceByItem[targets[0].Id];
+                            else { reasons.Add("TEMP_ALIAS_TARGET_SCOPE_OR_FIELD_UNCONFIRMED"); contextReasons?.Add("TEMP_ALIAS_TARGET_SCOPE_OR_FIELD_UNCONFIRMED"); }
+                            if (alias.TargetName is { } temp && unqualifiedTableNames.Contains(temp)) reasons.Add("TEMP_TABLE_SCHEMA_HOMONYM_NOT_PROMOTED");
+                            name = null;
+                        }
                         else if (named[0].TargetName is { } target)
                         {
                             bufferAlias = true;
@@ -155,12 +178,13 @@ internal static class AblDataGraphBuilder
                     unit.EvidenceByItem[s.Id], unit.EvidenceByItem.GetValueOrDefault("predicate:" + s.Id), unit.EvidenceByItem.GetValueOrDefault("ordering:" + s.Id), evidence, "");
                 if (splitContext && contextReasons!.Count > 0) binding = binding with { ContextReasons = contextReasons.ToList() };
                 if (declarationEvidence is not null) binding = binding with { DeclarationEvidenceId = declarationEvidence };
+                if (targetDeclarationEvidence is not null) binding = binding with { TargetDeclarationEvidenceId = targetDeclarationEvidence };
                 bindings.Add(binding);
             }
             foreach (var group in bindings.Where(b => b.UnitResultId == unit.Id).GroupBy(b => b.StatementId))
             {
                 var copy = statements[group.Key];
-                if (unit.AdapterVersion is AblDataAnalyzer.BufferCopyVersion or AblDataAnalyzer.FieldCopyVersion or AblDataAnalyzer.BufferAliasVersion && copy.Operation == "BufferCopy" && !copy.FormUnknown)
+                if (unit.AdapterVersion is AblDataAnalyzer.BufferCopyVersion or AblDataAnalyzer.FieldCopyVersion or AblDataAnalyzer.BufferAliasVersion or AblDataAnalyzer.ExplicitTempBufferVersion && copy.Operation == "BufferCopy" && !copy.FormUnknown)
                 {
                     var input = group.Single(b => b.Role == "ReadRecord"); var target = group.Single(b => b.Role == "WriteRecord");
                     if (dependencies.Count >= limits.MaxDependencies) throw new AblDataBudgetException("Presupuesto de copias agotado.");

@@ -15,9 +15,9 @@ la selección; no presume un esquema completo ni que sea la base efectiva.
 La copia permanece potencial, separada de ejecución y escritura persistente.
 Las asignaciones previas opacas no se usan como prueba de valor o binding.
 
-El analizador actual `/8` conserva ese alcance de campos y corrige la precedencia
+El analizador actual `/9` conserva ese alcance de campos y corrige la precedencia
 de alias/homónimos en el mapa nominal; véase [su regresión](../Rag.Abl.BufferAlias.Tests/README.md).
-Los resultados `/1`-`/7` se conservan y no se reinterpretan. Crear `/8` es
+Los resultados `/1`-`/8` se conservan y no se reinterpretan. Crear `/9` es
 explícito y no migra bibliotecas. No se importan trazas como prueba de campo:
 el contraste nativo es una referencia independiente del ensayo, no un cambio
 de soporte estático a observado. Las citas y el linaje siguen sujetos a

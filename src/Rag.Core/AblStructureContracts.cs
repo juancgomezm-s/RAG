@@ -18,6 +18,8 @@ public sealed record AblDeclaration(string Id, string Name, AblDeclarationKind K
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? DeclaringClass { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? TargetKind { get; init; }
 }
 public sealed record AblLocalCall(string Id, AblCallKind Kind, string? Name, string? ScopeId, EvidenceLocation Location,
     AblLocalBinding Binding, string? RoutineId);

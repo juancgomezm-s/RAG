@@ -2,7 +2,7 @@
 // Full product Web, synthetic source/catalog and service grants, own Edge profile.
 const fs=require('fs'),path=require('path'),cp=require('child_process'),net=require('net');
 const evidenceDirectory=process.argv[3]??'evidence';if(!/^evidence(?:-[a-z0-9-]+)?$/.test(evidenceDirectory))throw Error('Safe evidence child directory required');
-const repo=process.cwd(),root=path.resolve(process.argv[2]),out=path.join(root,evidenceDirectory),config=JSON.parse(fs.readFileSync(path.join(root,'launch.json'))),aliasCase=!!config.aliasCase;
+const repo=process.cwd(),root=path.resolve(process.argv[2]),out=path.join(root,evidenceDirectory),config=JSON.parse(fs.readFileSync(path.join(root,'launch.json'))),aliasCase=!!config.aliasCase,explicitTempAlias=!!config.explicitTempAlias;
 if(fs.existsSync(out))throw Error('Fresh evidence required');fs.mkdirSync(out);
 let auth='',host,browser,ws,id=0;const pending=new Map(),checks=[],owned=[],wait=ms=>new Promise(r=>setTimeout(r,ms)),write=(n,v)=>fs.writeFileSync(path.join(out,n),JSON.stringify(v,null,2));
 process.stdin.setEncoding('utf8');process.stdin.on('data',s=>auth+=s);process.stdin.on('end',()=>run(JSON.parse(auth)));
@@ -37,7 +37,7 @@ async function run(auth){try{
  }
  write('opened-provenance.json',opened);check('original-statement-and-declaration-citations',aliasCase?opened.some(t=>t.includes('FIND physical')||t.includes('FOR EACH physical'))&&opened.some(t=>t.includes('DEFINE BUFFER physical')):opened.some(t=>t.includes('BUFFER-COPY'))&&opened.some(t=>t.includes('ADD FIELD'))&&opened.some(t=>t.includes('FIELD '+node.label.split('.')[1].split(' ')[0]+' AS')));
  if(aliasCase)check('original-file-line-shown-not-preprocessed-guess',opened.some(t=>t.includes('Línea 3')&&t.includes('DEFINE BUFFER physical'))&&opened.some(t=>t.includes('Línea 6')||t.includes('Línea 9')));
- const all=await get(base+'/'+config.lineageId+'/nodes?generation='+config.generation+'&q=Customer');const source=all.value.items.find(n=>aliasCase?n.kind==='SchemaTable'&&n.label==='sports2000.Customer':n.kind==='SchemaField'&&n.label.endsWith('.'+node.label.split('.')[1].split(' ')[0]));check('source-is-selected-schema-candidate',!!source);
+ const sourceQuery=aliasCase?'Customer':node.label.split('.')[1].split(' ')[0];const all=await get(base+'/'+config.lineageId+'/nodes?generation='+config.generation+'&q='+encodeURIComponent(sourceQuery));const source=all.value.items.find(n=>aliasCase?n.kind==='SchemaTable'&&n.label==='sports2000.Customer':n.kind==='SchemaField'&&n.label.endsWith('.'+node.label.split('.')[1].split(' ')[0]));check('source-is-selected-schema-candidate',!!source);
  if(aliasCase){
   await ev(`(()=>{const p=${panel};[...p.querySelectorAll('label')].find(l=>l.firstChild?.textContent==='Buscar nodo por nombre, ruta o tipo').querySelector('input').value='Customer';[...p.querySelectorAll('button')].find(b=>b.textContent==='Buscar nodos').click();return true})()`);
   await until(`(${panel}).innerText.includes(${JSON.stringify(source.id)})`);
@@ -48,11 +48,21 @@ async function run(auth){try{
  await until(`(${panel}).innerText.includes('Existe ruta candidata, no ejecución comprobada.')`);const edgeKind=aliasCase?'SchemaRecordReadCandidate':'BufferCopyFieldCandidate';await ev(`(()=>{const d=[...(${panel}).querySelectorAll('details')].find(d=>d.querySelector('summary')?.textContent.startsWith(${JSON.stringify(edgeKind)}));d.querySelector('summary').click();d.scrollIntoView({block:'center'});return true})()`);check('walk-visible-without-execution-claim',await ev(`(${panel}).innerText.includes(${JSON.stringify(edgeKind)})&&(${panel}).innerText.includes(${JSON.stringify(aliasCase?'RUNTIME_BUFFER_STATE_UNKNOWN':'NO_EFFECTIVE_DATABASE_OR_EXECUTION_PROOF')})`));
  fs.writeFileSync(path.join(out,'field-walk.png'),Buffer.from((await cdp('Page.captureScreenshot',{format:'png'})).data,'base64'));
  if(aliasCase){
-  const unresolved=(await get(base+'/'+config.lineageId+'/nodes?generation='+config.generation+'&q=localRow')).value.items.filter(n=>n.kind==='DataAccess');
-  check('unsupported-temp-alias-has-unresolved-declaration',unresolved.length>0&&unresolved.every(n=>n.uncertainties.includes('DECLARATION_AMBIGUOUS_OR_NOT_PRIOR')));
+  const unresolved=(await get(base+'/'+config.lineageId+'/nodes?generation='+config.generation+'&q=localRow')).value.items.filter(n=>n.kind===(explicitTempAlias?'TemporaryDataAccess':'DataAccess'));
+  check(explicitTempAlias?'explicit-temp-alias-classified-without-physical-binding':'unsupported-temp-alias-has-unresolved-declaration',unresolved.length>0&&unresolved.every(n=>n.uncertainties.includes(explicitTempAlias?'EXPLICIT_TEMP_TABLE_BUFFER_ALIAS':'DECLARATION_AMBIGUOUS_OR_NOT_PRIOR')));
   await ev(`(()=>{const p=${panel};[...p.querySelectorAll('label')].find(l=>l.firstChild?.textContent==='Buscar nodo por nombre, ruta o tipo').querySelector('input').value='localRow';[...p.querySelectorAll('button')].find(b=>b.textContent==='Buscar nodos').click();return true})()`);
   await until(`(${panel}).querySelector('h4')?.innerText.includes('localRow')`);
-  check('unknown-temp-alias-visible-in-Code',await ev(`(${panel}).innerText.includes('SCHEMA_CONTEXTUNKNOWN')`));
+  check(explicitTempAlias?'temporary-alias-visible-in-Code':'unknown-temp-alias-visible-in-Code',await ev(`(${panel}).innerText.includes(${JSON.stringify(explicitTempAlias?'TemporaryDataAccess':'SCHEMA_CONTEXTUNKNOWN')})`));
+  if(explicitTempAlias){
+   const temp=unresolved.find(n=>n.label.startsWith('localRow ·')&&n.label.endsWith('ReadRecord'));if(!temp)throw Error('Explicit temporary FIND node required');const tempCard=`[...(${panel}).querySelectorAll('.code-discovery-inputs')].find(c=>c.innerText.includes(${JSON.stringify(temp.id)}))`,tempOpened=[];
+   if(temp.evidenceIds.length>5)await ev(`([...(${tempCard}).querySelectorAll('button')].find(b=>b.textContent==='Mostrar más citas')).click();true`);
+   for(let i=0;i<temp.evidenceIds.length;i++){
+    await ev(`document.querySelector('#code-evidence-body').replaceChildren();[...(${tempCard}).querySelectorAll('button')].filter(b=>b.textContent==='Ver cita original')[${i}].click();true`);await until("document.querySelector('#code-evidence-body')?.innerText.length>30");tempOpened.push(await ev("document.querySelector('#code-evidence-body').innerText"));
+   }
+   write('opened-temp-provenance.json',tempOpened);check('temp-alias-table-and-original-read-citations-in-Edge',tempOpened.some(t=>t.includes('DEFINE BUFFER localRow FOR TEMP-TABLE Customer')&&t.includes('Línea 4'))&&tempOpened.some(t=>t.includes('DEFINE TEMP-TABLE Customer')&&t.includes('Línea 2'))&&tempOpened.some(t=>t.includes('FIND localRow')&&t.includes('Línea 14')));
+   check('direct-temporary-citation-rejects-other-source-reader',(await get('/api/managed-code/probe/evidence/'+config.snapshotId+'/'+temp.evidenceIds[0],auth.denied)).status===403);
+   fs.writeFileSync(path.join(out,'explicit-temp-alias.png'),Buffer.from((await cdp('Page.captureScreenshot',{format:'png'})).data,'base64'));
+  }
   await ev(`(()=>{const p=${panel};[...p.querySelectorAll('label')].find(l=>l.firstChild?.textContent==='Nodo origen').querySelector('input').value=${JSON.stringify(source.id)};[...p.querySelectorAll('label')].find(l=>l.firstChild?.textContent==='Nodo destino (opcional)').querySelector('input').value=${JSON.stringify(unresolved[0].id)};[...p.querySelectorAll('button')].find(b=>b.textContent==='Recorrer linaje').click();return true})()`);
   await until(`(${panel}).innerText.includes('No existe ruta en este grafo')`);
   check('no-fabricated-physical-route-to-unresolved-temp-alias',await ev(`(${panel}).innerText.includes('no prueba ausencia en runtime')`));
@@ -70,7 +80,7 @@ async function run(auth){try{
  await cdp('Page.navigate',{url:origin+'/index.html#codigo?'+new URLSearchParams({source:'probe',revision:config.snapshotId,configuration:'1',lineage:'1'})});
  await until("document.querySelector('#code-status')?.innerText.length>0&&!document.querySelector('#code-status').innerText.includes('Cargando')");
  check('withdrawn-source-Edge-has-no-stale-field-text',await ev("!document.querySelector('#code-body').innerText.includes('ttCard')&&!document.querySelector('#code-body').innerText.includes('probe.p')"));
- write('result.json',{passed:checks.length,origin,browser:await cdp('Browser.getVersion'),viewport:'1440x1100',owned,source:'Own ABL byte-identical to native laboratory compile/run; no production business data',staticCandidates:true,nativeReferenceSeparate:true,noModels:true});
+ write('result.json',{passed:checks.length,origin,browser:await cdp('Browser.getVersion'),viewport:'1440x1100',owned,source:'Own ABL fixture; native comparison, when supplied to Core, remains separate; no production business data',staticCandidates:true,nativeReferenceSeparate:true,noModels:true});
  }catch(e){write('failure.json',{error:String(e.stack)});if(ws)try{write('failure-dom.json',await ev('({url:location.href,text:document.body.innerText})'))}catch{}console.error(e);process.exitCode=1}
  finally{if(ws){try{await cdp('Browser.close')}catch{}ws.close()}await stop(browser);await stop(host);write('closed.json',{owned,closed:true})}
 }

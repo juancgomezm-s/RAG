@@ -257,6 +257,9 @@ public sealed partial class Workspace
                 && !string.IsNullOrWhiteSpace(declaration.DeclaringClass) && declaration.DeclaringClass.Length <= 3074
                 && !draft.LocalBindingSafe && draft.Diagnostics.Any(d => d.Code == "STRUCT_CLASS_MEMBER_SCOPE" && d.Location == declaration.Location),
                 "Class member requires nominal provenance; global binding prohibited.");
+        foreach (var declaration in draft.Declarations.Where(d => d.TargetKind is not null))
+            Wire.Require(declaration.TargetKind == "TemporaryTable" && declaration.Kind == AblDeclarationKind.Buffer
+                && (declaration.TargetName is null || AblDynamicAnalyzer.Simple(declaration.TargetName)), "Invalid explicit temporal buffer target.");
         foreach (var call in draft.Calls)
         {
             Wire.Require(Scope(call.ScopeId), "Llamada con Ã¡mbito inexistente.");

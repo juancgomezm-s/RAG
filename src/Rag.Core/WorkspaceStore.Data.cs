@@ -22,7 +22,7 @@ public sealed partial class Workspace
         foreach (var s in draft.Statements.Where(s => s.CopySelection is not null))
         {
             var selection = s.CopySelection!;
-            Wire.Require(version is AblDataAnalyzer.FieldCopyVersion or AblDataAnalyzer.BufferAliasVersion && s.Operation == "BufferCopy" && !s.FormUnknown
+            Wire.Require(version is AblDataAnalyzer.FieldCopyVersion or AblDataAnalyzer.BufferAliasVersion or AblDataAnalyzer.ExplicitTempBufferVersion && s.Operation == "BufferCopy" && !s.FormUnknown
                 && selection.Mode is "EXCEPT" or "USING" && selection.Fields is { Count: > 0 and <= 256 }
                 && selection.Fields.Select(f => f.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() == selection.Fields.Count
                 && selection.Fields.All(f => AblDynamicAnalyzer.Simple(f.Name) && Valid(f.Location) && Contains(s.Location, f.Location)),
@@ -33,20 +33,20 @@ public sealed partial class Workspace
             Wire.Require(statements.TryGetValue(a.StatementId, out var s) && Valid(a.Location) && Contains(s.Location, a.Location)
                 && a.Role is "ReadRecord" or "CreateRecord" or "DeleteRecord" or "ReadField" or "ReadName" or "WriteField" or "WriteName" or "WriteRecord" or "Unknown", "Acceso sin sentencia/rango/rol válido.");
             Wire.Require(a.Role == "Unknown" ? a.Name is null : a.Name is not null && AblDataAnalyzer.Name(a.Name), "Nombre de acceso no nominal o valor arbitrario.");
-            Wire.Require(!s.FormUnknown || a.Role == "Unknown" || (version is AblDataAnalyzer.Version or AblDataAnalyzer.FieldCopyVersion or AblDataAnalyzer.BufferCopyVersion or AblDataAnalyzer.PreCopyVersion or AblDataAnalyzer.TargetOnlyVersion) && (s.Operation == "AssignTarget" && a.Role is "WriteName" or "WriteField" || s.Operation == "FindTarget" && a.Role == "ReadRecord"), "Forma desconocida promovida a acceso tipado.");
+            Wire.Require(!s.FormUnknown || a.Role == "Unknown" || (version is AblDataAnalyzer.Version or AblDataAnalyzer.BufferAliasVersion or AblDataAnalyzer.FieldCopyVersion or AblDataAnalyzer.BufferCopyVersion or AblDataAnalyzer.PreCopyVersion or AblDataAnalyzer.TargetOnlyVersion) && (s.Operation == "AssignTarget" && a.Role is "WriteName" or "WriteField" || s.Operation == "FindTarget" && a.Role == "ReadRecord"), "Forma desconocida promovida a acceso tipado.");
             Wire.Require(a.Role is not ("WriteField" or "WriteName") || s.Operation is "Assign" or "AssignTarget", "Escritura sin asignación.");
             Wire.Require(a.Role != "CreateRecord" || s.Operation == "Create", "Alta sin CREATE.");
             Wire.Require(a.Role != "DeleteRecord" || s.Operation == "Delete", "Baja sin DELETE.");
-            Wire.Require(a.Role != "WriteRecord" || (version is AblDataAnalyzer.Version or AblDataAnalyzer.FieldCopyVersion or AblDataAnalyzer.BufferCopyVersion) && s.Operation == "BufferCopy" && !s.FormUnknown, "Copia sin contrato nominal de registro.");
+            Wire.Require(a.Role != "WriteRecord" || (version is AblDataAnalyzer.Version or AblDataAnalyzer.BufferAliasVersion or AblDataAnalyzer.FieldCopyVersion or AblDataAnalyzer.BufferCopyVersion) && s.Operation == "BufferCopy" && !s.FormUnknown, "Copia sin contrato nominal de registro.");
         }
         foreach (var s in draft.Statements.Where(s => s.Operation is "AssignTarget" or "FindTarget"))
-            Wire.Require((version is AblDataAnalyzer.Version or AblDataAnalyzer.FieldCopyVersion or AblDataAnalyzer.BufferCopyVersion or AblDataAnalyzer.PreCopyVersion or AblDataAnalyzer.TargetOnlyVersion) && s.FormUnknown && draft.Accesses.Count(a => a.StatementId == s.Id) == 1
+            Wire.Require((version is AblDataAnalyzer.Version or AblDataAnalyzer.BufferAliasVersion or AblDataAnalyzer.FieldCopyVersion or AblDataAnalyzer.BufferCopyVersion or AblDataAnalyzer.PreCopyVersion or AblDataAnalyzer.TargetOnlyVersion) && s.FormUnknown && draft.Accesses.Count(a => a.StatementId == s.Id) == 1
                 && draft.Accesses.Single(a => a.StatementId == s.Id).Role != "Unknown"
                 && draft.Diagnostics.Any(d => d.Code == "DATA_EXPRESSION_UNKNOWN" && d.Location == s.Location), "Destino parcial sin versión, incertidumbre o único extremo nominal.");
         foreach (var s in draft.Statements.Where(s => s.Operation == "BufferCopy"))
         {
             var accesses = draft.Accesses.Where(a => a.StatementId == s.Id).ToList();
-            Wire.Require((version is AblDataAnalyzer.Version or AblDataAnalyzer.FieldCopyVersion or AblDataAnalyzer.BufferCopyVersion) && s.Predicate is null && s.Ordering is null
+            Wire.Require((version is AblDataAnalyzer.Version or AblDataAnalyzer.BufferAliasVersion or AblDataAnalyzer.FieldCopyVersion or AblDataAnalyzer.BufferCopyVersion) && s.Predicate is null && s.Ordering is null
                 && (s.FormUnknown ? accesses.Count == 1 && accesses[0].Role == "Unknown" && draft.Diagnostics.Any(d => d.Code == "DATA_BUFFER_COPY_UNSUPPORTED" && d.Location == s.Location)
                     : accesses.Count == 2 && accesses.Count(a => a.Role == "ReadRecord") == 1 && accesses.Count(a => a.Role == "WriteRecord") == 1), "BUFFER-COPY sin extremos o limite explicito.");
         }
@@ -68,6 +68,7 @@ public sealed partial class WorkspaceStore
             var prior = result.AdapterVersion == AblDataAnalyzer.PriorVersion;
             var previous = result.AdapterVersion == AblDataAnalyzer.PreviousVersion;
             Wire.Require((legacy ? task.Kind == AblDataAnalyzer.LegacyExtractKind
+                    : result.AdapterVersion == AblDataAnalyzer.BufferAliasVersion ? task.Kind == AblDataAnalyzer.BufferAliasExtractKind
                     : result.AdapterVersion == AblDataAnalyzer.FieldCopyVersion ? task.Kind == AblDataAnalyzer.FieldCopyExtractKind
                     : result.AdapterVersion == AblDataAnalyzer.BufferCopyVersion ? task.Kind == AblDataAnalyzer.RecordCopyExtractKind
                     : result.AdapterVersion == AblDataAnalyzer.PreCopyVersion ? task.Kind == AblDataAnalyzer.PreCopyExtractKind
@@ -78,7 +79,7 @@ public sealed partial class WorkspaceStore
                 && task.SnapshotId == result.SnapshotId && task.ProfileId == result.ProfileId && task.Generation == result.Generation
                 && task.UnitPath == result.UnitPath && result.Attempt >= 1 && result.Attempt <= task.Attempts
                 && Workspace.DependencyIdentity(task, [structure.TaskId], legacy && structure.AdapterVersion == AblStructureAnalyzer.LegacyVersion, result.UnitPath)
-                && (legacy || structure.AdapterVersion is AblStructureAnalyzer.Version or AblStructureAnalyzer.PreviousV6Version or AblStructureAnalyzer.PreviousV5Version or AblStructureAnalyzer.PreviousV4Version or AblStructureAnalyzer.PreviousV3Version or AblStructureAnalyzer.PreviousVersion)
+                && (legacy || structure.AdapterVersion is AblStructureAnalyzer.Version or AblStructureAnalyzer.PreviousV7Version or AblStructureAnalyzer.PreviousV6Version or AblStructureAnalyzer.PreviousV5Version or AblStructureAnalyzer.PreviousV4Version or AblStructureAnalyzer.PreviousV3Version or AblStructureAnalyzer.PreviousVersion)
                 && structure.SnapshotId == result.SnapshotId && structure.ProfileId == result.ProfileId
                 && structure.Generation == result.Generation && structure.UnitPath == result.UnitPath && structure.SourceSha256 == result.SourceSha256 && structure.Analysis.Complete, "Datos mezclan procedencia/intento/estructura parcial.");
             var unit = state.Snapshots[result.SnapshotId].Entries.Single(e => e.Path == result.UnitPath); Workspace.ValidateDataDraft(result.Analysis, unit, structure, result.AdapterVersion);
@@ -107,6 +108,7 @@ public sealed partial class WorkspaceStore
             var exactDependencies = task.DependsOn.Count == expectedDependencies.Length
                 && task.DependsOn.Order(StringComparer.Ordinal).SequenceEqual(expectedDependencies.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal));
             Wire.Require((legacy ? task.Kind == AblDataAnalyzer.LegacyMapKind
+                    : map.AdapterVersion == AblDataAnalyzer.BufferAliasVersion ? task.Kind == AblDataAnalyzer.BufferAliasMapKind
                     : map.AdapterVersion == AblDataAnalyzer.FieldCopyVersion ? task.Kind == AblDataAnalyzer.FieldCopyMapKind
                     : map.AdapterVersion == AblDataAnalyzer.BufferCopyVersion ? task.Kind == AblDataAnalyzer.RecordCopyMapKind
                     : map.AdapterVersion == AblDataAnalyzer.PreCopyVersion ? task.Kind == AblDataAnalyzer.PreCopyMapKind
@@ -126,7 +128,7 @@ public sealed partial class WorkspaceStore
                     && u.SnapshotId == map.SnapshotId && u.ProfileId == map.ProfileId && u.Generation == map.Generation)
                 && units.Select(u => u.StructureResultId).Order(StringComparer.Ordinal).SequenceEqual(structureMap.UnitResultIds.Order(StringComparer.Ordinal))
                 && units.Select(u => u.UnitPath).Order(StringComparer.Ordinal).SequenceEqual(control.UnitResultIds.Select(unitId => state.Controls[unitId].UnitPath).Order(StringComparer.Ordinal)), "Mapa de datos incompleto o con unidades ajenas.");
-            var expected = map.AdapterVersion is AblDataAnalyzer.Version or AblDataAnalyzer.FieldCopyVersion or AblDataAnalyzer.BufferCopyVersion or AblDataAnalyzer.PreCopyVersion or AblDataAnalyzer.TargetOnlyVersion or AblDataAnalyzer.PriorVersion
+            var expected = map.AdapterVersion is AblDataAnalyzer.Version or AblDataAnalyzer.BufferAliasVersion or AblDataAnalyzer.FieldCopyVersion or AblDataAnalyzer.BufferCopyVersion or AblDataAnalyzer.PreCopyVersion or AblDataAnalyzer.TargetOnlyVersion or AblDataAnalyzer.PriorVersion
                 ? AblDataGraphBuilder.BuildV3(state, units, schema, control, map.Limits)
                 : AblDataGraphBuilder.Build(state, units, schema, map.Limits);
             var normalized = map.Graph with { Bindings = map.Graph.Bindings.Select(b => b with { EvidenceId = "" }).ToList(), Dependencies = map.Graph.Dependencies.Select(d => d with { EvidenceId = "" }).ToList() };

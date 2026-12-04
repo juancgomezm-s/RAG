@@ -21,7 +21,7 @@ public sealed partial class WorkspaceStore
             Wire.Require(task.UnitPath is null && task.SnapshotId == graph.SnapshotId && task.ProfileId == graph.ProfileId
                 && task.Generation == graph.Generation && structure.SnapshotId == graph.SnapshotId
                 && structure.ProfileId == graph.ProfileId && structure.Generation == graph.Generation
-                && structure.AdapterVersion is AblStructureAnalyzer.Version or AblStructureAnalyzer.PreviousV6Version or AblStructureAnalyzer.PreviousV5Version or AblStructureAnalyzer.PreviousV4Version or AblStructureAnalyzer.PreviousV3Version or AblStructureAnalyzer.PreviousVersion
+                && structure.AdapterVersion is AblStructureAnalyzer.Version or AblStructureAnalyzer.PreviousV7Version or AblStructureAnalyzer.PreviousV6Version or AblStructureAnalyzer.PreviousV5Version or AblStructureAnalyzer.PreviousV4Version or AblStructureAnalyzer.PreviousV3Version or AblStructureAnalyzer.PreviousVersion
                 && task.DependsOn.SequenceEqual(new[] { graph.TaskId, structure.TaskId }.Order(StringComparer.Ordinal)),
                 "Productor OO con dependencias o revisión ajenas al grafo.");
             inputs.Add(task.Id, (graph, structure));

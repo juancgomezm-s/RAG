@@ -8,13 +8,15 @@ public sealed partial class AblDataAnalyzer
     public const string BufferCopyVersion = "abl-data-access/6";
     public const string FieldCopyVersion = "abl-data-access/7";
     public const string BufferAliasVersion = "abl-data-access/8";
-    public const string Version = BufferAliasVersion;
+    public const string ExplicitTempBufferVersion = "abl-data-access/9";
+    public const string Version = ExplicitTempBufferVersion;
     public const string PreCopyVersion = "abl-data-access/5";
     public const string TargetOnlyVersion = "abl-data-access/4";
     public const string PriorVersion = "abl-data-access/3";
     public const string PreviousVersion = "abl-data-access/2";
     public const string LegacyVersion = "abl-data-access/1";
-    internal const string ExtractKind = "abl.data.v8", MapKind = "abl.data-map.v8";
+    internal const string ExtractKind = "abl.data.v9", MapKind = "abl.data-map.v9";
+    internal const string BufferAliasExtractKind = "abl.data.v8", BufferAliasMapKind = "abl.data-map.v8";
     internal const string FieldCopyExtractKind = "abl.data.v7", FieldCopyMapKind = "abl.data-map.v7";
     internal const string RecordCopyExtractKind = "abl.data.v6", RecordCopyMapKind = "abl.data-map.v6";
     internal const string PreCopyExtractKind = "abl.data.v5", PreCopyMapKind = "abl.data-map.v5";

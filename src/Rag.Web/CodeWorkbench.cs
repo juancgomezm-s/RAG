@@ -362,7 +362,7 @@ internal sealed partial class CodeWorkbench
         var profileStatus = ProfileStatus(snapshot, selected.Current);
         var structureResults = _workspace!.StructureMaps(all: true)
             .Where(view => view.Result.SnapshotId == snapshot.Id && view.Result.Generation == selected.Generation).ToList();
-        var structureVersions = new[] { AblStructureAnalyzer.Version, AblStructureAnalyzer.PreviousV6Version, AblStructureAnalyzer.PreviousV5Version,
+        var structureVersions = new[] { AblStructureAnalyzer.Version, AblStructureAnalyzer.PreviousV7Version, AblStructureAnalyzer.PreviousV6Version, AblStructureAnalyzer.PreviousV5Version,
             AblStructureAnalyzer.PreviousV4Version, AblStructureAnalyzer.PreviousV3Version, AblStructureAnalyzer.PreviousVersion,
             AblStructureAnalyzer.LegacyVersion };
         var structureVersion = structureVersions.FirstOrDefault(version => structureResults.Any(view => view.Result.AdapterVersion == version)

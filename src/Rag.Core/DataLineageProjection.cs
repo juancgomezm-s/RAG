@@ -24,7 +24,7 @@ internal static partial class DataLineageProjection
         var tr = s.SchemaTypeResults[p.TypesResultId]; var tp = s.SchemaTypePlans[tr.PlanId]; var data = s.DataMaps[tp.DataMapId]; var values = s.ValueMaps[tp.ValueMapId];
         var schema = s.SchemaMaps[data.SchemaMapId]; var modules = s.ModuleMaps[p.ModuleMapId];
         var schemaObjects = schema.Objects.ToDictionary(o => o.Id, StringComparer.Ordinal);
-        var copyContract = data.AdapterVersion is AblDataAnalyzer.BufferCopyVersion or AblDataAnalyzer.FieldCopyVersion or AblDataAnalyzer.BufferAliasVersion;
+        var copyContract = data.AdapterVersion is AblDataAnalyzer.BufferCopyVersion or AblDataAnalyzer.FieldCopyVersion or AblDataAnalyzer.BufferAliasVersion or AblDataAnalyzer.ExplicitTempBufferVersion;
         var nodes = new Dictionary<string, DataLineageNode>(StringComparer.Ordinal); var edges = new Dictionary<string, DataLineageEdge>(StringComparer.Ordinal);
         var usedEvidence = new HashSet<string>(StringComparer.Ordinal);
         // The original-source viewer deliberately rejects derived evidence.
@@ -75,6 +75,7 @@ internal static partial class DataLineageProjection
             var temporary = copyContract && b.Status == "TemporaryTable";
             var label = temporary ? $"{f.Name} · temporal · {f.Role}" : f.Name ?? f.Role;
             var evidence = b.DeclarationEvidenceId is { } declaration ? Ids(f.EvidenceIds.Append(declaration)) : f.EvidenceIds;
+            if (b.TargetDeclarationEvidenceId is { } targetDeclaration) evidence = Ids(evidence.Append(targetDeclaration));
             if (copyContract) { uncertainty.AddRange(b.Reasons); uncertainty.AddRange(b.ContextReasons ?? []); }
             Node(new(AccessNode(f.BindingId), "DataAccess", f.BindingId, temporary ? "TemporaryDataAccess" : "DataAccess", f.UnitPath, label, unit.SourceSha256, f.TypeName, evidence, Ids(uncertainty)));
             foreach (var candidate in f.Candidates)
