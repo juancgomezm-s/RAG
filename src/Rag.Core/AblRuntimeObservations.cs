@@ -25,6 +25,10 @@ public sealed record AblObservedCall(string Caller,string CallerRoutine,int Call
     public int? ParentTraceLine { get; init; }
     public string? CallerSourceSha256 { get; init; }
     public string? TargetSourceSha256 { get; init; }
+    public string? SourceAnchorState { get; init; }
+    public int? OriginalCallerLine { get; init; }
+    public int? ReturnTraceLine { get; init; }
+    public string? ReturnRangeSha256 { get; init; }
 }
 public sealed record AblRuntimeSession(string Id,int ProcessId,string State,List<AblObservedCall> Calls,List<string> Gaps);
 public sealed record AblRuntimeReport(string SnapshotId,long Generation,string ProfileId,string State,bool Synthetic,
@@ -32,6 +36,7 @@ public sealed record AblRuntimeReport(string SnapshotId,long Generation,string P
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public AblCapturePreflight? CapturePreflight { get; init; }
+    public string? LaboratoryReceiptSha256 { get; init; }
 }
 public static class AblRuntimeObservations
 {
@@ -48,20 +53,22 @@ public static class AblRuntimeObservations
         if(manifestFile is null)return new(snapshot.Id,generation,snapshot.Profile.Fingerprint,"NotConfigured",true,runId,null,null,[],Scope);
         manifestFile=Paths.Full(manifestFile);var bytes=Read(manifestFile,65536);
         using var document=System.Text.Json.JsonDocument.Parse(bytes);
+        if(document.RootElement.TryGetProperty("version",out var laboratoryVersion)&&laboratoryVersion.GetString()==AblLaboratoryRuns.Version)
+            return AblLaboratoryRuns.Read(manifestFile,bytes,snapshot,generation,runId);
         if(document.RootElement.TryGetProperty("version",out var version)&&version.GetString()==AblCapturedEvidence.Version)
             return AblCapturedEvidence.Read(manifestFile,bytes,snapshot,generation,runId,context);
         return ReadNativeBytes(manifestFile,bytes,snapshot,generation,runId);
     }
-    internal static AblRuntimeReport ReadNativeBytes(string manifestFile,byte[] manifestBytes,Snapshot snapshot,long generation,string? runId)
+    internal static AblRuntimeReport ReadNativeBytes(string manifestFile,byte[] manifestBytes,Snapshot snapshot,long generation,string? runId,bool verifiedLaboratory=false)
     {
         AblRuntimeReport Report(string state,List<AblRuntimeSession> runs,string? version=null,string? propath=null)=>new(snapshot.Id,generation,snapshot.Profile.Fingerprint,state,true,runId,version,propath,runs,Scope);
         manifestFile=Paths.Full(manifestFile);var folder=Path.GetDirectoryName(manifestFile)!;
         var m=Wire.Decode<AblRuntimeManifest>(new UTF8Encoding(false,true).GetString(manifestBytes));
-        Wire.Require(m.Version is "abl-runtime-observations/1" or "abl-runtime-observations/2"&&m.Synthetic&&m.SnapshotId==snapshot.Id&&m.Generation==generation&&m.ProfileId==snapshot.Profile.Fingerprint,"Observación ajena a la revisión, generación o perfil seleccionado.");
+        Wire.Require((verifiedLaboratory?m.Version==AblLaboratoryRuns.NativeVersion:m.Version is "abl-runtime-observations/1" or "abl-runtime-observations/2")&&m.Synthetic&&m.SnapshotId==snapshot.Id&&m.Generation==generation&&m.ProfileId==snapshot.Profile.Fingerprint,"Observación ajena a la revisión, generación o perfil seleccionado.");
         Wire.Require(m.Sources is {Count:>0 and <=64}&&m.Runs is {Count:<=8}&&m.Runs.Select(r=>r.Id).Distinct(StringComparer.Ordinal).Count()==m.Runs.Count,"Expediente nativo fuera de presupuesto o con sesiones duplicadas.");
         Wire.Require(m.RuntimeVersion=="11.7"&&m.NativeSourceRoot is not null&&m.NativePropath is {Length:>0 and <=8192}&&m.NativePropath.Split(',')[0].Equals(m.NativeSourceRoot,StringComparison.OrdinalIgnoreCase),"Contexto nativo ficticio no comprobable.");
         var inventory=snapshot.Entries.Where(e=>!e.IsDirectory&&e.Sha256 is not null).ToDictionary(e=>e.Path,StringComparer.OrdinalIgnoreCase);
-        Wire.Require(m.Repositories is not null&&((m.Version=="abl-runtime-observations/1"&&m.Repositories.Count==0)||(m.Version=="abl-runtime-observations/2"&&m.Repositories.Count is >0 and <=8)),"Versión o repositorios nativos incompatibles.");
+        Wire.Require(m.Repositories is not null&&(((m.Version=="abl-runtime-observations/1"||verifiedLaboratory)&&m.Repositories.Count==0)||(m.Version=="abl-runtime-observations/2"&&m.Repositories.Count is >0 and <=8)),"Versión o repositorios nativos incompatibles.");
         var repositories=m.Repositories!;
         Wire.Require(repositories.All(r=>r.Id is {Length:>0 and <=32}&&r.Id.All(c=>char.IsAsciiLetterOrDigit(c)||c=='-')&&Paths.SafeRelative(r.Root)&&r.Root==r.Root.Replace('\\','/').TrimEnd('/'))
             &&repositories.Select(r=>r.Id).Distinct(StringComparer.Ordinal).Count()==repositories.Count,"Repositorios nativos inválidos o duplicados.");
@@ -86,11 +93,12 @@ public static class AblRuntimeObservations
         foreach(var run in m.Runs)
         {
             Wire.Require(run.Id.Length is >0 and <=32&&run.Id.All(char.IsAsciiLetterOrDigit)&&run.ProcessId>0&&Hash(run.TraceSha256)&&Hash(run.MarkerSha256),"Identidad de sesión nativa inválida.");
-            Wire.Require((m.Version=="abl-runtime-observations/1"&&run.EntryUnitPath is null)||(m.Version=="abl-runtime-observations/2"&&run.EntryUnitPath is not null&&inventory.ContainsKey(run.EntryUnitPath)),"Entrada de sesión ajena al inventario o al contrato.");
+            Wire.Require((m.Version=="abl-runtime-observations/1"&&run.EntryUnitPath is null)||((m.Version=="abl-runtime-observations/2"||verifiedLaboratory)&&run.EntryUnitPath is not null&&inventory.ContainsKey(run.EntryUnitPath)),"Entrada de sesión ajena al inventario o al contrato.");
             var bytes=Read(RelativeFile(folder,run.TraceFile),131072);var markers=Read(RelativeFile(folder,run.MarkerFile),16384);
             Wire.Require(Sha(bytes).Equals(run.TraceSha256,StringComparison.OrdinalIgnoreCase)&&Sha(markers).Equals(run.MarkerSha256,StringComparison.OrdinalIgnoreCase),"Evidencia nativa modificada.");
             var markerText=Encoding.ASCII.GetString(markers);var markerLines=markerText.Replace("\r","").Split('\n');
-            Wire.Require(markerLines.Contains("NUM-DBS=0")&&markerLines.Contains("END-NUM-DBS=0")&&markerLines.Contains("PROPATH="+m.NativePropath)&&markerLines.Contains("PROVERSION="+m.RuntimeVersion),"La sesión no conserva contexto sin DB y PROPATH declarado.");
+            var expectedDatabases=verifiedLaboratory?"1":"0";
+            Wire.Require(markerLines.Contains("NUM-DBS="+expectedDatabases)&&markerLines.Contains("END-NUM-DBS="+expectedDatabases)&&markerLines.Contains("PROPATH="+m.NativePropath)&&markerLines.Contains("PROVERSION="+m.RuntimeVersion),"La sesión no conserva contexto sin DB y PROPATH declarado (o laboratorio verificado).");
             var calls=new List<AblObservedCall>();var stack=new List<int>();var gaps=new List<string>();var threads=new HashSet<string>();long offset=0;int number=0;var contextIntact=true;
             foreach(var physical in new UTF8Encoding(false,true).GetString(bytes).Split('\n'))
             {
@@ -113,7 +121,7 @@ public static class AblRuntimeObservations
                         CallerSourceSha256=inventory[caller].Sha256,TargetSourceSha256=unit is null?null:inventory[unit].Sha256});stack.Add(calls.Count-1);
                 }
                 else if(Returned.Match(line) is {Success:true} returned)
-                {if(contextIntact&&stack.Count>0&&calls[stack[^1]].TargetUnitPath is {} current&&Unit(returned.Groups["target"].Value)==current){var index=stack[^1];calls[index]=calls[index] with{ReturnObserved=true};stack.RemoveAt(stack.Count-1);}
+                {if(contextIntact&&stack.Count>0&&calls[stack[^1]].TargetUnitPath is {} current&&Unit(returned.Groups["target"].Value)==current){var index=stack[^1];calls[index]=calls[index] with{ReturnObserved=true,ReturnTraceLine=number,ReturnRangeSha256=Sha(Encoding.UTF8.GetBytes(line))};stack.RemoveAt(stack.Count-1);}
                     else if(stack.Count>0){contextIntact=false;gaps.Add("Retorno sin contexto corroborado en línea "+number);}}
                 else if(identity.Success&&(line.Contains(" Run ",StringComparison.Ordinal)||line.Contains(" Return from ",StringComparison.Ordinal)))
                 {contextIntact=false;gaps.Add("Entrada o retorno no soportado en línea "+number);}
