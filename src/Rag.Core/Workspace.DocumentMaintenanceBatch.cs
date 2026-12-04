@@ -23,7 +23,6 @@ public sealed partial class Workspace
         var operationSet = operations.ToHashSet();
 
         using var synchronization = OpenLibraryLock("sync", create: true);
-        using var access = OpenLibraryLock("access");
         var library = _store.Read(state => MaintenanceLibrary(state, id, authorizedRoot));
         var maintenance = library.Maintenance;
         if(productJob is {} registrationJob){var job=RequireProductJob(library,registrationJob);ProductUnsealedGuard(library,job);
@@ -43,6 +42,7 @@ public sealed partial class Workspace
             "El lote excede la capacidad del historial o del catálogo.");
         var known = maintenance.KnownPaths.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
         Wire.Require(ordered.All(path => !known.Contains(path)), "Una ruta del lote ya pertenece a un documento histórico.");
+        ProductPublishCheckpoint?.Invoke("BeforeRegistrationScan");
         var listed = ReadMaintenanceSource(library, cancellation).ToDictionary(item => item.Path, StringComparer.Ordinal);
         var observed = ordered.Select(path => listed.GetValueOrDefault(path)).ToList();
         Wire.Require(observed.All(item => item is not null), "Un archivo del lote no está disponible en la fuente.");
@@ -50,6 +50,9 @@ public sealed partial class Workspace
             "Una identidad del lote ya pertenece al catálogo documental.");
         cancellation.ThrowIfCancellationRequested();
 
+        // Scanning the authorized source can take seconds. Keep the producer lease,
+        // but exclude readers only for the commit, which rechecks revision and job/access generation.
+        using var access = OpenLibraryLock("access", cancellation: cancellation);
         return _store.Update(state =>
         {
             var current = MaintenanceLibrary(state, id, authorizedRoot);

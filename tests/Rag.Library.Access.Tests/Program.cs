@@ -26,5 +26,41 @@ w.SetPublishedDocumentLibraryAccess("control",publication,resource,false,true);
 using(var producer=w.HoldDocumentLibraryPublish("control")){var busy=false;try{w.HoldDocumentLibraryPublish("control").Dispose();}catch(DocumentPublishBusyException){busy=true;}Check("producer-lock-still-fails-fast",busy);}
 Check("publication-and-citation-preserved",new Workspace(state).GetDocumentLibraryStatus("control").PublishedId==publication&&w.ResolveDocumentLibraryCitation("control",citation).Segment.Text.Contains("marcadorpropio"));
 Check("unrelated-library-state-identical",new WorkspaceStore(state).Read(s=>Wire.Encode(s.DocumentLibraries!["other"]))==otherBefore);
+var register=new LibraryMaintenanceChange(LibraryMaintenanceAction.Register,0,Guid.NewGuid(),Title:"Synthetic batch");
+w.ApplyDocumentMaintenance("control",input,register,w.PreviewDocumentMaintenance("control",input,register).Id);
+File.WriteAllText(Path.Combine(input,"new.txt"),"FICTICIO nueva fuente.");
+using(var released=new ManualResetEventSlim()){
+ var entered=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);var waiting=Observe();
+ w.ProductPublishCheckpoint=stage=>{if(stage=="BeforeRegistrationScan"){entered.TrySetResult();if(!released.Wait(TimeSpan.FromSeconds(10)))throw new TimeoutException("Own scan barrier");}};
+ var revision=w.DocumentMaintenance("control",input).Maintenance!.Revision;
+ var producer=Task.Run(()=>w.AddDocumentMaintenanceBatch("control",input,revision,Guid.NewGuid(),["new.txt"]));
+ var readable=false;
+ try{await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));var reader=Task.Run(()=>w.SearchDocumentLibraryLexical("control",new("marcadorpropio",DocumentHybridMode.Lexical)));
+  var first=await Task.WhenAny(reader,waiting.Task).WaitAsync(TimeSpan.FromSeconds(3));
+  readable=first==reader&&(await reader).Search!.Hits.Any(h=>h.UnitPath=="control.txt");
+ }finally{released.Set();await producer.WaitAsync(TimeSpan.FromSeconds(5));w.ProductPublishCheckpoint=null;}
+ Check("source-scan-does-not-block-previous-publication",readable);
+}
+File.WriteAllText(Path.Combine(input,"after-revoke.txt"),"FICTICIO registro con revocacion concurrente.");
+using(var released=new ManualResetEventSlim()){
+ var entered=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+ w.ProductPublishCheckpoint=stage=>{if(stage=="BeforeRegistrationScan"){entered.TrySetResult();if(!released.Wait(TimeSpan.FromSeconds(10)))throw new TimeoutException("Own scan barrier");}};
+ var revision=w.DocumentMaintenance("control",input).Maintenance!.Revision;
+ var producer=Task.Run(()=>w.AddDocumentMaintenanceBatch("control",input,revision,Guid.NewGuid(),["after-revoke.txt"]));
+ try{await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));w.SetPublishedDocumentLibraryAccess("control",publication,resource,true,false);}
+ finally{released.Set();await producer.WaitAsync(TimeSpan.FromSeconds(5));w.ProductPublishCheckpoint=null;}
+ var denied=false;try{w.ResolveDocumentLibraryCitation("control",citation);}catch(InvalidOperationException){denied=true;}
+ Check("revocation-during-source-scan-is-preserved",denied&&w.GetDocumentLibraryStatus("control").PublishedId==publication);
+}
+File.WriteAllText(Path.Combine(input,"cancelled.txt"),"FICTICIO registro cancelado.");
+using(var released=new ManualResetEventSlim())using(var cancel=new CancellationTokenSource()){
+ var entered=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);var revision=w.DocumentMaintenance("control",input).Maintenance!.Revision;
+ w.ProductPublishCheckpoint=stage=>{if(stage=="BeforeRegistrationScan"){entered.TrySetResult();if(!released.Wait(TimeSpan.FromSeconds(10)))throw new TimeoutException("Own scan barrier");}};
+ var producer=Task.Run(()=>w.AddDocumentMaintenanceBatch("control",input,revision,Guid.NewGuid(),["cancelled.txt"],cancel.Token));
+ var stopped=false;try{await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));cancel.Cancel();released.Set();try{await producer.WaitAsync(TimeSpan.FromSeconds(5));}catch(OperationCanceledException){stopped=true;}}
+ finally{released.Set();w.ProductPublishCheckpoint=null;}
+ Check("cancelled-scan-does-not-commit-registration",stopped&&w.DocumentMaintenance("control",input).Maintenance!.Revision==revision);
+}
+Check("other-library-unchanged-after-registration-contention",new WorkspaceStore(state).Read(s=>Wire.Encode(s.DocumentLibraries!["other"]))==otherBefore);
 File.WriteAllText(Path.Combine(root,"result.json"),Wire.Encode(new{passed=checks.Count,synthetic=true,maxAccessWaitSeconds=5,deterministicOrdering="OS lock plus contention callback, no sleeps to decide ordering"}));
 sealed class Synthetic:IDocumentEmbeddings{public DocumentVectorSpace Space=>new("synthetic","access",2);public Task<List<double[]>> EmbedDocumentsAsync(IReadOnlyList<string> t,CancellationToken c)=>Task.FromResult(t.Select(_=>new double[]{1,0}).ToList());public Task<List<double[]>> EmbedQueriesAsync(IReadOnlyList<string> t,CancellationToken c)=>EmbedDocumentsAsync(t,c);public void Dispose(){}}

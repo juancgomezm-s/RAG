@@ -347,3 +347,68 @@ publicación durable y 10 de acceso. Edge pasó 6 controles sobre los 5.000
 conservados y 14 sobre PDF, imagen/cita, recuperación y revocación. Se actualizó
 el selector de esa regresión para abrir la cita propia de la ficha, en lugar
 de buscarla entre los pasajes de otra página. No cambió la UI de producto.
+
+### Manifiesto acotado y publicación de 10.000 (4 de diciembre, tercer corte)
+
+El perfil separó lectura, checksum, serialización, validación y reemplazo. En
+el arranque frío, deserializar el payload UTF-16 alquilaba otro buffer de
+transcodificación de hasta tres bytes por carácter. Ahora el checksum y el
+parser consumen los mismos bytes UTF-8. La escritura conserva una instantánea
+inmutable UTF-8 en bloques de 64 KiB y escapa la envoltura por ventanas de
+8 KiB, en lugar de construir simultáneamente payload, envoltura y buffers
+completos. Conserva exactamente el formato anterior, límite de 128 MiB,
+checksum, validación, flush, reemplazo atómico y diagnóstico de fallo. No hay
+caché de ACL ni migración. Las pruebas comparan los bytes con el serializador
+anterior, incluidos Unicode, límites de bloque, BOM y fallo/reintento real.
+
+En una sonda detenida inmediatamente antes del reemplazo, sobre el mismo
+estado sintético pendiente, la memoria privada pasó de 918.712.320 a
+495.923.200 bytes y la residente de 518.639.616 a 423.903.232. La asignación
+fría de guardado pasó de 90.506.920 a 46.032.352 bytes. Estas asignaciones no
+son working set. Los dumps no dieron una raíz retenida concluyente para los
+buffers; se acredita el coste transitorio y su reducción, no una fuga.
+
+Comparación del camino Web, mismo fixture propio de TXT (~112 bytes por
+documento), un fragmento y embeddings deterministas de 1.024 dimensiones:
+
+| Medida hasta 5.000 | Base b54c6f8 | Escritura por bloques |
+| --- | --- | --- |
+| Pico privado muestreado, incluidas fases | 1,976 GiB | 1,051 GiB |
+| Pico residente registrado por Windows | 1,546 GiB | 0,982 GiB |
+| Pico de compromiso registrado por Windows | 2,142 GiB | 1,097 GiB |
+| Mínimo de memoria física libre del sistema | 4.052 MiB | 4.215 MiB |
+| Publicación incremental 1.000 → 5.000 | 189,4 s | 188,7 s |
+
+Se conservaron las guardas de 2,5 GiB privados, 2 GiB físicos libres y
+45 minutos, con muestras cada diez segundos y en fases. Son guardas blandas;
+el pico de compromiso de Windows se informa aparte del pico privado
+muestreado. La memoria libre pertenece al sistema compartido, no al proceso.
+Son corridas individuales, sin garantía de latencia ni calidad de embeddings.
+
+El intento posterior encontró otro bloqueo concreto: registrar archivos
+retenía `access.lock` durante todo el escaneo y la consulta de la publicación
+anterior agotaba su espera. Ahora el escaneo conserva el bloqueo de productor
+y adquiere el de acceso solo para confirmar el cambio; vuelve a comprobar
+revisión, trabajo y generación de acceso. Las barreras deterministas prueban
+consulta anterior, revocación durante escaneo, cancelación y otra biblioteca.
+
+Tras reiniciar el host de prueba se **reanudó el mismo trabajo interrumpido**,
+con su opción original, de 5.000 a **10.000 documentos**: 308,6 s desde la
+reanudación hasta completarlo, pico privado muestreado 2,043 GiB, pico
+residente de Windows 1,779 GiB y mínimo físico libre de 3.308 MiB. Un lector
+fresco confirmó 10.000 versiones y fragmentos, sello/digest y cero pendientes.
+La consulta anterior respondió durante la construcción. No es una medición
+de carga fría de 10.000 ni un ensayo de inferencia real.
+
+Edge 158.0.4370.45, perfil propio 1440×1000, pasó seis controles después de
+reiniciar: Documentos, 200 de 10.000, filtro del último, Preguntar y cita
+literal. La regresión independiente de PDF pasó 14 controles de figura,
+página, recuperación y revocación. No acredita 10.000 PDF ilustrados ni móvil.
+Las regresiones del estado, índice, publicación durable, migración, recuperación
+portable y acceso se registran en el recibo local.
+
+Evidencia y arneses locales: `artifacts/manifest-dominator-20261204`, con
+`RECIBO.md`, `measurements.json`, fallos preservados, reanudación y capturas.
+**10.000 están comprobados; 25.000, 50.000 y el exceso de 50.001 siguen sin
+probarse. F7-H6 sigue parcial.** No se tocó 5079, datos reales, motores/GPU,
+red ni instalador; el cambio solo se publica como código en Main.

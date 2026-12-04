@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using System.Security.Cryptography;
 
 namespace Rag.Core;
 
@@ -105,8 +106,13 @@ public sealed partial class WorkspaceStore
             else envelope = JsonSerializer.Deserialize<Envelope>(stream, Wire.Json)
                 ?? throw new InvalidDataException("El documento JSON está vacío.");
             Wire.Require(envelope.FormatVersion == 1, "Versión de envoltura no soportada.");
-            Wire.Require(Wire.Hash(envelope.Payload) == envelope.Sha256, "Checksum del estado incorrecto; no se reinicia ni se recupera silenciosamente.");
-            var state = Wire.Decode<WorkspaceState>(envelope.Payload);
+            // Hash and parse the same exact UTF-8 payload. Parsing its UTF-16 string
+            // instead rents another worst-case transcoding buffer for the whole manifest.
+            var payload = Encoding.UTF8.GetBytes(envelope.Payload);
+            Wire.Require(Convert.ToHexString(SHA256.HashData(payload)).ToLowerInvariant() == envelope.Sha256,
+                "Checksum del estado incorrecto; no se reinicia ni se recupera silenciosamente.");
+            var state = JsonSerializer.Deserialize<WorkspaceState>(payload, Wire.Json)
+                ?? throw new InvalidDataException("El documento JSON está vacío.");
             Validate(state);
             return state;
         }
@@ -115,24 +121,25 @@ public sealed partial class WorkspaceStore
 
     private void Save(WorkspaceState state)
     {
-        var payload = Wire.Encode(state);
-        var bytes = Encoding.UTF8.GetBytes(Wire.Encode(new Envelope(1, Wire.Hash(payload), payload)));
-        Wire.Require(bytes.LongLength <= MaxStateBytes, "El estado supera el tamaño soportado; no se guarda parcialmente.");
+        using var payload = new StatePayload();
+        JsonSerializer.Serialize(payload, state, Wire.Json);
+        payload.Seal();
         var temporary = Path.Combine(DirectoryPath, $".workspace-{Guid.NewGuid():N}.tmp");
         Wire.Require(Paths.Within(temporary, DirectoryPath), "Destino temporal fuera del almacenamiento.");
         var preserveTemporary = false;
         try
         {
+            string expected;
             using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None,
                        65536, FileOptions.WriteThrough))
-            { stream.Write(bytes); stream.Flush(flushToDisk: true); }
+            { expected = WriteEnvelope(payload, stream); stream.Flush(flushToDisk: true); }
             var before = WorkspaceWriteObservation.Inspect(StatePath, false);
             BeforeStateReplace?.Invoke(temporary);
             try { File.Move(temporary, StatePath, overwrite: true); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 preserveTemporary = true;
-                throw WorkspaceWriteObservation.Failure(temporary, StatePath, bytes, before, ex);
+                throw WorkspaceWriteObservation.Failure(temporary, StatePath, expected, before, ex);
             }
             if (!File.Exists(InitializedPath))
             {

@@ -26,3 +26,14 @@ al registrar un lote SQLite, una pregunta sobre la publicacion anterior
 recibia HTTP 409 por contencion del archivo de acceso. Esta regresion
 comprueba el mecanismo que producia ese rechazo; las medidas de escala
 requieren ademas el flujo de producto y su evidencia correspondiente.
+# Registro por lote y lectores anteriores
+
+El arnés también retiene el escaneo de fuente en una barrera explícita. La
+publicación anterior debe responder mientras el productor conserva su lease de
+sincronización. El escaneo no ocupa `access.lock`: éste protege sólo el commit,
+que vuelve a comprobar mantenimiento y generación del trabajo. No se amplía el
+plazo de cinco segundos ni se omiten comprobaciones de acceso.
+
+Incluye revocación durante el escaneo, cancelación antes de confirmar el lote y
+conservación de otra biblioteca. Las barreras y la señal de contención deciden
+el orden, sin sleeps. La evidencia roja conserva el comportamiento anterior.

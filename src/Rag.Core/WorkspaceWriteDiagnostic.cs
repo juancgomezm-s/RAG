@@ -36,9 +36,9 @@ internal static class WorkspaceWriteObservation
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
         { return new(path, "ObservationFailed", null, null, null, null, ex.GetType().Name + ":0x" + ex.HResult.ToString("X8")); }
     }
-    internal static WorkspaceWriteException Failure(string temporary, string destination, byte[] expected, WorkspaceWriteFile before, Exception original)
+    internal static WorkspaceWriteException Failure(string temporary, string destination, string digest, WorkspaceWriteFile before, Exception original)
     {
-        var digest = Convert.ToHexString(SHA256.HashData(expected)).ToLowerInvariant(); var after = Inspect(destination, true);
+        var after = Inspect(destination, true);
         var outcome = after.Kind == "Directory" ? "DestinationIsDirectory" : after.Sha256 == digest ? "ExpectedDestinationBytesPresentButOperationThrew"
             : after.Sha256 is not null ? "DifferentDestinationBytesPresent" : "DestinationOutcomeNotConfirmed";
         return new(new("File.Move(overwrite:true)", DateTimeOffset.UtcNow, original.GetType().FullName!, "0x" + original.HResult.ToString("X8"),
