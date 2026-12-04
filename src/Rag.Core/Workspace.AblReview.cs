@@ -157,7 +157,7 @@ public sealed partial class Workspace
 
                     or AblControlAnalyzer.ExtractKind or AblControlAnalyzer.LegacyExtractKind
 
-                or AblMemberAssignmentAnalyzer.ExtractKind or AblDataAnalyzer.ExtractKind or AblDataAnalyzer.PreCopyExtractKind or AblDataAnalyzer.TargetOnlyExtractKind or AblDataAnalyzer.PriorExtractKind or AblDataAnalyzer.PreviousExtractKind or AblDataAnalyzer.LegacyExtractKind or AblObjectRelationMapBuilder.TaskKind or AblBufferFieldMapBuilder.TaskKind
+                or AblMemberAssignmentAnalyzer.ExtractKind or AblDataAnalyzer.ExtractKind or AblDataAnalyzer.RecordCopyExtractKind or AblDataAnalyzer.PreCopyExtractKind or AblDataAnalyzer.TargetOnlyExtractKind or AblDataAnalyzer.PriorExtractKind or AblDataAnalyzer.PreviousExtractKind or AblDataAnalyzer.LegacyExtractKind or AblObjectRelationMapBuilder.TaskKind or AblBufferFieldMapBuilder.TaskKind
 
                 && record.Location.PdfPage is null, "La evidencia no pertenece al análisis de código o esquema de esa revisión.");
 
@@ -199,7 +199,7 @@ public sealed partial class Workspace
 
                     "La cita de control requiere un rango extraído de un resultado persistido.");
 
-            if (producerTask.Kind is AblDataAnalyzer.ExtractKind or AblDataAnalyzer.PreCopyExtractKind or AblDataAnalyzer.TargetOnlyExtractKind or AblDataAnalyzer.PriorExtractKind or AblDataAnalyzer.PreviousExtractKind or AblDataAnalyzer.LegacyExtractKind)
+            if (producerTask.Kind is AblDataAnalyzer.ExtractKind or AblDataAnalyzer.RecordCopyExtractKind or AblDataAnalyzer.PreCopyExtractKind or AblDataAnalyzer.TargetOnlyExtractKind or AblDataAnalyzer.PriorExtractKind or AblDataAnalyzer.PreviousExtractKind or AblDataAnalyzer.LegacyExtractKind)
 
                 Wire.Require(record.Support == Support.Extraido && state.DataUnits.Values.Any(result => result.TaskId == producerTask.Id
 

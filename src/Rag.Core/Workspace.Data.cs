@@ -60,6 +60,7 @@ public sealed partial class Workspace
         foreach (var statement in draft.Statements)
         {
             yield return (statement.Id, statement.Location);
+            foreach (var field in statement.CopySelection?.Fields ?? []) yield return (field.Id, field.Location);
             if (statement.Predicate is { } predicate) yield return ("predicate:" + statement.Id, predicate);
             if (statement.Ordering is { } ordering) yield return ("ordering:" + statement.Id, ordering);
         }

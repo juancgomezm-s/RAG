@@ -485,7 +485,7 @@ public sealed partial class Workspace
 
                 or AblControlAnalyzer.ExtractKind or AblControlAnalyzer.LegacyExtractKind
 
-                or AblDataAnalyzer.ExtractKind or AblDataAnalyzer.PreCopyExtractKind or AblDataAnalyzer.TargetOnlyExtractKind or AblDataAnalyzer.PriorExtractKind or AblDataAnalyzer.PreviousExtractKind or AblDataAnalyzer.LegacyExtractKind
+                or AblDataAnalyzer.ExtractKind or AblDataAnalyzer.RecordCopyExtractKind or AblDataAnalyzer.PreCopyExtractKind or AblDataAnalyzer.TargetOnlyExtractKind or AblDataAnalyzer.PriorExtractKind or AblDataAnalyzer.PreviousExtractKind or AblDataAnalyzer.LegacyExtractKind
 
                 || producer.Kind == AblMemberAssignmentAnalyzer.ExtractKind && state.MemberAssignmentUnits.Values.Any(unit =>
 

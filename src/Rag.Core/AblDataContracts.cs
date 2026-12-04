@@ -8,7 +8,13 @@ public sealed record AblDataLimits(int MaxStatements = 10000, int MaxAccesses = 
         && MaxBindings is >= 1 and <= 400000 && MaxDependencies is >= 1 and <= 400000, "Presupuesto de accesos a datos fuera de rango.");
 }
 public sealed record AblDataStatement(string Id, string Operation, string? ScopeId, EvidenceLocation Location,
-    EvidenceLocation? Predicate, EvidenceLocation? Ordering, List<string> Flags, bool FormUnknown);
+    EvidenceLocation? Predicate, EvidenceLocation? Ordering, List<string> Flags, bool FormUnknown)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AblBufferCopySelection? CopySelection { get; init; }
+}
+public sealed record AblBufferCopyField(string Id, string Name, EvidenceLocation Location);
+public sealed record AblBufferCopySelection(string Mode, List<AblBufferCopyField> Fields);
 public sealed record AblDataAccess(string Id, string StatementId, string Role, string? Name, EvidenceLocation Location);
 public sealed record AblDataDraft(bool Complete, bool ContextUnknown, int RemainingTokens, List<AblDataStatement> Statements,
     List<AblDataAccess> Accesses, List<AblDiagnostic> Diagnostics, AblLimits TextLimits, AblDataLimits Limits);

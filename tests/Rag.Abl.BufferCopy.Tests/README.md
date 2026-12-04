@@ -14,8 +14,10 @@ El contrato de datos `/6` conserva la forma nominal
 registros. No expande campos, evalúa conversiones ni demuestra ejecución,
 creación implícita, triggers o persistencia. `EXCEPT`, `USING`, `ASSIGN`,
 `NO-LOBS` y expresiones dinámicas quedan explícitamente sin soporte.
-Los resultados `/1` a `/5` conservan su interpretación al abrirse; para
-obtener la nueva extracción hay que generar un resultado `/6`.
+Los resultados `/1` a `/6` conservan su interpretación al abrirse. El corte
+posterior [`/7`](../Rag.Abl.BufferCopy.Fields.Tests/README.md) admite selectores
+literales EXCEPT/USING y una proyección de campos explícitos acotada; no
+reinterpreta ni expande automáticamente los resultados `/6` guardados.
 
 La declaración temporal admite `NO-UNDO`, `SERIALIZE-NAME` literal y `LIKE`
 nominal en ese orden, o la gramática de campos explícitos ya existente.

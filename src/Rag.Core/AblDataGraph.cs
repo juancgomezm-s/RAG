@@ -13,7 +13,8 @@ internal static class AblDataGraphBuilder
         AblDataLimits limits, bool splitContext, CancellationToken cancellation)
     {
         limits.Validate();
-        if (units.Sum(u => (long)u.Analysis.Statements.Count) > limits.MaxStatements || units.Sum(u => (long)u.Analysis.Accesses.Count) > limits.MaxAccesses)
+        if (units.Sum(u => (long)u.Analysis.Statements.Count) > limits.MaxStatements
+            || units.Sum(u => (long)u.Analysis.Accesses.Count + u.Analysis.Statements.Sum(s => (long)(s.CopySelection?.Fields.Count ?? 0))) > limits.MaxAccesses)
             throw new AblDataBudgetException("Presupuesto agregado de sentencias/accesos agotado.");
         var tables = schema.Objects.Where(o => o.Definition.Kind == "Table").ToList();
         var fields = schema.Objects.Where(o => o.Definition.Kind == "Field").ToList();
@@ -37,7 +38,7 @@ internal static class AblDataGraphBuilder
                 var reasons = new List<string> { "RUNTIME_EFFECTS_ORDER_AND_BUFFER_STATE_UNKNOWN" }; var candidates = new List<AblSchemaMapObject>();
                 var unknown = unit.Analysis.ContextUnknown || s.FormUnknown || s.ScopeId is null;
                 string? declarationEvidence = null;
-                var copyContract = unit.AdapterVersion == AblDataAnalyzer.BufferCopyVersion;
+                var copyContract = unit.AdapterVersion is AblDataAnalyzer.BufferCopyVersion or AblDataAnalyzer.FieldCopyVersion;
                 var contextReasons = splitContext ? new SortedSet<string>(StringComparer.Ordinal) : null;
                 if (splitContext)
                 {
@@ -146,7 +147,7 @@ internal static class AblDataGraphBuilder
             foreach (var group in bindings.Where(b => b.UnitResultId == unit.Id).GroupBy(b => b.StatementId))
             {
                 var copy = statements[group.Key];
-                if (unit.AdapterVersion == AblDataAnalyzer.BufferCopyVersion && copy.Operation == "BufferCopy" && !copy.FormUnknown)
+                if (unit.AdapterVersion is AblDataAnalyzer.BufferCopyVersion or AblDataAnalyzer.FieldCopyVersion && copy.Operation == "BufferCopy" && !copy.FormUnknown)
                 {
                     var input = group.Single(b => b.Role == "ReadRecord"); var target = group.Single(b => b.Role == "WriteRecord");
                     if (dependencies.Count >= limits.MaxDependencies) throw new AblDataBudgetException("Presupuesto de copias agotado.");

@@ -31,9 +31,13 @@ Check("alias-source-keeps-nominal-candidate",alias.Map.Graph.Bindings.Single(b=>
 var homonym=Analyze("homonym","DEFINE TEMP-TABLE Ledger NO-UNDO FIELD Amount AS INTEGER.\nCREATE Ledger.\nBUFFER-COPY Ledger TO Ledger.\n");
 Check("physical-temp-homonym-is-not-physical-write",homonym.Map.Graph.Bindings.All(b=>b.CandidateIds.Count==0&&b.Status=="TemporaryTable"));
 var missing=Analyze("missing","BUFFER-COPY Missing TO Unknown.\n");Check("missing-extremes-not-invented",missing.Map.Graph.Bindings.All(b=>b.CandidateIds.Count==0&&b.Status is "MissingInSelection" or "ContextUnknown"));
-foreach(var (name,body) in new[]{("except","BUFFER-COPY Ledger EXCEPT Amount TO ttDraft."),("using","BUFFER-COPY Ledger USING Amount TO ttDraft."),("assign","BUFFER-COPY Ledger TO ttDraft ASSIGN ttDraft.Amount = 1."),("no-lobs","BUFFER-COPY Ledger TO ttDraft NO-LOBS."),("dynamic","BUFFER-COPY VALUE(x) TO ttDraft."),("missing-to","BUFFER-COPY Ledger ttDraft.")})
+foreach(var (name,body) in new[]{("assign","BUFFER-COPY Ledger TO ttDraft ASSIGN ttDraft.Amount = 1."),("no-lobs","BUFFER-COPY Ledger TO ttDraft NO-LOBS."),("dynamic","BUFFER-COPY VALUE(x) TO ttDraft."),("missing-to","BUFFER-COPY Ledger ttDraft.")})
 {
  var unsupported=Analyze(name,declaration+body+"\n");Check(name+"-explicitly-unsupported",unsupported.Unit.Analysis.Statements.Single().FormUnknown&&unsupported.Unit.Analysis.Accesses.Single().Role=="Unknown"&&unsupported.Unit.Analysis.Diagnostics.Any(d=>d.Code=="DATA_BUFFER_COPY_UNSUPPORTED")&&unsupported.Map.Graph.Dependencies.Count==0);
+}
+foreach(var mode in new[]{"EXCEPT","USING"}){
+ var selection=Analyze(mode.ToLowerInvariant(),declaration+"BUFFER-COPY Ledger "+mode+" Amount TO ttDraft.\n");
+ Check(mode+"-literal-selection-without-LIKE-field-expansion",!selection.Unit.Analysis.Statements.Single().FormUnknown&&selection.Unit.Analysis.Statements.Single().CopySelection!.Mode==mode&&selection.Map.Graph.Dependencies.Single().Kind=="BufferCopyPotential");
 }
 var malformed=Analyze("bad-like","DEFINE TEMP-TABLE ttDraft LIKE Ledger EXCEPT Amount.\nBUFFER-COPY Ledger TO ttDraft.\n");
 Check("unsupported-like-not-accepted-as-prefix",!malformed.W.StructureUnits().Single(u=>u.Result.UnitPath=="probe.p").Result.Analysis.DataDeclarations!.Any()&&malformed.Map.Graph.Bindings.Single(b=>b.Role=="WriteRecord").Status=="ContextUnknown");

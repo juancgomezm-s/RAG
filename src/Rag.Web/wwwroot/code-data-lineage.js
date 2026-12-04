@@ -50,10 +50,15 @@ async function showCodeDataLineage(host, params, revision, signal) {
     if(message && !signal.aborted){await reload();if(signal.aborted)return;status.textContent=catalog ? message : "Operación confirmada, pero la relectura falló: " + status.textContent;}
   }
   function cite(id, target){if(typeof id!=="string")return;target.append(codeButton("Ver cita original",()=>{if(!signal.aborted)void codeOpenEvidence({resultId:revision.id,id},params,signal);},false));}
+  function citations(ids,target){
+    const list=ids??[],box=element("div"),info=element("p",null,"compact muted");let shown=0;
+    const more=codeButton("Mostrar más citas",()=>{if(!signal.aborted)page();},false);
+    function page(){const end=Math.min(shown+5,list.length);for(;shown<end;shown++)cite(list[shown],box);info.textContent=`Se muestran ${shown} de ${list.length} citas.`;more.disabled=shown===list.length;}
+    page();target.append(box);if(list.length>5)target.append(info,more);
+  }
   function nodeCard(node, selectable) {
     const card=element("section",null,"code-discovery-inputs");card.append(element("h4",`${node.label} · ${node.kind}`),element("p",`${node.unitPath} · ${node.id}`,"compact"),element("p",(node.uncertainties??[]).join(", "),"badge warning"));
-    for(const id of (node.evidenceIds??[]).slice(0,5))cite(id,card);
-    if((node.evidenceIds?.length??0)>5)card.append(element("p",`Se muestran 5 de ${node.evidenceIds.length} citas.`,"compact muted"));
+    citations(node.evidenceIds,card);
     if(selectable)card.append(codeButton("Usar como origen",()=>{from.value=node.id;walkHost.replaceChildren();},false),codeButton("Usar como destino",()=>{to.value=node.id;walkHost.replaceChildren();},false));
     return card;
   }
@@ -74,7 +79,7 @@ async function showCodeDataLineage(host, params, revision, signal) {
       const graph=route||trace, nodes=route?.nodes||response.nodes||[];
       walkHost.append(element("h3",route ? "Ruta entre nodos" : "Recorrido potencial"),element("p",route ? (route.reachable===true ? "Existe ruta candidata, no ejecución comprobada." : route.reachable===false ? "No existe ruta en este grafo y búsqueda completos; no prueba ausencia en runtime." : "No determinado: búsqueda limitada.") : `Recorrido ${trace.complete ? "completo en el grafo" : "limitado"}; frontera ${trace.frontier.length}.`,"badge warning"),element("p",graph.scopeStatement,"compact muted"),element("p",(graph.stopReasons??[]).join(", "),"compact"));
       for(const node of nodes)walkHost.append(nodeCard(node,false));
-      for(const edge of graph.edges??[]){const line=element("details");line.append(element("summary",`${edge.kind}: ${edge.from} → ${edge.to}`),element("p",(edge.uncertainties??[]).join(", "),"badge warning"));for(const id of (edge.evidenceIds??[]).slice(0,5))cite(id,line);walkHost.append(line);}
+      for(const edge of graph.edges??[]){const line=element("details");line.append(element("summary",`${edge.kind}: ${edge.from} → ${edge.to}`),element("p",(edge.uncertainties??[]).join(", "),"badge warning"));citations(edge.evidenceIds,line);walkHost.append(line);}
     }catch(error){if(!signal.aborted)status.textContent=error.message;}finally{busy=false;if(!signal.aborted)sync();}}
   const buildInputs=codeButton("Construir o continuar mapas",()=>{
     const maxTasks=Number(taskBudget.value); if(!Number.isInteger(maxTasks)||maxTasks<1||maxTasks>200){status.textContent="Presupuesto válido: 1 a 200 tareas.";return;}

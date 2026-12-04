@@ -1,7 +1,7 @@
 namespace Rag.Core;
 
 internal sealed class DataLineageBudgetException(string message) : Exception(message);
-internal static class DataLineageProjection
+internal static partial class DataLineageProjection
 {
     internal const string Version = "data-lineage/1", Kind = "local.data-lineage.v1";
     internal const string Scope = "Rutas potenciales de esquema/accesos/expresiones/símbolos/parámetros en mapas seleccionados. "
@@ -24,7 +24,7 @@ internal static class DataLineageProjection
         var tr = s.SchemaTypeResults[p.TypesResultId]; var tp = s.SchemaTypePlans[tr.PlanId]; var data = s.DataMaps[tp.DataMapId]; var values = s.ValueMaps[tp.ValueMapId];
         var schema = s.SchemaMaps[data.SchemaMapId]; var modules = s.ModuleMaps[p.ModuleMapId];
         var schemaObjects = schema.Objects.ToDictionary(o => o.Id, StringComparer.Ordinal);
-        var copyContract = data.AdapterVersion == AblDataAnalyzer.BufferCopyVersion;
+        var copyContract = data.AdapterVersion is AblDataAnalyzer.BufferCopyVersion or AblDataAnalyzer.FieldCopyVersion;
         var nodes = new Dictionary<string, DataLineageNode>(StringComparer.Ordinal); var edges = new Dictionary<string, DataLineageEdge>(StringComparer.Ordinal);
         var usedEvidence = new HashSet<string>(StringComparer.Ordinal);
         // The original-source viewer deliberately rejects derived evidence.
@@ -93,9 +93,22 @@ internal static class DataLineageProjection
             foreach (var copy in data.Graph.Dependencies.Where(d => d.Kind == "BufferCopyPotential"))
             {
                 var from = rawBindings[copy.FromBindingId]; var to = rawBindings[copy.ToBindingId];
+                var fields = CopyFields(s, data, from, to, schema, cancellation);
+                foreach (var field in fields)
+                {
+                    var targetId = Wire.Id("lineage-copy-field", to.Id, field.Name);
+                    var unit = s.DataUnits[to.UnitResultId];
+                    Node(new(targetId, "DataAccess", to.Id, "TemporaryFieldCandidate", unit.UnitPath,
+                        to.Name + "." + field.Name + " · temporal · candidato", unit.SourceSha256, field.Type,
+                        field.Evidence, ["EXPLICIT_TEMPORARY_SCALAR_FIELD", "NO_EXECUTION_OR_PERSISTENT_WRITE_PROOF"]));
+                    Edge(SchemaNode(field.Source.Id), targetId, "BufferCopyFieldCandidate", copy.Id,
+                        field.Evidence, ["SELECTED_SCHEMA_AND_STATIC_DECLARATION_ONLY", "FIELD_SET_MAY_BE_PARTIAL",
+                            "NO_EFFECTIVE_DATABASE_OR_EXECUTION_PROOF", "NO_EXECUTION_OR_PERSISTENT_WRITE_PROOF"]);
+                }
                 Edge(AccessNode(from.Id), AccessNode(to.Id), "BufferCopyPotential", copy.Id,
                     nodes[AccessNode(from.Id)].EvidenceIds.Concat(nodes[AccessNode(to.Id)].EvidenceIds).Append(copy.EvidenceId),
-                    ["RECORD_COPY_ONLY_NO_FIELD_EXPANSION", "NO_EXECUTION_OR_PERSISTENT_WRITE_PROOF"]);
+                    [fields.Count == 0 ? "RECORD_COPY_ONLY_NO_FIELD_EXPANSION" : "EXPLICIT_TEMP_SCALAR_FIELDS_ONLY",
+                        "NO_EXECUTION_OR_PERSISTENT_WRITE_PROOF"]);
             }
         var valueNodes = values.Nodes.ToDictionary(n => (n.UnitResultId, n.LocalId));
         var associated = new HashSet<string>(StringComparer.Ordinal);

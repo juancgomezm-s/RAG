@@ -6,13 +6,15 @@ namespace Rag.Core;
 public sealed partial class AblDataAnalyzer
 {
     public const string BufferCopyVersion = "abl-data-access/6";
-    public const string Version = BufferCopyVersion;
+    public const string FieldCopyVersion = "abl-data-access/7";
+    public const string Version = FieldCopyVersion;
     public const string PreCopyVersion = "abl-data-access/5";
     public const string TargetOnlyVersion = "abl-data-access/4";
     public const string PriorVersion = "abl-data-access/3";
     public const string PreviousVersion = "abl-data-access/2";
     public const string LegacyVersion = "abl-data-access/1";
-    internal const string ExtractKind = "abl.data.v6", MapKind = "abl.data-map.v6";
+    internal const string ExtractKind = "abl.data.v7", MapKind = "abl.data-map.v7";
+    internal const string RecordCopyExtractKind = "abl.data.v6", RecordCopyMapKind = "abl.data-map.v6";
     internal const string PreCopyExtractKind = "abl.data.v5", PreCopyMapKind = "abl.data-map.v5";
     internal const string TargetOnlyExtractKind = "abl.data.v4", TargetOnlyMapKind = "abl.data-map.v4";
     internal const string PriorExtractKind = "abl.data.v3", PriorMapKind = "abl.data-map.v3";
@@ -54,7 +56,7 @@ public sealed partial class AblDataAnalyzer
         private static string Id(string kind, EvidenceLocation l) => Wire.Id(kind, l.ByteOffset.ToString(CultureInfo.InvariantCulture), l.ByteLength.ToString(CultureInfo.InvariantCulture));
         private void Access(AblDataStatement statement, string role, int start, int end, string? name = null)
         {
-            cancellation.ThrowIfCancellationRequested(); if (_accesses.Count >= limits.MaxAccesses) throw new Budget();
+            cancellation.ThrowIfCancellationRequested(); if (_accesses.Count + _copyFieldCount >= limits.MaxAccesses) throw new Budget();
             var location = Span(start, end); _accesses.Add(new(Id("data-access:" + role, location), statement.Id, role, name, location));
         }
         private void Reads(AblDataStatement statement, int start, int end)

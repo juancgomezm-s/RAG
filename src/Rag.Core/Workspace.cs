@@ -29,7 +29,7 @@ public sealed partial class Workspace
 
         or AblMemberAssignmentAnalyzer.ExtractKind or AblMemberAssignmentAnalyzer.MapKind
 
-        or AblDataAnalyzer.PreCopyExtractKind or AblDataAnalyzer.TargetOnlyExtractKind or AblDataAnalyzer.PriorExtractKind or AblDataAnalyzer.PreviousExtractKind or AblDataAnalyzer.PreCopyMapKind or AblDataAnalyzer.TargetOnlyMapKind or AblDataAnalyzer.PriorMapKind or AblDataAnalyzer.PreviousMapKind
+        or AblDataAnalyzer.RecordCopyExtractKind or AblDataAnalyzer.PreCopyExtractKind or AblDataAnalyzer.TargetOnlyExtractKind or AblDataAnalyzer.PriorExtractKind or AblDataAnalyzer.PreviousExtractKind or AblDataAnalyzer.RecordCopyMapKind or AblDataAnalyzer.PreCopyMapKind or AblDataAnalyzer.TargetOnlyMapKind or AblDataAnalyzer.PriorMapKind or AblDataAnalyzer.PreviousMapKind
 
         or AblDataAnalyzer.LegacyExtractKind or AblDataAnalyzer.LegacyMapKind
 
