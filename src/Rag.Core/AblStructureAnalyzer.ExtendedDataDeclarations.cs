@@ -30,9 +30,11 @@ public sealed partial class AblStructureAnalyzer
                     tableOptions.Add(new("LIKE",value.Value,value.Kind,Span(s[start..p])));
                     // Preserve the nominal inheritance only. Extra clauses are not
                     // accepted as a valid prefix and fields are never synthesized.
-                    if(p!=s.Length-1)return Reject();
-                    Reserve();Tick();_dataDeclarations.Add(new(id,name,kind,inClass?null:scope,owner,null,null,null,[],location){Options=tableOptions});
-                    Gap("STRUCT_TYPED_DATA_CONTEXT","Temp-table LIKE nominal; SERIALIZE-NAME no es identidad de BD y los campos heredados no se expanden.",location,true);return true;
+                    if(p!=s.Length-1&&!(likeFields&&Is(s[p],"FIELD")))return Reject();
+                    if(p==s.Length-1){
+                        Reserve();Tick();_dataDeclarations.Add(new(id,name,kind,inClass?null:scope,owner,null,null,null,[],location){Options=tableOptions});
+                        Gap("STRUCT_TYPED_DATA_CONTEXT","Temp-table LIKE nominal; SERIALIZE-NAME no es identidad de BD y los campos heredados no se expanden.",location,true);return true;
+                    }
                 }
                 if(p<s.Length-1&&Is(s[p],"BEFORE-TABLE"))
                 {var start=p++;if(!Simple(p)||s[p].Value.Equals(name,StringComparison.OrdinalIgnoreCase))return Reject();var before=s[p++].Value;children.Add(Child(before,AblDataDeclarationKind.BeforeTable,start,p));Reserve();}
@@ -68,6 +70,7 @@ public sealed partial class AblStructureAnalyzer
                     children.Add(Child(field,AblDataDeclarationKind.Field,start,p,fieldTargets) with {TypeName=type,Options=options.Count==0?null:options});Reserve();
                 }
                 if(fields.Count==0)return Reject();
+                if(tableOptions.Any(o=>o.Kind=="LIKE")&&p!=s.Length-1)return Reject();
                 var indexNames=new HashSet<string>(StringComparer.OrdinalIgnoreCase);var hasPrimary=false;
                 while(p<s.Length-1)
                 {

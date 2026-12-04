@@ -81,3 +81,9 @@ repetir requiere otra preparación vigente. No modifica 5079, Ollama ni bibliote
 F2 sigue abierta: el laboratorio no representa corpus/negocio empresarial ni
 TAS/PASOE. Quedan expansión completa heredada, otros tipos/overrides/ámbitos y
 la validación representativa con perfil efectivo y referencia independiente.
+
+
+Actualización: la [expansión de campos del catálogo seleccionado](../Rag.Abl.LikeFields.Tests/README.md)
+se entrega por separado en estructura /10 y linaje /3. Este documento conserva
+el contrato y los límites históricos de su corte; no implica expansión de
+formatos, valores iniciales, índices ni opciones generales.

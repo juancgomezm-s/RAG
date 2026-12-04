@@ -9,7 +9,7 @@ public sealed partial class Workspace
     private static bool ManagedAbl(string kind) => kind is AblCodeSynthesisPlanKind or AblAnalyzer.ExtractKind or AblAnalyzer.GraphKind
 
         or AblStructureAnalyzer.ExtractKind or AblStructureAnalyzer.MapKind or AblCallAnalyzer.ExtractKind or AblCallAnalyzer.MapKind
-        or AblStructureAnalyzer.PreviousV8ExtractKind or AblStructureAnalyzer.PreviousV8MapKind or AblStructureAnalyzer.PreviousV7ExtractKind or AblStructureAnalyzer.PreviousV7MapKind
+        or AblStructureAnalyzer.FieldLikeExtractKind or AblStructureAnalyzer.PreviousV8ExtractKind or AblStructureAnalyzer.FieldLikeMapKind or AblStructureAnalyzer.PreviousV8MapKind or AblStructureAnalyzer.PreviousV7ExtractKind or AblStructureAnalyzer.PreviousV7MapKind
 
         or AblStructureAnalyzer.PreviousV6ExtractKind or AblStructureAnalyzer.PreviousV5ExtractKind or AblStructureAnalyzer.PreviousV4ExtractKind or AblStructureAnalyzer.PreviousV3ExtractKind or AblStructureAnalyzer.PreviousExtractKind
         or AblStructureAnalyzer.LegacyExtractKind or AblStructureAnalyzer.LegacyMapKind or AblStructureAnalyzer.PreviousV4MapKind or AblStructureAnalyzer.PreviousV3MapKind or AblStructureAnalyzer.PreviousMapKind
@@ -34,7 +34,7 @@ public sealed partial class Workspace
 
         or AblDataAnalyzer.LegacyExtractKind or AblDataAnalyzer.LegacyMapKind
 
-        or HypothesisProjection.Kind or HypothesisProjection.ContrastKind or HypothesisEvaluationProjection.Kind or EvaluationReferenceProjection.Kind or EvaluationCampaignProjection.Kind or DiscoveryContract.Kind or EvidenceAuditProjection.Kind or PackageComparisonProjection.Kind or SchemaTypeProjection.Kind or DataLineageProjection.Kind or DataLineageProjection.LegacyKind or DocumentTextExtraction.Kind or DocumentContextProjection.Kind or DocumentProposalProjection.Kind or DocumentEvaluationProjection.Kind;
+        or HypothesisProjection.Kind or HypothesisProjection.ContrastKind or HypothesisEvaluationProjection.Kind or EvaluationReferenceProjection.Kind or EvaluationCampaignProjection.Kind or DiscoveryContract.Kind or EvidenceAuditProjection.Kind or PackageComparisonProjection.Kind or SchemaTypeProjection.Kind or DataLineageProjection.Kind or DataLineageProjection.PreviousKind or DataLineageProjection.LegacyKind or DocumentTextExtraction.Kind or DocumentContextProjection.Kind or DocumentProposalProjection.Kind or DocumentEvaluationProjection.Kind;
 
     private readonly WorkspaceStore _store;
 

@@ -9,8 +9,9 @@ internal sealed partial class CodeWorkbench
         or "abl.data.v8" or "abl.data-map.v8"
         or "abl.data.v9" or "abl.data-map.v9"
         or "abl.structure.v7" or "abl.structure-map.v7" or "abl.structure.v8" or "abl.structure-map.v8"
+        or "abl.structure.v10" or "abl.structure-map.v10"
         or "abl.structure.v9" or "abl.structure-map.v9"
-        or "abl.dynamic.v1" or "abl.dynamic-map.v1" or "local.schema-types.v1" or "local.data-lineage.v1" or "local.data-lineage.v2";
+        or "abl.dynamic.v1" or "abl.dynamic-map.v1" or "local.schema-types.v1" or "local.data-lineage.v1" or "local.data-lineage.v2" or "local.data-lineage.v3";
     private static bool LineageRetryState(WorkState state) => state is WorkState.Parcial or WorkState.Fallida or WorkState.Bloqueada or WorkState.Cancelada;
     public object LineageTasks(string snapshotId, long generation, int offset, string? q, bool onlyProblems, CodeSourceRevision? configuration)
     {

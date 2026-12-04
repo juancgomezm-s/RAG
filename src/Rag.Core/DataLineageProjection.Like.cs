@@ -5,7 +5,7 @@ internal static partial class DataLineageProjection
     // A declaration depends on selected schema shape. It is never a row access,
     // field expansion, effective connection/alias binding, or execution proof.
     private static IEnumerable<(DataLineageNode Node, AblSchemaMapObject? Candidate)> LikeDeclarations(
-        WorkspaceState state, AblDataMap data, AblSchemaMap schema, CancellationToken cancellation)
+        WorkspaceState state, AblDataMap data, AblSchemaMap schema, CancellationToken cancellation, bool expandFields = false)
     {
         var tables = schema.Objects.Where(o => o.Definition.Kind == "Table" && o.Definition.Database is not null)
             .ToLookup(o => o.Definition.Database + "." + o.Definition.Name, StringComparer.OrdinalIgnoreCase);
@@ -18,7 +18,7 @@ internal static partial class DataLineageProjection
             foreach (var d in declarations.Where(d => d.Kind == AblDataDeclarationKind.TempTable && d.Options?.Any(o => o.Kind == "LIKE") == true).OrderBy(d => d.Id, StringComparer.Ordinal))
             {
                 cancellation.ThrowIfCancellationRequested();
-                var reasons = new List<string> { "SCHEMA_DEPENDENCY_ONLY_NO_ROW_ACCESS", "INHERITED_FIELD_SET_NOT_EXPANDED", "NO_EFFECTIVE_DATABASE_OR_EXECUTION_PROOF" };
+                var reasons = new List<string> { "SCHEMA_DEPENDENCY_ONLY_NO_ROW_ACCESS", expandFields ? "CATALOG_FIELD_EXPANSION_SEPARATE" : "INHERITED_FIELD_SET_NOT_EXPANDED", "NO_EFFECTIVE_DATABASE_OR_EXECUTION_PROOF" };
                 var like = d.Options!.Where(o => o.Kind == "LIKE").ToList();
                 var target = like.Count == 1 ? like[0].Value : "?";
                 var qualified = target.Split('.').Length == 2 && target.Split('.').All(AblDynamicAnalyzer.Simple);

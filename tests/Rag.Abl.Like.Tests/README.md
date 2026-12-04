@@ -87,3 +87,9 @@ vigente preparado. No es un despliegue, no usa modelos ni toca 5079 u Ollama.
 El conjunto nativo es laboratorio Sports2000, no un corpus empresarial ni TAS.
 F2 sigue abierta; quedan expansión heredada y otros tipos/ámbitos/opciones,
 además de la validación representativa y entornos acordados.
+
+
+Actualización: la [expansión de campos del catálogo seleccionado](../Rag.Abl.LikeFields.Tests/README.md)
+se entrega por separado en estructura /10 y linaje /3. Este documento conserva
+el contrato y los límites históricos de su corte; no implica expansión de
+formatos, valores iniciales, índices ni opciones generales.

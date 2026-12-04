@@ -14,7 +14,7 @@ internal static partial class DataLineageProjection
         {
             var unit = state.DataUnits[unitId]; var structure = state.StructureUnits[unit.StructureResultId];
             // /8 and earlier never emitted this syntax; keep their saved /2 graphs exact.
-            if (structure.AdapterVersion != AblStructureAnalyzer.FieldLikeVersion) continue;
+            if (structure.AdapterVersion is not (AblStructureAnalyzer.FieldLikeVersion or AblStructureAnalyzer.LikeFieldsVersion)) continue;
             var declarations = structure.Analysis.DataDeclarations ?? [];
             var byId = declarations.ToDictionary(d => d.Id, StringComparer.Ordinal);
             foreach (var d in declarations.Where(d => d.Kind == AblDataDeclarationKind.Field && d.TypeName == "LIKE").OrderBy(d => d.Id, StringComparer.Ordinal))

@@ -1,0 +1,57 @@
+# Construcción y validación pendiente — corte 4 de diciembre de 2026
+
+Inventario conciliado con Main tras FIELD LIKE /9 y expansión de TEMP-TABLE LIKE
+/10, y con los anexos actuales enlazados debajo. El plan histórico del17-nov y
+sus 19 ACE se consultaron en lectura: varias casillas PDF/F3–F6 describen el estado
+de noviembre y no constituyen prueba de que falte hoy ese código. No se cambian
+sus criterios, umbrales, decisiones ni aceptación. Este inventario distingue
+construcción concreta, límites deliberados y comprobaciones externas; no promete
+implementar todo ABL ni convierte omisiones de un subconjunto en defectos.
+
+## Construcción pendiente, por orden de ejecución
+
+| Orden | Hito | Delta o límite real frente a Main | Criterio de cierre del siguiente corte |
+| --- | --- | --- | --- |
+| 1 | F2 herencia de campos estática | Este corte expande el conjunto completo **del catálogo seleccionado** y campos locales simples; otros ámbitos, FIELD LIKE con tipos/EXTENT fuera del subconjunto, opciones/overrides, índices y formatos conservan límites. | Elegir sólo una forma justificada por el corpus autorizado; referencia nativa independiente, tipos/EXTENT, citas, negativos de ambigüedad y ACL; conservar informes históricos y nunca convertir dependencia de esquema en acceso a filas. No requiere expandir todas las variantes para usar el corte actual. |
+| 2 | F7-H6 memoria de publicación | 15k documentos verificados con fixture; dominador del pico pre-embeddings de20k no demostrado. Persisten materialización/serialización/validación del manifiesto y metadatos en workspace. | Identificar objetos y ruta retenida con carga comparable, cambio acotado con antes/después, integridad, cancelación/recuperación y publicación previa consultable. Sin nuevas corridas grandes mientras comprometan inferencia. 20k/50k sólo tras ejecución completa y verificación de consulta. |
+| 3 | F7-H6 retención/compactación | Cuotas e índices inmutables existen; no hay política administrada completa de retención/compactación y rescate físico del punto de migración si se perdieron sus dependencias retenidas. | Vista previa explícita de qué se conserva/retira, referencias y citas protegidas, operación idempotente y recuperable, pruebas de fallo/concurrencia y reversión. No borrar ni migrar al arrancar. |
+| 4 | Migración del formato intermedio | Administración migra legado→SQLite; bloquea `external-v1` en esa pantalla. Los32 documentos siguen soportados por su camino existente. | Vista previa/confirmación por biblioteca y revisión, respaldo verificable, reversión, ACL/citas/figuras, fallo y concurrencia; no transformación silenciosa ni pérdida del formato previo. [Contrato](F7_MIGRACION_BIBLIOTECA.md). |
+| 5 | F2 brechas del subconjunto | Includes/macros generales, handles/dispatch, nombres construidos y propagación de valores/reaching definitions no están resueltos globalmente. Excepciones/transacciones lexicales no prueban efectos runtime; descubrimiento de un concepto de negocio no se demuestra con estructura/citas. | Priorizar el primer caso representativo anotado que falle; implementar un subconjunto contrastable o mantener desconocido con frontera y evidencia. No usar una traza como regla general ni exigir compilar todo corpus. [Límites RUN](F2_RUN_INCLUDES.md). |
+
+El bloque siguiente útil sin depender de insumos empresariales es la migración
+administrada del formato intermedio external-v1 con bibliotecas sintéticas pequeñas.
+El perfilado de manifiestos conserva su prioridad técnica, pero requiere una
+ventana con RAM suficiente; las variantes ABL adicionales requieren un caso útil
+justificado antes de ampliar la gramática. No se inicia otro desarrollo dentro del recibo de
+este corte ni se repite una prueba de escala al límite.
+
+## Ya construido; no duplicar
+
+- Documentos → publicación, fichas PDF/imagen/cita, revisión/revocación e ingesta
+  de catálogos; [recorridos versionados en Preguntar](PREGUNTAR_RECORRIDOS.md).
+- Wikipedia: captura acotada, paquete offline, vista previa/publicación Web,
+  cita de revisión/sección y figura local sellada; [contrato](WIKIPEDIA_OFFLINE.md).
+- Consulta de fidelización por nombre y variantes, cifras/citas del mismo corte,
+  errores parciales; conector OpenEdge de laboratorio optativo. No es una fuente
+  empresarial de fidelización por tener Sports2000.
+- Administración/configuración/MCP, menú agrupado, publicación durable y
+  migración explícita; [F7](F7_PRODUCTO_20261202.md), [diario](F7_PUBLICACION_DURABLE.md).
+- Recuperación portable de bibliotecas, raíces ABL mapeadas y catálogos Git
+  administrados; no clona repos externos ni transporta secretos. [Contrato](RECUPERACION_PORTABLE.md).
+
+## Validación, decisiones o dependencias externas (no nuevo código por defecto)
+
+| Frente | Pendiente y condición verificable |
+| --- | --- |
+| F2/19 ACE | Corte representativo autorizado; perfil efectivo con PROPATH/defines/codificación/esquema; referencia independiente reservada y custodia; protocolo/matching/presupuesto previos y dictamen humano. No se selecciona reserva ni se inventan umbrales. Sports2000/OpenEdge11.7 sólo son laboratorio conocido. PASOE/TAS aislado autorizado si el criterio lo exige; no se presume disponible. |
+| F4 datos de negocio | Proveedor real autorizado de sólo lectura, correspondencia de identidad/campos y corte común; probar exactitud/negativos contra referencia real sin enviar personas a inferencia. Si el contrato no alcanza, ese fallo define el siguiente incremento; no activar una conexión por defecto. |
+| MCP físico | Cliente/equipo autorizado disponible, TLS/nombre y credencial lectora por canal aprobado; initialize/tools/list/consulta/cita y negativos desde ese equipo. El arnés local no lo sustituye. |
+| Recuperación y operación | Otro equipo/ruta con dependencias locales, cuentas/ACL y secretos aprovisionados fuera del paquete; salud, consulta, figuras/citas, denegación y RTO/RPO observado. Los objetivos empresariales requieren aceptación, no extrapolación del ensayo. |
+| Instalación | Windows Server2016, drivers/licencia ODBC, OCR/modelos/dependencias del destino no quedan acreditados por pruebas Windows de desarrollo. El ZIP conserva su recibo propio; no se regenera en este corte. |
+| PDF/aplicaciones | Calidad del corpus autorizado, OCR si hay escaneados, capturas/transiciones reales autorizadas y validación móvil física. OCR avanzado, visión sin texto y descubrimiento automático de recorridos quedaron fuera de la primera entrega: requieren alcance explícito antes de diseñarlos. |
+| Despliegue | Main publicado no equivale a versión servida en5079. Promoción, migración real o red requieren su corte operativo separado; este inventario no las ejecuta. |
+
+Detalle de accesos, límites y cierre físico:
+[validación de entornos pendiente](VALIDACION_ENTORNOS_PENDIENTE.md).
+Memoria/escala medida y método: [capacidad SQLite](F7_H6_CAPACIDAD.md).
+No se declara F2/F6/F7 aceptada ni calidad semántica empresarial por tests sintéticos.

@@ -3,7 +3,8 @@ namespace Rag.Core;
 internal sealed class DataLineageBudgetException(string message) : Exception(message);
 internal static partial class DataLineageProjection
 {
-    internal const string Version = "data-lineage/2", Kind = "local.data-lineage.v2";
+    internal const string Version = "data-lineage/3", Kind = "local.data-lineage.v3";
+    internal const string PreviousVersion = "data-lineage/2", PreviousKind = "local.data-lineage.v2";
     internal const string LegacyVersion = "data-lineage/1", LegacyKind = "local.data-lineage.v1";
     internal const string Scope = "Rutas potenciales de esquema/accesos/expresiones/símbolos/parámetros en mapas seleccionados. "
         + "Contextos fusionados, ambigüedades y huecos explícitos; no reaching definitions, causalidad, valores o rutas ejecutadas. "
@@ -67,21 +68,29 @@ internal static partial class DataLineageProjection
             var label = (definition.Database is { } db ? db + "." : "") + table + "." + definition.Name; var unit = s.Schemas[field.UnitResultId];
             Node(new(SchemaNode(field.Id), "SelectedSchema", field.Id, "SchemaField", unit.UnitPath, label, unit.SourceSha256, definition.TypeName?.ToUpperInvariant(), [field.EvidenceId], ["SELECTED_SCHEMA_CANDIDATE_ONLY"]));
         }
-        if (p.Version == Version)
-            foreach (var (declaration, candidate) in LikeDeclarations(s, data, schema, cancellation))
+        if (p.Version is Version or PreviousVersion)
+            foreach (var (declaration, candidate) in LikeDeclarations(s, data, schema, cancellation, p.Version == Version))
             {
                 Node(declaration);
                 if (candidate is not null)
                     Edge(SchemaNode(candidate.Id), declaration.Id, "SchemaShapeDependencyCandidate", declaration.ReferenceId,
                         declaration.EvidenceIds.Append(candidate.EvidenceId), declaration.Uncertainties);
             }
-        if (p.Version == Version)
+        if (p.Version is Version or PreviousVersion)
             foreach (var (declaration, candidate) in FieldLikeDeclarations(s, data, schema, cancellation))
             {
                 Node(declaration);
                 if (candidate is not null)
                     Edge(SchemaNode(candidate.Id), declaration.Id, "FieldSchemaDependencyCandidate", declaration.ReferenceId,
                         declaration.EvidenceIds, declaration.Uncertainties);
+            }
+        if (p.Version == Version)
+            foreach (var field in InheritedFields(s, data, schema, cancellation))
+            {
+                Node(field.Node);
+                if (field.Source is not null)
+                    Edge(SchemaNode(field.Source.Id), field.Node.Id, "InheritedFieldSchemaDependencyCandidate", field.Node.ReferenceId,
+                        field.Node.EvidenceIds, field.Node.Uncertainties);
             }
         var rawBindings = data.Graph.Bindings.ToDictionary(b => b.Id, StringComparer.Ordinal);
         foreach (var f in tr.Report.Facts.OrderBy(f => f.BindingId, StringComparer.Ordinal))

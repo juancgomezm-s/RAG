@@ -20,7 +20,7 @@ void Proof((Workspace W,AblDataMap Map,DataLineageResult L) x,string name){
  Check(name+"-qualified-LIKE-has-one-schema-dependency",Shapes(x.L)==1);
  Check(name+"-LIKE-does-not-read-rows-or-write-physical-data",x.Map.Graph.Bindings.Count==0&&!x.L.Report.Edges.Any(e=>e.Kind.Contains("ReadCandidate")||e.Kind.Contains("WriteCandidate")||e.Kind.Contains("Observed")));
  var edge=x.L.Report.Edges.Single(e=>e.Kind=="SchemaShapeDependencyCandidate");var target=x.L.Report.Nodes.Single(n=>n.Id==edge.To);var origin=x.L.Report.Nodes.Single(n=>n.Id==edge.From);
- Check(name+"-schema-and-temporary-declaration-separated",origin.Kind=="SchemaTable"&&origin.Label=="sports2000.Customer"&&target.Kind=="TemporarySchemaDeclaration"&&target.Label.Contains("ttCatalog")&&edge.Uncertainties.Contains("SCHEMA_DEPENDENCY_ONLY_NO_ROW_ACCESS")&&edge.Uncertainties.Contains("INHERITED_FIELD_SET_NOT_EXPANDED"));
+ Check(name+"-schema-and-temporary-declaration-separated",origin.Kind=="SchemaTable"&&origin.Label=="sports2000.Customer"&&target.Kind=="TemporarySchemaDeclaration"&&target.Label.Contains("ttCatalog")&&edge.Uncertainties.Contains("SCHEMA_DEPENDENCY_ONLY_NO_ROW_ACCESS")&&edge.Uncertainties.Contains("CATALOG_FIELD_EXPANSION_SEPARATE"));
  var unit=x.W.DataUnits().Single().Result;var ids=edge.EvidenceIds.Concat(target.EvidenceIds).Distinct().ToList();var excerpts=x.W.ReadAblEvidenceBatch("probe",Path.Combine(root,name,"source"),unit.SnapshotId,ids);
  Check(name+"-declaration-reference-and-schema-original-citations",excerpts.Count==ids.Count&&excerpts.Any(e=>e.Text?.Contains("LIKE sports2000.Customer")==true&&e.StartLine==1)&&excerpts.Any(e=>e.Text?.Contains("ADD TABLE")==true));
  Check(name+"-report-remains-potential",x.L.Report.Decision=="PotentialLineageOnly");
@@ -46,7 +46,7 @@ if(args.Length>2){
  var before=Path.GetFullPath(args[2]);using var previous=JsonDocument.Parse(File.ReadAllBytes(Path.Combine(before,"report.json")));var old=Wire.Decode<DataLineageResult>(previous.RootElement.GetProperty("l").GetRawText());var w=new Workspace(Path.Combine(before,"state"));
  Check("lineage-v1-report-reopens-byte-equivalent",old.Version=="data-lineage/1"&&Wire.Encode(w.DataLineageResults(all:true).Single(v=>v.Result.Id==old.Id).Result)==Wire.Encode(old));
  w.RunData("probe",["schema.df"],maxTasks:1000);w.RunModules("probe",maxTasks:1000);var map=w.DataMaps().Single().Result;var m=w.ModuleMaps().Single().Result;var tp=w.PrepareSchemaTypes(map.Id,m.ValueMapId,new("like-history"));w.RunSchemaTypes(tp.Id);var types=w.SchemaTypeResults(tp.Id).Single().Result;var plan=w.PrepareDataLineage(types.Id,m.Id,new("like"));w.RunDataLineage(plan.Id);var current=w.DataLineageResults(plan.Id).Single().Result;
- Check("new-version-adds-dependency-without-rewriting-history",current.Version=="data-lineage/2"&&Shapes(current)==1&&Shapes(w.DataLineageResults(all:true).Single(v=>v.Result.Id==old.Id).Result)==0);
+ Check("new-version-adds-dependency-without-rewriting-history",current.Version=="data-lineage/3"&&Shapes(current)==1&&Shapes(w.DataLineageResults(all:true).Single(v=>v.Result.Id==old.Id).Result)==0);
 }
 if(args.Length>1){
  var lab=Path.GetFullPath(args[1]);using var r=JsonDocument.Parse(File.ReadAllBytes(Path.Combine(lab,"receipt.json")));Check("native-11.7-closed-readonly",r.RootElement.GetProperty("status").GetString()=="Passed"&&r.RootElement.GetProperty("fileVersion").GetString()=="11.7.0.1388"&&r.RootElement.GetProperty("processes").EnumerateArray().All(p=>p.GetProperty("closed").GetBoolean()));
@@ -71,4 +71,4 @@ if(args.Length>1){
   Check("native-observed-values-separate-from-static-graph",File.ReadAllLines(Path.Combine(lab,"capture/reference.txt")).Contains("REFERENCEKEY=1")&&File.ReadAllLines(Path.Combine(lab,"capture/case-a.txt")).Contains("TEMPKEY=-99")&&File.ReadAllLines(Path.Combine(lab,"capture/case-b.txt")).Contains("TEMPKEY=1")&&!b.L.Report.Edges.Any(e=>e.Kind.Contains("Observed",StringComparison.Ordinal)));
  }
 }
-File.WriteAllText(Path.Combine(root,"result.json"),Wire.Encode(new{passed=checks.Count,native=args.Length>1,synthetic=true,noRowAccessClaim=true,scope="Qualified unit-global TEMP-TABLE LIKE schema dependency only; no inherited field expansion"}));
+File.WriteAllText(Path.Combine(root,"result.json"),Wire.Encode(new{passed=checks.Count,native=args.Length>1,synthetic=true,noRowAccessClaim=true,scope="Nominal table schema dependency regression; field expansion tested separately"}));

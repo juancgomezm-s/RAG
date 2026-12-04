@@ -2,14 +2,14 @@ using System.Text.Json;
 using Rag.Core;
 using Rag.Web;
 var mode=args[0];var fixture=Path.GetFullPath(args[1]);
-if(mode is "prepare" or "prepare-alias" or "prepare-temp-alias" or "prepare-like" or "prepare-field-like"){
+if(mode is "prepare" or "prepare-alias" or "prepare-temp-alias" or "prepare-like" or "prepare-field-like" or "prepare-like-fields"){
  var output=fixture+"-browser";
  if(!Directory.Exists(fixture)||Directory.Exists(output))throw new Exception("Existing own Core fixture and fresh sibling browser directory required");
  Directory.CreateDirectory(output);var analysis=Path.Combine(fixture,"state");var w=new Workspace(analysis);var unit=w.DataUnits().Single().Result;var snapshot=w.GetSnapshot(unit.SnapshotId);var source=Path.Combine(fixture,"source");
  var catalog=Path.Combine(output,"catalog");new ManagedCodeSources(catalog,fixture,null,null,"probe",analysis).Change(new("probe","source","Own field-copy fixture; native reference separate",true,snapshot.Profile,0,Guid.NewGuid()),default);
- var lineage=w.DataLineageResults().Single().Result;var aliasCase=mode is "prepare-alias" or "prepare-temp-alias";var explicitTempAlias=mode=="prepare-temp-alias";var likeCase=mode is "prepare-like" or "prepare-field-like";var fieldLikeCase=mode=="prepare-field-like";
- var fields=lineage.Report.Nodes.Where(n=>likeCase?n.Kind==(fieldLikeCase?"TemporaryFieldSchemaDeclaration":"TemporarySchemaDeclaration"):aliasCase?n.Kind=="DataAccess"&&n.Label.StartsWith("physical",StringComparison.Ordinal):n.Kind=="TemporaryFieldCandidate").OrderBy(n=>n.Label=="physical"?0:1).ToList();
- File.WriteAllText(Path.Combine(output,"launch.json"),Wire.Encode(new{state=catalog,scope=fixture,analysis,profile=snapshot.Profile,snapshotId=snapshot.Id,generation=w.InspectAblSnapshot("probe",source,snapshot.Id).Generation,aliasCase,explicitTempAlias,likeCase,fieldLikeCase,expectedFields=fields.Select(f=>new{id=f.Id,label=f.Label,evidence=f.EvidenceIds}),lineageId=lineage.Id}));Console.WriteLine(output);return;
+ var lineage=w.DataLineageResults().Single().Result;var aliasCase=mode is "prepare-alias" or "prepare-temp-alias";var explicitTempAlias=mode=="prepare-temp-alias";var likeCase=mode is "prepare-like" or "prepare-field-like" or "prepare-like-fields";var fieldLikeCase=mode=="prepare-field-like";var inheritedCase=mode=="prepare-like-fields";
+ var fields=lineage.Report.Nodes.Where(n=>likeCase?n.Kind==(inheritedCase?"InheritedTemporarySchemaField":fieldLikeCase?"TemporaryFieldSchemaDeclaration":"TemporarySchemaDeclaration"):aliasCase?n.Kind=="DataAccess"&&n.Label.StartsWith("physical",StringComparison.Ordinal):n.Kind=="TemporaryFieldCandidate").OrderBy(n=>n.Label=="physical"?0:1).ToList();
+ File.WriteAllText(Path.Combine(output,"launch.json"),Wire.Encode(new{state=catalog,scope=fixture,analysis,profile=snapshot.Profile,snapshotId=snapshot.Id,generation=w.InspectAblSnapshot("probe",source,snapshot.Id).Generation,aliasCase,explicitTempAlias,likeCase,fieldLikeCase,inheritedCase,expectMissing=lineage.Report.Nodes.Any(n=>n.Label.StartsWith("ttMissing",StringComparison.Ordinal)),expectedFields=fields.Select(f=>new{id=f.Id,label=f.Label,evidence=f.EvidenceIds}),lineageId=lineage.Id}));Console.WriteLine(output);return;
 }
 using var document=JsonDocument.Parse(File.ReadAllText(Path.Combine(fixture,"launch.json")));var x=document.RootElement;string P(string name)=>x.GetProperty(name).GetString()!;
 if(mode=="revoke"){

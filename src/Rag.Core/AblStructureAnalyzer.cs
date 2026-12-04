@@ -7,7 +7,10 @@ namespace Rag.Core;
 public sealed partial class AblStructureAnalyzer
 {
     public const string FieldLikeVersion = "abl-local-structure/9";
-    public const string Version = FieldLikeVersion;
+    public const string LikeFieldsVersion = "abl-local-structure/10";
+    public const string Version = LikeFieldsVersion;
+    internal const string FieldLikeExtractKind = "abl.structure.v9";
+    internal const string FieldLikeMapKind = "abl.structure-map.v9";
     public const string PreviousV8Version = "abl-local-structure/8";
     internal const string PreviousV8ExtractKind = "abl.structure.v8";
     internal const string PreviousV8MapKind = "abl.structure-map.v8";
@@ -28,8 +31,8 @@ public sealed partial class AblStructureAnalyzer
     internal const string PreviousV3MapKind = "abl.structure-map.v3";
     public const string PreviousVersion = "abl-local-structure/2";
     public const string LegacyVersion = "abl-local-structure/1";
-    internal const string ExtractKind = "abl.structure.v9";
-    internal const string MapKind = "abl.structure-map.v9";
+    internal const string ExtractKind = "abl.structure.v10";
+    internal const string MapKind = "abl.structure-map.v10";
     internal const string PreviousExtractKind = "abl.structure.v2";
     internal const string PreviousMapKind = "abl.structure-map.v2";
     internal const string LegacyExtractKind = "abl.structure.v1";
@@ -45,15 +48,15 @@ public sealed partial class AblStructureAnalyzer
         AblStructureLimits? limits = null, CancellationToken cancellation = default, string? adapterVersion = null)
     {
         adapterVersion ??= Version;
-        Wire.Require(adapterVersion is Version or PreviousV8Version or PreviousV7Version or PreviousV6Version or PreviousV5Version or PreviousV4Version or PreviousV3Version, "Versión estructural de análisis no soportada.");
+        Wire.Require(adapterVersion is Version or FieldLikeVersion or PreviousV8Version or PreviousV7Version or PreviousV6Version or PreviousV5Version or PreviousV4Version or PreviousV3Version, "Versión estructural de análisis no soportada.");
         textLimits ??= new(); limits ??= new(); textLimits.Validate(); limits.Validate();
         Parser? parser = null;
         var lexical = new AblAnalyzer().AnalyzeWithTokens(snapshot, unit, textLimits, cancellation, (tokens, locate, complete) =>
         {
-            parser = new(tokens, locate, complete, limits, cancellation, adapterVersion != PreviousV3Version, adapterVersion is Version or PreviousV8Version or PreviousV7Version or PreviousV6Version or PreviousV5Version, adapterVersion is Version or PreviousV8Version or PreviousV7Version or PreviousV6Version, adapterVersion is Version or PreviousV8Version or PreviousV7Version, adapterVersion is Version or PreviousV8Version, adapterVersion == Version);
+            parser = new(tokens, locate, complete, limits, cancellation, adapterVersion != PreviousV3Version, adapterVersion is Version or FieldLikeVersion or PreviousV8Version or PreviousV7Version or PreviousV6Version or PreviousV5Version, adapterVersion is Version or FieldLikeVersion or PreviousV8Version or PreviousV7Version or PreviousV6Version, adapterVersion is Version or FieldLikeVersion or PreviousV8Version or PreviousV7Version, adapterVersion is Version or FieldLikeVersion or PreviousV8Version, adapterVersion is Version or FieldLikeVersion, adapterVersion == Version);
             parser.Parse();
         });
-        parser ??= new([], (_, _) => throw new InvalidOperationException("Sin tokens decodificados."), false, limits, cancellation, adapterVersion != PreviousV3Version, adapterVersion is Version or PreviousV8Version or PreviousV7Version or PreviousV6Version or PreviousV5Version, adapterVersion is Version or PreviousV8Version or PreviousV7Version or PreviousV6Version, adapterVersion is Version or PreviousV8Version or PreviousV7Version, adapterVersion is Version or PreviousV8Version, adapterVersion == Version);
+        parser ??= new([], (_, _) => throw new InvalidOperationException("Sin tokens decodificados."), false, limits, cancellation, adapterVersion != PreviousV3Version, adapterVersion is Version or FieldLikeVersion or PreviousV8Version or PreviousV7Version or PreviousV6Version or PreviousV5Version, adapterVersion is Version or FieldLikeVersion or PreviousV8Version or PreviousV7Version or PreviousV6Version, adapterVersion is Version or FieldLikeVersion or PreviousV8Version or PreviousV7Version, adapterVersion is Version or FieldLikeVersion or PreviousV8Version, adapterVersion is Version or FieldLikeVersion, adapterVersion == Version);
         return parser.Finish(lexical, snapshot.Profile);
     }
 
@@ -74,7 +77,7 @@ public sealed partial class AblStructureAnalyzer
     private sealed record ScopeSpan(EvidenceLocation Location, string? Scope);
     private sealed record ExpressionCall(string Name, string? Scope, EvidenceLocation Location);
     private sealed partial class Parser(IReadOnlyList<T> tokens, Func<int, int, EvidenceLocation> locate, bool lexed,
-        AblStructureLimits limits, CancellationToken cancellation, bool classifySyntax, bool classMembers, bool typedData, bool extendedData, bool explicitTempBuffers = false, bool fieldLike = false)
+        AblStructureLimits limits, CancellationToken cancellation, bool classifySyntax, bool classMembers, bool typedData, bool extendedData, bool explicitTempBuffers = false, bool fieldLike = false, bool likeFields = false)
     {
         private readonly List<AblRoutine> _routines = [];
         private readonly List<AblDeclaration> _declarations = [];

@@ -14,7 +14,7 @@ internal static class AblObjectRelationAnalyzer
         Wire.Require(Path.GetExtension(unit.Path).Equals(".cls", StringComparison.OrdinalIgnoreCase) && !unit.IsDirectory
             && unit.State == EntryState.Incluida && structure.SnapshotId == snapshot.Id && structure.ProfileId == snapshot.Profile.Fingerprint
             && structure.UnitPath == unit.Path && structure.SourceSha256 == unit.Sha256
-            && structure.AdapterVersion is AblStructureAnalyzer.Version or AblStructureAnalyzer.PreviousV8Version or AblStructureAnalyzer.PreviousV7Version && structure.Analysis.Complete,
+            && structure.AdapterVersion is AblStructureAnalyzer.Version or AblStructureAnalyzer.FieldLikeVersion or AblStructureAnalyzer.PreviousV8Version or AblStructureAnalyzer.PreviousV7Version && structure.Analysis.Complete,
             "La unidad OO debe pertenecer al resultado estructural v2 completo y a la revisión fijada.");
 
         var diagnostics = new List<AblDiagnostic>();
