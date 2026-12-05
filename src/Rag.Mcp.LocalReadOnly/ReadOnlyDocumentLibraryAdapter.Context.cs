@@ -52,7 +52,7 @@ public sealed partial class ReadOnlyDocumentLibraryAdapter
                 omissions.Add(new(evidenceId, "context_byte_budget"));
             }
         }
-        ReadOnlyWorkspaceGuard.ValidateCitationLocks(_stateDirectory);
+        ReadOnlyWorkspaceGuard.ValidateCitationLocks(_stateDirectory, _workspace, _libraryId, cancellation);
         if (_workspace.GetDocumentLibraryStatus(_libraryId).PublishedId != publication)
             return Error("publication_changed", "The publication changed while retrieving context; no context was returned.");
         while (citations.Count > 0 && JsonSerializer.SerializeToUtf8Bytes(Packet(), JsonOptions).Length > maximumBytes)

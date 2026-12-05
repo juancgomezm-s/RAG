@@ -32,11 +32,13 @@ public sealed partial class ReadOnlyDocumentLibraryAdapter
         ArgumentNullException.ThrowIfNull(workspace);
         ArgumentException.ThrowIfNullOrWhiteSpace(stateDirectory);
         if (!ReadOnlyWorkspaceGuard.ValidLibraryId(libraryId)) throw new ArgumentException("Invalid fixed library id.", nameof(libraryId));
-        _workspace = workspace;
         _stateDirectory = Paths.Full(stateDirectory);
+        // Retain the constructor contract, but never inherit a caller's writable store
+        // (or one mounted at a different path) for the configured personal-local scope.
+        _workspace = Workspace.OpenReadOnly(_stateDirectory);
         _libraryId = libraryId;
         ReadOnlyWorkspaceGuard.ValidateStateDirectory(_stateDirectory);
-        ReadOnlyWorkspaceGuard.ValidateCitationLocks(_stateDirectory);
+        ReadOnlyWorkspaceGuard.ValidateCitationLocks(_stateDirectory, _workspace, _libraryId);
         if (_workspace.GetDocumentLibraryStatus(_libraryId).PublishedId is null)
             throw new InvalidOperationException("The configured library must already have a current publication.");
     }
@@ -89,7 +91,7 @@ public sealed partial class ReadOnlyDocumentLibraryAdapter
         var maxHits = OptionalInteger(arguments, "maxHits") ?? 5;
         if (maxHits is < 1 or > MaximumHits) return Error("invalid_arguments", "maxHits must be between 1 and 10.");
 
-        ReadOnlyWorkspaceGuard.ValidateCitationLocks(_stateDirectory);
+        ReadOnlyWorkspaceGuard.ValidateCitationLocks(_stateDirectory, _workspace, _libraryId, cancellation);
         var result = _workspace.SearchDocumentLibraryLexical(_libraryId,
             new DocumentHybridSearchSpec(query, DocumentHybridMode.Lexical, Match: match,
                 LexicalWindow: 50, VectorWindow: 50, TopK: maxHits), cancellation);
@@ -132,7 +134,7 @@ public sealed partial class ReadOnlyDocumentLibraryAdapter
         var evidenceId = RequiredString(arguments, "evidenceId", 64);
         if (!IsDigest(evidenceId)) return Error("invalid_arguments", "evidenceId must be a lowercase SHA-256 identifier.");
 
-        ReadOnlyWorkspaceGuard.ValidateCitationLocks(_stateDirectory);
+        ReadOnlyWorkspaceGuard.ValidateCitationLocks(_stateDirectory, _workspace, _libraryId, cancellation);
         // This Core API reapplies current revocation/publication checks and validates original bytes.
         var citation = _workspace.ResolveDocumentLibraryCitation(_libraryId, evidenceId, cancellation);
         if (!Paths.SafeRelative(citation.Document.Path) || citation.Segment.Text.Length > 8192

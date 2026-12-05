@@ -41,8 +41,10 @@ SQLite compartida en Windows local, con tenencia hasta cierre, sin pooling y cie
 durable de admisión; prueba lector previo, selección obsoleta, intervalo de admisión,
 caídas, reinicio, CLI/MCP y Edge en fixtures. No acredita exclusión global ni elimina
 el pendiente de referencias históricas. MCP local sobre índice creado directamente
-sin staging conserva una precondición antigua y falla cerrado: falta adaptar esa
-entrada sin fabricar locks. Espacio movido y ahorro neto: 0. Antes de custodia falta
+sin staging ya valida el almacenamiento seleccionado desde Core en modo readonly,
+sin fabricar locks; conserva legado/external-v1, controles /2 y revocación vigente.
+No acredita una identidad remota por usuario ni exclusión para formatos anteriores.
+Espacio movido y ahorro neto: 0. Antes de custodia falta
 coordinación de productores/archivos no cubiertos, todos los clientes y referencias,
 más intención y recuperación del movimiento/restitución con ACL vigentes.
 

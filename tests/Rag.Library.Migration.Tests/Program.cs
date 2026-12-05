@@ -6,6 +6,7 @@ using Rag.Core;
 using Rag.Web;
 
 var mode=args[0];var root=Path.GetFullPath(args[1]);
+if(mode=="mcp-indexed"){await McpIndexedSuite.Run(root,args.Contains("--baseline"));return;}
 if(mode=="admission"){await AdmissionSuite.Run(root);return;}
 if(mode=="admission-child"){AdmissionSuite.Child(root,args[2]);return;}
 if(mode=="admission-control"){AdmissionSuite.Control(root,args[2]);return;}

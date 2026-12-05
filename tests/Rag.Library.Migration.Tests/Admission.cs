@@ -171,7 +171,7 @@ static class AdmissionSuite
         LibraryGenerationAdmission.Reopen(Selected(routeRoot),routeClosed.Operation);routes.SetDocumentLibraryAccess("one","record.txt",false);
         Check("CLI-real-process-keeps-revocation-after-reopen",!await ProductClient(routeRoot,evidence,false));Check("MCP-real-stdio-process-keeps-revocation-after-reopen",!await ProductClient(routeRoot,evidence,true));
         var directEvidence=core.SearchDocumentLibraryLexical("one",new("ZX45",DocumentHybridMode.Lexical)).Search!.Hits.Single().Citation.Id;
-        Check("direct-index-MCP-without-legacy-staging-precondition-fails-closed",!File.Exists(Path.Combine(root,"state/document-library/state/.workspace.lock"))&&!await ProductClient(root,directEvidence,true));
+        Check("direct-index-MCP-reads-admitted-generation-without-creating-staging",!Directory.Exists(Path.Combine(root,"state/document-library/state"))&&await ProductClient(root,directEvidence,true)&&!Directory.Exists(Path.Combine(root,"state/document-library/state")));
         File.WriteAllText(Path.Combine(output,"result.json"),Wire.Encode(new{passed=Checks.Count,synthetic=true,interprocess=true,retirementSupported=false,globalExclusion=false}));Workspace.ReleaseLibraryIndexes();
     }
 }

@@ -36,19 +36,18 @@ internal static class ReadOnlyWorkspaceGuard
             "Existing workspace lock is required; the read-only adapter will not create it.");
     }
 
-    public static void ValidateCitationLocks(string stateDirectory)
+    public static void ValidateCitationLocks(string stateDirectory, Workspace reader, string libraryId, CancellationToken cancellation = default)
     {
         ValidateStateDirectory(stateDirectory);
         var libraryStorage = Path.Combine(stateDirectory, "document-library");
-        var libraryState = Path.Combine(libraryStorage, "state");
-        if (!Directory.Exists(libraryStorage) || !Directory.Exists(libraryState))
+        if (!Directory.Exists(libraryStorage))
             throw new InvalidOperationException("The configured library has no existing local storage.");
         Paths.NoLinks(libraryStorage);
-        Paths.NoLinks(libraryState);
         RequireRegularFile(Path.Combine(libraryStorage, "access.lock"),
             "Existing library access lock is required; the read-only adapter will not create it.");
-        RequireRegularFile(Path.Combine(libraryState, ".workspace.lock"),
-            "Existing published-library state lock is required; the read-only adapter will not create it.");
+        // The selected storage, not a historical directory layout, determines where
+        // extraction evidence lives. Core validates it under the existing access lock.
+        reader.ValidateDocumentLibraryReader(libraryId, cancellation);
     }
 
     private static void RequireRegularFile(string path, string message)

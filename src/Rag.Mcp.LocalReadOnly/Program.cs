@@ -17,7 +17,7 @@ internal static class Program
             else
             {
                 var configuration = ReadOnlyWorkspaceGuard.ParseAndValidateArguments(args);
-                var workspace = new Workspace(configuration.StateDirectory);
+                var workspace = Workspace.OpenReadOnly(configuration.StateDirectory);
                 server = configuration.LibraryIds.Length == 1
                     ? new McpProtocolServer(new ReadOnlyDocumentLibraryAdapter(workspace, configuration.StateDirectory, configuration.LibraryIds[0]))
                     : new McpProtocolServer(new ReadOnlyLibrarySetAdapter(workspace, configuration.StateDirectory, configuration.LibraryIds));

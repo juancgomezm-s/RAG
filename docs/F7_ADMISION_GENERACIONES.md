@@ -82,7 +82,7 @@ en finally aunque falle el cierre de su transacción.
 | Preguntar, citas y figura Web | Core → LibraryIndexStore.Connect /2 | Edge real en host reducido, datos propios, cierre/reapertura, figura/cita histórica, reinicio y revocación. No 5079. |
 | CLI documents library cite | Core y misma fábrica de conexión | Proceso CLI real: cita positiva, cierre negado, revocación negada tras reabrir. No modelos/proveedor externo. |
 | MCP local de biblioteca | Adaptador → Core → misma fábrica | Proceso STDIO real: tools/list y open_citation, cierre y revocación. Protocolo stateless vigente, sin fingir initialize. Fixture creado por flujo legado y convertido por Core existente. |
-| MCP local sobre SQLite creado directamente sin staging | Precondición antigua del adaptador | **No cubierto como entrada utilizable:** falta el lock del staging legado; arranque falla cerrado. No se fabrica ese lock ni se relaja la guarda. Requiere un corte aparte de compatibilidad del adaptador. |
+| MCP local sobre SQLite creado directamente sin staging | Preflight Core por almacenamiento seleccionado, conexión readonly y misma fábrica /2 | Proceso STDIO real: búsqueda, cita y contexto sin staging, cambio de generación, cierre/reapertura y revocación. No crea locks ni staging. Formatos inseguros, publicación ajena, estado/original/binding ausentes o corruptos se rechazan. |
 | MCP de proyecto readonly | Workspace.OpenReadOnly y Core compartido | Readonly Core comprobado; bootstrap completo de proyecto/código no ejecutado en este corte. |
 | Puente MCP Web | API de lectura del servidor → Core | Ruta de código revisada y fábrica Web probada; no prueba física/TLS desde otro equipo en este corte. |
 | Medición, retención y promoción/reversión | OpenReadOnly/OpenRetentionWritable → Connect | Suites Core/regresiones y reversión a generación /2 retenida. Scope interno de mantenimiento permite sólo la ruta/sello autorizados, conserva tenencia y nunca salta un cierre. |
@@ -90,6 +90,46 @@ en finally aunque falle el cierre de su transacción.
 | Hashes, copia de archivos, originales/figuras, herramientas SQLite ajenas | No son conexiones participantes | No cubiertos por una afirmación de drenaje global. Deben coordinarse/protegerse antes de custodia. Ningún archivo se mueve. |
 
 ## Pruebas reproducibles
+
+### MCP local sin staging
+
+El bloqueo heredado exigía `document-library/state/.workspace.lock` para toda
+biblioteca, aunque SQLite ya conserva los bundles de extracción. El adaptador
+monta ahora **siempre** un Workspace readonly de la ruta fija configurada, incluso
+si una integración le pasa un objeto Workspace escribible. El arranque y cada
+operación validan archivos regulares y el estado checksummed existente; Core toma
+el lock compartido de acceso y comprueba el almacenamiento de la biblioteca
+seleccionada, sin inferir el formato por la mera presencia de un `.sqlite`.
+
+SQLite abre sólo el índice ya seleccionado en modo ReadOnly, verifica formato y
+que acredite publicación/espacio/conteos; /2 conserva binding, selección y admisión
+en cada conexión, sin bypass de mantenimiento. La apertura real posterior vuelve
+a validar acceso/selección; el preflight no es un permiso ni un snapshot permanente.
+Legado y external-v1 siguen necesitando su staging original con estado/lock válidos.
+No se crea un staging ficticio ni se inicializa un índice faltante. Las operaciones
+de cita conservan además revalidación de bytes, hashes y autorización vigente.
+
+`personal-local` es el alcance del dueño del proceso y su lista fija de bibliotecas,
+no identidad remota por usuario. La revocación probada es la del acceso documental
+vigente; no se incorpora suplantación ni autenticación nueva. El transporte local
+vigente se prueba con `tools/list` y `tools/call` y su metadata de protocolo, sin
+presentarlo como initialize de otro transporte ni como prueba física en ThinkPad.
+No agrega herramientas de escritura, permisos, red ni retiro de generaciones.
+`sqlite-index/1` sigue consultable con su contrato anterior: no acredita la barrera
+entre procesos de /2. No se promete inmutabilidad de archivos auxiliares WAL/SHM
+gestionados por SQLite ni exclusión de clientes ajenos a este protocolo.
+
+```powershell
+dotnet build tests/Rag.Library.Migration.Tests -c Release -m:1 /nodeReuse:false /p:UseSharedCompilation=false /p:IncludeBundledOmniIkRuntime=false
+dotnet artifacts/bin/Rag.Library.Migration.Tests/Release/net10.0/Rag.IntegrationTests.dll mcp-indexed artifacts/mcp-indice-nuevo
+# Uso del cliente real, sobre estado ya publicado por su dueño:
+dotnet artifacts/bin/Rag.Mcp.LocalReadOnly/Release/net10.0/Rag.Mcp.LocalReadOnly.dll --scope personal-local --state <estado-existente> --library <biblioteca-fija>
+```
+
+El arnés crea sólo fixtures propios: índice directo, legado y external-v1 y sus
+migraciones; verifica búsqueda/cita/contexto, integridad, recuperación del acceso,
+cambio de generación en cliente persistente y rechazo de admisión cerrada o rota.
+Las pruebas de barreras/lectores entre procesos siguen en el modo `admission`.
 
 ```powershell
 dotnet build tests/Rag.Library.Migration.Tests -c Release -m:1 /nodeReuse:false /p:UseSharedCompilation=false /p:IncludeBundledOmniIkRuntime=false
