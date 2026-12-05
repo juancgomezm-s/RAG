@@ -151,6 +151,9 @@ async function stop(p){if(p&&p.exitCode===null){p.kill();await new Promise(r=>p.
    check('inventory-table-shows-protections-and-separated-byte-units',await ev(`${inventoryPanel}.innerText.includes('Dependencia de reversión/respaldo')&&${inventoryPanel}.innerText.includes('Espacio movido: 0 bytes')&&${inventoryPanel}.innerText.includes('último candidato al crearlo')`));
    await ev(`${inventoryPanel}.querySelector('h3').scrollIntoView({block:'start'});true`);fs.writeFileSync(path.join(out,'generation-inventory.png'),Buffer.from((await cdp('Page.captureScreenshot',{format:'png'})).data,'base64'));
    await run('dotnet',[path.join(repo,'artifacts/bin/Rag.Library.Migration.Tests/Release/net10.0/Rag.IntegrationTests.dll'),'admission-control',root,'close']);
+   await inventory();const closedInventory=(await api('/api/library-compaction/generation/review',{library:'one'})).value;
+   check('admin-closed-family-never-reports-verified-raw-file-hashes',!closedInventory.inventoryComplete&&closedInventory.artifacts.filter(a=>a.generation===generationOperation).every(a=>a.sha256===null)&&!closedInventory.canRetire);
+   check('closed-family-invalidates-prior-administrative-review',(await api('/api/library-compaction/generation/review',{library:'one',reviewId:observed.reviewId})).status===409);
    check('closed-admission-denies-citation-and-figure-HTTP',(await read(oldBase)).status!==200&&(await read(before.src)).status!==200);
    await cdp('Page.navigate',{url:origin+'/ask.html'});await until(`!!document.querySelector('[data-session-id="${saved}"] button')`);await ev(`document.querySelector('[data-session-id="${saved}"] button').click();true`);await until("document.querySelector('.ask-thread').innerText.includes('ya no se puede verificar')");
    check('closed-admission-withholds-old-text-and-image-in-Ask',await ev("!document.querySelector('.ask-thread img')&&!document.querySelector('.ask-thread').innerText.includes('ZX30')"));

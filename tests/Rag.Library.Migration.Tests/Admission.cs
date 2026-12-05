@@ -10,7 +10,9 @@ static class AdmissionSuite
     static void Check(string name, bool pass) { Checks.Add(new { name, pass }); File.WriteAllText(Path.Combine(Output, "checks.json"), Wire.Encode(Checks)); Console.WriteLine((pass ? "PASS " : "FAIL ") + name); if (!pass) throw new Exception(name); }
     static bool Reject(Action a) { try { a(); return false; } catch (Exception e) when (e is IOException or InvalidOperationException or JsonException) { return true; } }
     static string Selected(string root) { var l = MigrationFixture.Library(new Workspace(Path.Combine(root,"state"))); return Path.Combine(root, "state/document-library/index/one.generations", l.IndexGeneration + ".sqlite"); }
-    static string DataFiles(string path) => Wire.Hash(Wire.Encode(Directory.GetFiles(Path.GetDirectoryName(path)!,Path.GetFileName(path)+"*").Order(StringComparer.Ordinal).Select(f=>new{file=Path.GetFileName(f),sha=LibraryIndexStore.GenerationFileSha(f)}).ToList()));
+    // Independent fixture oracle checks immutability even while product admission is closed.
+    static string OracleHash(string file){using var stream=new FileStream(file,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete);return Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(stream));}
+    static string DataFiles(string path) => Wire.Hash(Wire.Encode(Directory.GetFiles(Path.GetDirectoryName(path)!,Path.GetFileName(path)+"*").Order(StringComparer.Ordinal).Select(f=>new{file=Path.GetFileName(f),sha=OracleHash(f)}).ToList()));
     static SqliteConnection Connect(LibraryIndexStore index) => (SqliteConnection)typeof(LibraryIndexStore).GetMethod("Connect", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(index, null)!;
     static void Fragment(string path) { using var db = LibraryIndexStore.OpenRetentionWritable(path); using var c = Connect(db); using var q = c.CreateCommand(); q.CommandText = "CREATE TABLE own_scratch(value BLOB); INSERT INTO own_scratch VALUES(zeroblob(2097152)); DROP TABLE own_scratch;"; q.ExecuteNonQuery(); }
     static Process Spawn(string root, string mode)

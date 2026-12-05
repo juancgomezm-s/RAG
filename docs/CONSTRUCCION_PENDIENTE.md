@@ -47,6 +47,11 @@ un productor controlado: paquete/estado verificados, evidencia exacta y archivos
 necesarios, con restauración de ensayo y revisión administrativa. Sigue siendo
 protección, no autonomía ni cierre global; exportaciones sin registro y productores
 externos requieren clasificación/coordinación antes de custodia.
+La [admisión de archivos de generación](F7_ADMISION_ARCHIVOS.md) cierra la brecha
+reproducida de hash y copia de backup fuera de Connect: cubre su handle real,
+caída/cancelación y cierres durables. No acredita clientes /2 anteriores ni
+productores externos, ni autoriza mover generaciones; resta delimitar cobertura
+completa y unir referencias, recuperación y diario de restitución.
 La [admisión entre procesos /2](F7_ADMISION_GENERACIONES.md) ya coordina la fábrica
 SQLite compartida en Windows local, con tenencia hasta cierre, sin pooling y cierre
 durable de admisión; prueba lector previo, selección obsoleta, intervalo de admisión,

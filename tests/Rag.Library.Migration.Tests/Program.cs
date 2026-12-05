@@ -6,6 +6,8 @@ using Rag.Core;
 using Rag.Web;
 
 var mode=args[0];var root=Path.GetFullPath(args[1]);
+if(mode=="file-admission"){await FileAdmissionSuite.Run(root,args.Contains("--baseline"));return;}
+if(mode=="file-admission-child"){FileAdmissionSuite.Child(root,args[2]);return;}
 if(mode=="portable-references"){await PortableReferencesSuite.Run(root,args.Contains("--baseline"));return;}
 if(mode=="portable-reference-register"){PortableReferencesSuite.Register(root);return;}
 if(mode=="generation-references"){await GenerationReferencesSuite.Run(root);return;}

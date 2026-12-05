@@ -57,7 +57,7 @@ internal sealed partial class LibraryIndexStore
     }
 
     internal static string GenerationFileSha(string file)
-    { Paths.NoLinks(file); using var input = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); return Convert.ToHexStringLower(SHA256.HashData(input)); }
+    { Paths.NoLinks(file); using var input = LibraryGenerationAdmission.OpenFamilyRead(file, FileShare.ReadWrite | FileShare.Delete); return Convert.ToHexStringLower(SHA256.HashData(input)); }
     internal static LibraryGenerationSnapshot VerifyGeneration(string file, LibraryGenerationSnapshot expected, CancellationToken ct)
     {
         var before = GenerationFileSha(file);

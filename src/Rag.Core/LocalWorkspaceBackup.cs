@@ -772,7 +772,7 @@ public static class LocalWorkspaceBackup
 
     private static (long Bytes, string Sha256) HashFile(string path, long maxBytes, CancellationToken cancellationToken)
     {
-        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.SequentialScan);
+        using var stream = OpenCoordinatedRead(path);
         return HashStream(stream, maxBytes, cancellationToken);
     }
 
@@ -780,13 +780,20 @@ public static class LocalWorkspaceBackup
     {
         var path = CombineRelative(root, relative);
         RequireRegularFile(path, relative);
-        return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.SequentialScan);
+        return OpenCoordinatedRead(path);
     }
 
     private static FileStream OpenPackage(string path)
     {
         RequireSafeFile(path, "PackagePathInvalid");
-        return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.SequentialScan);
+        return OpenCoordinatedRead(path);
+    }
+
+    private static FileStream OpenCoordinatedRead(string path)
+    {
+        try { return LibraryGenerationAdmission.OpenFamilyRead(path); }
+        catch (InvalidOperationException ex)
+        { throw new LocalWorkspaceBackupException("GenerationAdmissionDenied", "Una generación no admite acceso de archivos; conserva el estado y revisa su barrera/identidad.", innerException: ex); }
     }
 
     private static List<CentralItem> ReadCentralDirectory(string path, CancellationToken cancellationToken)

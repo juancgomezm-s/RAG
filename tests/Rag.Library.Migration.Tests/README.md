@@ -1,5 +1,9 @@
 # Migración administrada de biblioteca
 
+`file-admission SALIDA_NUEVA` prueba dos procesos, copia real y huellas bajo
+la admisión compartida, caída/cancelación y continuidad de citas/revocación.
+Su baseline se ejecuta antes de aplicar el arreglo. [Contrato](../../docs/F7_ADMISION_ARCHIVOS.md).
+
 `portable-references SALIDA_NUEVA` verifica CLI de registro de dependencias
 portables, restauración real, idempotencia, límites de versión/ACL y revisión
 administrativa. `--baseline` reproduce la ausencia de registro tras crear un

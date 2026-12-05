@@ -4,7 +4,7 @@ using Microsoft.Data.Sqlite;
 namespace Rag.Core;
 
 // Participating Windows/local-filesystem clients only. No retirement or cleanup operation.
-internal static class LibraryGenerationAdmission
+internal static partial class LibraryGenerationAdmission
 {
     private sealed record Binding(string Version, string Library, string Generation);
     internal sealed record Closure(string Operation, string BindingSha256);
@@ -96,7 +96,7 @@ internal static class LibraryGenerationAdmission
         Wire.Require(new FileInfo(file).Length <= 4096, "Cierre de admisión inválido."); var value = Wire.Decode<Closure>(File.ReadAllText(file));
         Wire.Require(Guid.TryParseExact(value.Operation, "N", out _) && value.BindingSha256 == seal, "Cierre de admisión incompatible."); return value;
     }
-    internal static IDisposable? Enter(string path, string? pinnedSeal)
+    internal static IDisposable? Enter(string path, string? pinnedSeal, bool selected = true)
     {
         var location = Location(path); if (location is null) return null;
         var l = location.Value; var binding = BindingFile(l.Control);
@@ -110,7 +110,7 @@ internal static class LibraryGenerationAdmission
         }
         using var gate = Lock(l.Control, "admit.lock", false);
         var privileged = Maintenance.Value is { } context && string.Equals(context.Path, Paths.Full(path), StringComparison.OrdinalIgnoreCase);
-        var expected = privileged ? Maintenance.Value!.Value.Seal : RequireKnown(path, true);
+        var expected = privileged ? Maintenance.Value!.Value.Seal : RequireKnown(path, selected);
         var seal = Validate(path, expected); Wire.Require(pinnedSeal is null || seal == pinnedSeal, "Identidad de generación desplazada.");
         Wire.Require(Closed(l.Control, seal) is null, "Admisión de esta generación cerrada; se conserva el lector anterior.");
         BeforeTenure.Value?.Invoke(); // Scoped engineering barrier; no host option or remote input.
@@ -143,7 +143,7 @@ internal static class LibraryGenerationAdmission
     internal static FileStream HoldInspectionFile(string path)
     {
         RequireLocal(path); Regular(path);
-        var held = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        var held = OpenFamilyRead(path);
         try
         {
             Wire.Require(held.Length <= 32L * 1024 * 1024, "Inspección fuera de presupuesto.");

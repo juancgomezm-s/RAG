@@ -148,6 +148,10 @@ pueden gestionar su WAL sin que el coordinador lo toque ni lo limpie.
 
 ## Requisito siguiente para custodia
 
+La [admisión de archivos](F7_ADMISION_ARCHIVOS.md) amplía el punto común a hashes,
+copias y pins controlados, con tenencia hasta cerrar el stream. No basta un
+cliente anterior que sólo protegía Connect; ver matriz y frontera del corte.
+
 Falta un contrato que reúna esta coordinación con exclusión de productores y
 operaciones de archivo no cubiertas, compatibilidad obligatoria de todos los
 clientes/raíces, referencias históricas verificables y respaldos/reversiones.

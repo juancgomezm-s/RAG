@@ -67,7 +67,7 @@ public static class PilotContinuity
         foreach (var file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
         {
             if (file.EndsWith(".lock", StringComparison.OrdinalIgnoreCase)) continue;
-            using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var stream = LibraryGenerationAdmission.OpenFamilyRead(file, FileShare.ReadWrite | FileShare.Delete);
             map[Path.GetRelativePath(root, file).Replace('\\', '/')] = Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
         }
         return map;
