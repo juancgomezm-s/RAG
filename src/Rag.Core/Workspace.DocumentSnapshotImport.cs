@@ -147,8 +147,8 @@ public sealed partial class Workspace
             (state.DocumentLibraries ??= new(StringComparer.Ordinal))[libraryId] = next;
             return LibraryStatus(next);
         });
-        // Readers hold the shared access lock, so nothing reads the previous publication while it is removed.
-        if (indexed) store!.Prune([manifest.Id], cancellation);
+        // Imports retain historical/unclassified index data too. Current tombstones and
+        // access still deny reads; publishing does not authorize historical pruning.
 
         return new(proposal.Id, proposal.Validation, libraryId, committed, accepted.Count,
             denied.Order(StringComparer.Ordinal).ToList(), tombstones.Select(x => x.ExternalId).ToList(), true,

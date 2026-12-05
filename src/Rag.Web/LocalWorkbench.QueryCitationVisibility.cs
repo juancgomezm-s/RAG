@@ -25,7 +25,13 @@ internal sealed partial class LocalWorkbench
             {
                 if(allowed is null||!allowed.TryGetValue(citation.UnitPath,out var document))return cache[key]=false;
                 if(citation.SourceSha256 is not null&&citation.ContentVersionId is not null)
-                    return cache[key]=citation.SourceSha256==document.Sha256&&citation.ContentVersionId==document.VersionId;
+                {
+                    // Verify the pinned extraction, not equality with the latest version.
+                    // Evidence checks the current source ACL and the historical proof.
+                    try{var view=Evidence(citation.ResultId,citation.Id,default).View;return cache[key]=view.UnitPath==citation.UnitPath
+                        &&view.SourceSha256==citation.SourceSha256&&view.SnapshotId==citation.ContentVersionId;}
+                    catch(Exception e)when(e is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or KeyNotFoundException){return cache[key]=false;}
+                }
             }
             // Never use a same-name path as proof for an unpinned or fixed-index citation.
             if(++legacy>128)return cache[key]=false;

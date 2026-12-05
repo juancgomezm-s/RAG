@@ -95,9 +95,9 @@ exhaustivo de dependencias. `CanApply=false`, `WouldRemove=0` y
 `ReclaimableBytes=0` siguen invariantes. La aplicación separada cuenta registros
 de publicación, nunca versiones retiradas o ahorro de disco.
 
-Existe una poda técnica `LibraryIndexStore.Prune` al terminar una publicación
-SQLite. Esta vista no cambia ese comportamiento ni promete una política durable
-para publicaciones futuras. La primitiva SQL transaccional no resuelve por sí
+Existe la primitiva técnica `LibraryIndexStore.Prune`, pero la publicación normal
+SQLite y la importación de snapshots ya no la invocan: conservan datos históricos
+y no clasificados. La primitiva SQL transaccional no resuelve por sí
 sola la coordinación de índice, estado, figuras, originales y recuperación.
 
 ## Verificación reproducible
@@ -151,20 +151,35 @@ INSERT INTO segments_fts(segments_fts, rank) VALUES('integrity-check', 1);
 Referencia del control solicitado: [integrity-check de FTS5](https://www.sqlite.org/fts5.html#the_integrity_check_command).
 Un `integrity_check` general no sustituye ese control de aceptación.
 
-El control posterior mantiene pendiente una garantía más amplia: tras publicar
-contenido nuevo, una cita compartida resuelta en el corte vigente abre, pero el
-alcance de una publicación histórica diferente se rechaza por el contrato actual
-en lugar de sustituirse. Cambiar el corte también bloquea la reversión anterior.
-No se promete continuidad de todos los enlaces históricos ni de figuras bajo
-otro corte. La poda técnica de una publicación posterior sigue igual; antes de
-ampliar retención deberá coordinarse con esa ruta y su contrato de citas.
-No es una política durable para publicaciones futuras.
+## Continuidad histórica SQLite al actualizar una fuente
 
-El control posterior usa publicación Core normal y lector fresco: la cita vigente
-compartida abre y una revocada sigue negada. No acredita figuras históricas tras
-cambiar el corte: ese control queda pendiente con la continuidad de alcance y
-la coordinación de `Prune`. Las regresiones visuales separadas comprueban PDF,
-figuras/citas y migración/reversión, sin afirmar que prueban esa continuidad.
+Una cita guardada conserva publicación, evidencia y versión exactas. Para abrir
+una publicación anterior se exige su comprobante validado, extracción completa
+y original archivado con huella correcta. El mismo recurso/ruta debe seguir
+publicado y legible según mantenimiento, revocaciones, audiencias y alcance
+vigentes. No se aplican los permisos antiguos ni se reemplaza la evidencia por
+la versión nueva. Si falta una dependencia se rechaza, sin reconstruirla por nombre.
+La búsqueda normal sigue usando sólo la publicación actual.
+
+Preguntar revalida las citas fijadas al leer la conversación; el original y la
+figura usan la publicación/huella/versión citadas. No se regeneran al abrir una
+cita. Una figura nueva no sustituye los bytes antiguos, incluso si el extractor
+repite un ID local. Un retiro/revocación niega los enlaces directos y oculta la
+respuesta/citas/figuras guardadas, también tras publicar y reiniciar.
+
+El fixture actualiza la misma fuente PDF y publica desde Documentos: rojo ZX30
+en página 2, luego azul ZX45 en página 3. Cargar otro archivo con el mismo nombre
+crea otra identidad de inbox, por lo que el arnes actualiza su fuente local propia
+y usa la vista previa/Publicar de Documentos para la revisión. No promete un
+botón nuevo de reemplazo de archivos. Core también publica con un comprobante
+histórico temporalmente ausente y comprueba que sus datos no se podan.
+
+La conservación es deliberadamente amplia: no hay caducidad automática, recolección
+de archivos ni espacio recuperado prometido; el índice puede crecer. No reconstruye
+historia ya eliminada por versiones anteriores. El plan aplicado de metadatos
+sigue sin ser una política futura; cambiar el corte bloquea su reversión anterior.
+No amplía el contrato de revisiones/campañas, formatos legado ni dependencias
+externas; requiere otro control antes de habilitar poda general o compactación.
 
 Los recuentos anteriores 76/97 y 28/30/12 correspondían a suites distintas que
 pasaron (legado/external y tres recorridos Edge); no eran fracciones de éxito ni

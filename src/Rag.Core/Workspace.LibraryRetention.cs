@@ -138,7 +138,7 @@ public sealed partial class Workspace
             versions.Add(new(row.Version, identity, row.Path, row.Segments, row.LastPublicationCreated, outside, "Keep", reasons));
         }
         warnings.Add("Simulación, sin aplicación: falta acreditar eliminación transaccional recuperable y referencias externas. No se liberará espacio.");
-        warnings.Add("No es una política guardada: no modifica la poda técnica que ya realiza una publicación SQLite.");
+        warnings.Add("No es una política guardada: publicar conserva la historia SQLite y las referencias no clasificadas; no autoriza poda general.");
         var after = _store.Read(s => s.Revision);
         if (after != selection.Revision) { complete = false; warnings.Add("El estado cambió durante la revisión. Actualiza la vista previa; no se modificó la biblioteca."); }
         var key = Wire.Id("library-retention-preview/1", id, selection.Revision.ToString(System.Globalization.CultureInfo.InvariantCulture),

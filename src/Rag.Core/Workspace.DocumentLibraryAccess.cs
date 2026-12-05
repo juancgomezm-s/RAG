@@ -198,14 +198,26 @@ public sealed partial class Workspace
         var library = _store.Read(state => RequireLibrary(state, libraryId));
         var publication = RequireLibraryPublication(library);
         var generation = publication.Manifest.Id;
+        LibrarySync? historical = null;
         if (publicationId is not null && publicationId != generation)
         {
             var proof = ReadLibraryPublicationProof(publicationId);
-            Wire.Require(IsEquivalentPublication(proof, libraryId, publication.Manifest, ReviewScope(library, publication).AccessSha256),
+            // A saved SQLite citation is not a new search. Its verified manifest pins the
+            // extraction; current access below still decides whether it may be read.
+            if (IsIndexedLibrary(library) && proof?.LibraryId == libraryId) historical = proof.Manifest;
+            else Wire.Require(IsEquivalentPublication(proof, libraryId, publication.Manifest, ReviewScope(library, publication).AccessSha256),
                 "La cita pertenece a una publicación anterior sin un original equivalente verificable.");
             generation = publicationId;
         }
-        var visible = VisibleLibraryDocuments(library).Where(x => CheckpointSegments(x) > 0).ToList();
+        var visible = VisibleLibraryDocuments(library).ToList();
+        if (historical is not null)
+        {
+            var allowed = visible.ToDictionary(x => x.Document.ResourceId, StringComparer.Ordinal);
+            visible = historical.Completed.Where(x => CheckpointSegments(x) > 0
+                && allowed.TryGetValue(x.Document.ResourceId, out var current)
+                && current.Document.Path == x.Document.Path).ToList();
+        }
+        else visible = visible.Where(x => CheckpointSegments(x) > 0).ToList();
         Wire.Require(visible.Count > 0, "Cita ajena a la publicación accesible.");
         var selection = IsIndexedLibrary(library) ? SelectIndexedCitation(libraryId, visible, evidenceId)
             : LibraryWorkspace()._store.Read(state =>
@@ -232,7 +244,7 @@ public sealed partial class Workspace
         byte[] bytes;
         try
         {
-            if (library.Maintenance is not null || generation != publication.Manifest.Id)
+            if (historical is null && (library.Maintenance is not null || generation != publication.Manifest.Id))
                 ReadLibraryBytes(library.Root, selection.Document, selection.Document.Path, cancellation);
             bytes = ReadLibraryBytes(LibraryVersionRoot(selection.Document), selection.Document, Path.GetFileName(selection.Document.Path), cancellation);
         }

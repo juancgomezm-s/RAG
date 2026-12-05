@@ -22,6 +22,8 @@ node tests/Rag.Library.Migration.Tests/edge.cjs artifacts/migracion-edge-nueva "
 # Aplicación puntual de metadatos redundantes, no poda de versiones/archivos:
 dotnet artifacts/bin/Rag.Library.Migration.Tests/Release/net10.0/Rag.IntegrationTests.dll retention-action artifacts/retencion-aplicacion-nueva
 node tests/Rag.Library.Migration.Tests/edge.cjs artifacts/retencion-aplicacion-edge-nueva "$env:RAG_DOCLING_PYTHON" retention-action
+dotnet artifacts/bin/Rag.Library.Migration.Tests/Release/net10.0/Rag.IntegrationTests.dll history artifacts/historia-core-nueva
+node tests/Rag.Library.Migration.Tests/edge.cjs artifacts/historia-edge-nueva "$env:RAG_DOCLING_PYTHON" history
 ```
 
 Core: vista previa sin mutación, confirmación, mismo manifiesto/cita, público/denegado/audiencias, cambio de versión, acceso ABA, revisión intermedia, cancelación, fallo de guardado, reintento, reversión, corrupción, dos bibliotecas, host de lectura y sesiones nuevas. Usa hijos propios con barreras de archivo/evento para mantener un productor, publicar por el flujo Web y terminar un proceso antes/después del sello. Los sondeos acotan esperas; no ordenan las operaciones mediante sleeps. Los hijos tienen plazos y cierre en finally.
@@ -37,9 +39,12 @@ y de reversión, usa barreras de archivo y observa liberación del lock del hijo
 plazo acotado. Verifica FTS5 de contenido externo (rank=1), FK, MATCH, respaldo,
 replay, exclusión de publicación/migración, cancelación y revocación posterior.
 Sólo retira filas de publicación redundantes: no llama a Prune ni retira versiones.
-Una publicación posterior conserva la cita vigente compartida y la denegación,
-pero el alcance histórico distinto se rechaza explícitamente. No prueba continuidad
-de figuras históricas bajo ese nuevo corte; queda pendiente en el contrato.
+Una publicación posterior conserva la cita vigente compartida y la denegación.
+El modo `history` prueba además cita fijada y figura antiguas tras cambiar el PDF:
+Core sin consulta nueva y Edge Documentos/Publicar/Preguntar, huellas de original
+e imagen, página/versión, conversación fría, revocación/publicación/reinicio.
+La actualización del PDF propio se hace en la carpeta de la fuente existente;
+otra carga por archivo crearía un inbox diferente, no una revisión del recurso.
 
 Los servidores/navegadores de ensayo se cierran. Los resultados, respaldos y capturas son locales y deben permanecer fuera de Git/instaladores. Se excluyen 5078, 5079 y 5197. Contrato, límites y diferencias respecto a recuperación integral: [documentación](../../docs/F7_MIGRACION_BIBLIOTECA.md).
 

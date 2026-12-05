@@ -267,8 +267,8 @@ public sealed partial class Workspace
             return SealProductPublication(current,current with { Pending = null, Published = new(pending with { Id = publishedId }, null, Now), Blocked = null });
         });
         ProductPublishCheckpoint?.Invoke("AfterSeal");
-        // Readers hold the shared access lock, so nothing reads the previous publication while it is removed.
-        store.Prune([publishedId], cancellation);
+        // Keep historical and unclassified versions. Publication is not authorization to
+        // prune saved citations; general retention needs a separate verified plan.
         return new(LibrarySyncOutcome.Published, LibraryStatus(library));
     }
 

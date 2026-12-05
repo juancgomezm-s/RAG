@@ -189,7 +189,7 @@ static class RetentionActionSuite
         File.WriteAllText(Path.Combine(laterRoot, "input-one/new.txt"), "FICTICIO publicación posterior."); await later.SyncDocumentLibraryAsync("one", Path.Combine(laterRoot, "input-one"), new Constant("fixture-1"));
         var newReader = new Workspace(Path.Combine(laterRoot, "state"));
         Check("normal-later-publication-keeps-current-shared-citation", Opens(newReader, savedCitation));
-        Check("old-publication-scope-is-explicitly-unavailable-not-substituted", !Opens(newReader, savedCitation, originalPublication));
+        Check("old-publication-scope-preserves-exact-shared-citation", Opens(newReader, savedCitation, originalPublication));
         later.SetDocumentLibraryAccess("one", "control.txt", false);
         File.WriteAllText(Path.Combine(laterRoot, "input-one/after-revocation.txt"), "FICTICIO corte posterior a revocación.");
         await later.SyncDocumentLibraryAsync("one", Path.Combine(laterRoot, "input-one"), new Constant("fixture-1"));
