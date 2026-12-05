@@ -115,6 +115,7 @@ empresarial. Los ejemplos propios de Sports2000 agotan la alternativa local
 comprobada de este corte, pero siguen siendo laboratorio conocido.
 
 Reproducción: [suite de verificación](../tests/Rag.F2.Verification.Tests/README.md).
+Preparación sin medir: [ficha de admisión, plantillas y preflight existente](f2-admision/README.md).
 El siguiente bloque es admitir D1–D4 y ejecutar el protocolo congelado contra
 esa referencia, arreglando el primer fallo observado. No ampliar ABL por conjetura
 ni reanudar H6 como sustituto del cierre F2.

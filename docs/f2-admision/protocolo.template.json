@@ -1,0 +1,16 @@
+{
+  "sampleKey": "",
+  "referenceSha256": "",
+  "matchingVersion": "hypothesis-evaluation/1",
+  "visibilityDeclaration": "",
+  "dimensions": [
+    {"kind": "Rule", "referenceCount": null, "minimumPrecision": null, "minimumRecall": null, "minimumAdjudicated": null},
+    {"kind": "Condition", "referenceCount": null, "minimumPrecision": null, "minimumRecall": null, "minimumAdjudicated": null},
+    {"kind": "Effect", "referenceCount": null, "minimumPrecision": null, "minimumRecall": null, "minimumAdjudicated": null},
+    {"kind": "Exception", "referenceCount": null, "minimumPrecision": null, "minimumRecall": null, "minimumAdjudicated": null},
+    {"kind": "Scope", "referenceCount": null, "minimumPrecision": null, "minimumRecall": null, "minimumAdjudicated": null},
+    {"kind": "Validity", "referenceCount": null, "minimumPrecision": null, "minimumRecall": null, "minimumAdjudicated": null},
+    {"kind": "Evidence", "referenceCount": null, "minimumPrecision": null, "minimumRecall": null, "minimumAdjudicated": null}
+  ],
+  "variants": []
+}

@@ -25,6 +25,14 @@ protocolo y sus denominadores. Sustento insuficiente, abstención, adjudicación
 pendiente y cobertura no son intercambiables; sin denominador la fracción queda
 null, y sin criterios el estado no pasa a TargetsMet. No se autentica al revisor.
 
+También reutiliza la CLI real `evaluation f2 preflight` sobre una campaña
+**completamente sintética**. La plantilla vacía no declara perfil, custodio o
+aprobación; el comando devuelve PrerequisitesIncomplete ante umbrales sin fijar,
+visibilidad conocida, solapamiento y declaraciones ausentes. Verifica hash del
+estado antes/después y que no lee referencia, ejecuta ABL ni acepta F2. No es
+otro preflight: ejercita el existente. Ejecutar desde la raíz del repositorio
+para localizar las plantillas de [admisión](../../docs/f2-admision/README.md).
+
 ## Contraste nativo separado
 
 Sólo en un laboratorio Windows autorizado con OpenEdge 11.7.0.1388 y Sports2000

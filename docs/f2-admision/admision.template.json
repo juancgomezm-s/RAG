@@ -1,0 +1,12 @@
+{
+  "campaignId": "",
+  "heldOutSampleKey": "",
+  "referenceSha256": "",
+  "realOpenEdgeDeclared": false,
+  "openEdgeVersion": "",
+  "profileConfigurationSha256": "",
+  "reproducibleConfiguration": "",
+  "independentCustodianDeclared": false,
+  "custodianDeclaration": "",
+  "version": "f2-admission/2"
+}

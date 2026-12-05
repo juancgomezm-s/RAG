@@ -1,4 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>Exe</OutputType><AssemblyName>Rag.IntegrationTests</AssemblyName></PropertyGroup>
-  <ItemGroup><ProjectReference Include="../../src/Rag.Core/Rag.Core.csproj" /></ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Rag.Core/Rag.Core.csproj" />
+    <ProjectReference Include="../../src/Rag.Cli/Rag.Cli.csproj" />
+  </ItemGroup>
 </Project>

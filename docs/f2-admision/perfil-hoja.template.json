@@ -1,0 +1,27 @@
+{
+  "estado": "pendiente; hoja local, no contrato de importacion",
+  "corpusId": "",
+  "capturaUtc": null,
+  "ejecutableBuild": null,
+  "ejecutableSha256": null,
+  "encodingInterno": null,
+  "encodingStream": null,
+  "caseCollation": null,
+  "basesLogicasYAliasAcreditados": null,
+  "evidenciasDeValoresYLimites": [],
+  "catalogosEstructuralesVersionYHashes": [],
+  "analysisProfile": {
+    "name": "",
+    "languageVersion": null,
+    "encodingName": null,
+    "schemaVersion": null,
+    "proPath": null,
+    "defines": null
+  },
+  "sourceId": "",
+  "snapshotId": "",
+  "profileFingerprint": "",
+  "generation": null,
+  "mapaFuentes": "Entries del Snapshot existente; pendientes de vincular",
+  "autorizacionYResponsables": ""
+}
