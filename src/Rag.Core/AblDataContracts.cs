@@ -12,6 +12,8 @@ public sealed record AblDataStatement(string Id, string Operation, string? Scope
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public AblBufferCopySelection? CopySelection { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CopyAssignmentOf { get; init; }
 }
 public sealed record AblBufferCopyField(string Id, string Name, EvidenceLocation Location);
 public sealed record AblBufferCopySelection(string Mode, List<AblBufferCopyField> Fields);

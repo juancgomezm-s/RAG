@@ -10,6 +10,16 @@ implementar todo ABL ni convierte omisiones de un subconjunto en defectos.
 
 ## Construcción pendiente, por orden de ejecución
 
+El corte [BUFFER-COPY ASSIGN /10](F2_BUFFER_COPY_ASSIGN.md) ya separa la copia de
+sus asignaciones nominales y dependencias de fórmula, con citas y comparación
+Sports2000/AVM independiente. Sigue pendiente el **retorno de tablas entre módulos**:
+TABLE FOR formal no pertenece al modelo escalar, y las declaraciones de includes
+no se vinculan aún al mapa de datos por ocurrencia. La llamada permanece Pending;
+el retorno observado en el laboratorio no se convierte en un puente estático ficticio.
+El siguiente criterio de cierre es un contrato tipado de parámetros de tabla y
+shape/posición/modo con origen de include, perfil/versionado y negativos de alias,
+sin introducir lecturas físicas por LIKE ni escrituras persistentes por CREATE temporal.
+
 | Orden | Hito | Delta o límite real frente a Main | Criterio de cierre del siguiente corte |
 | --- | --- | --- | --- |
 | 1 | F2 herencia de campos estática | Este corte expande el conjunto completo **del catálogo seleccionado** y campos locales simples; otros ámbitos, FIELD LIKE con tipos/EXTENT fuera del subconjunto, opciones/overrides, índices y formatos conservan límites. | Elegir sólo una forma justificada por el corpus autorizado; referencia nativa independiente, tipos/EXTENT, citas, negativos de ambigüedad y ACL; conservar informes históricos y nunca convertir dependencia de esquema en acceso a filas. No requiere expandir todas las variantes para usar el corte actual. |

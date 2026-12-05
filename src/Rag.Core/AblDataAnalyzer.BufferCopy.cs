@@ -33,9 +33,47 @@ public sealed partial class AblDataAnalyzer
                 }
                 valid &= fields.Count > 0;
             }
-            var known = valid && to + 2 == last && Is(tokens[to], "TO") && Record(to + 1);
-            if (_accesses.Count + _copyFieldCount + (known ? 2 + fields.Count : 1) > limits.MaxAccesses) throw new Budget();
-            var location = Span(op, end);
+            var known = valid && to + 2 <= last && Is(tokens[to], "TO") && Record(to + 1);
+            var assignments = new List<(int Start, int End)>();
+            if (known && to + 2 != last)
+            {
+                known = Is(tokens[to + 2], "ASSIGN");
+                var cursor = to + 3;
+                var targets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                while (known && cursor < last)
+                {
+                    var start = cursor;
+                    var target = tokens[cursor];
+                    known = target.Kind == "word" && Name(target.Value)
+                        && target.Value.StartsWith(tokens[to + 1].Value + ".", StringComparison.OrdinalIgnoreCase)
+                        && target.Value.Split('.').Length == tokens[to + 1].Value.Split('.').Length + 1
+                        && targets.Add(target.Value) && assignments.Count < 256
+                        && cursor + 2 < last && tokens[cursor + 1].Kind == "=";
+                    if (!known) break;
+                    cursor += 2; var operand = true;
+                    while (cursor < last)
+                    {
+                        if (!operand && cursor + 1 < last && tokens[cursor + 1].Kind == "=") break;
+                        var t = tokens[cursor];
+                        var literal = t.Kind == "string" && t.Literal && !t.Value.Contains('{') && !t.Value.Contains('}');
+                        var nominal = t.Kind == "word" && !Keywords.Contains(t.Value) && !Flags.Contains(t.Value)
+                            && (Name(t.Value) || decimal.TryParse(t.Value, System.Globalization.NumberStyles.AllowDecimalPoint,
+                                System.Globalization.CultureInfo.InvariantCulture, out _));
+                        if (operand ? !(literal || nominal) : t.Value is not ("+" or "-" or "*" or "/")) { known = false; break; }
+                        operand = !operand; cursor++;
+                    }
+                    known &= !operand;
+                    if (known) assignments.Add((start, cursor));
+                }
+                known &= assignments.Count > 0 && cursor == last;
+            }
+            // Validate the entire closed form and reserve its budget before emitting
+            // either record endpoint or any assignment. No partial accepted prefix.
+            var assignmentAccesses = assignments.Sum(a => 1 + tokens.Skip(a.Start + 2).Take(a.End - a.Start - 2)
+                .Count(t => t.Kind == "word" && Name(t.Value) && !Keywords.Contains(t.Value) && !Flags.Contains(t.Value)));
+            if (_statements.Count + 1 + (known ? assignments.Count : 0) > limits.MaxStatements
+                || (long)_accesses.Count + _copyFieldCount + (known ? 2 + fields.Count + assignmentAccesses : 1) > limits.MaxAccesses) throw new Budget();
+            var location = Span(op, known && assignments.Count > 0 ? to + 2 : end);
             var statement = new AblDataStatement(Id("data-statement:BufferCopy", location), "BufferCopy", Scope(location.ByteOffset), location, null, null, flags, !known)
             { CopySelection = known && mode is not null ? new(mode, fields) : null };
             _statements.Add(statement);
@@ -48,6 +86,11 @@ public sealed partial class AblDataAnalyzer
             }
             Access(statement, "ReadRecord", op + 1, op + 2, tokens[op + 1].Value);
             Access(statement, "WriteRecord", to + 1, to + 2, tokens[to + 1].Value);
+            foreach (var assignment in assignments)
+            {
+                Statement(assignment.Start, assignment.End);
+                _statements[^1] = _statements[^1] with { CopyAssignmentOf = statement.Id };
+            }
             _diagnostics.Add(new("DATA_BUFFER_COPY_RECORD_ONLY", "Copia textual potencial; el selector no prueba ejecucion, creacion implicita, campos efectivos ni escritura persistente. Expansion acotada en Linaje solo con esquema y declaracion compatibles.", location));
         }
     }

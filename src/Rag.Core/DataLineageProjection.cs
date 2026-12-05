@@ -26,7 +26,7 @@ internal static partial class DataLineageProjection
         var tr = s.SchemaTypeResults[p.TypesResultId]; var tp = s.SchemaTypePlans[tr.PlanId]; var data = s.DataMaps[tp.DataMapId]; var values = s.ValueMaps[tp.ValueMapId];
         var schema = s.SchemaMaps[data.SchemaMapId]; var modules = s.ModuleMaps[p.ModuleMapId];
         var schemaObjects = schema.Objects.ToDictionary(o => o.Id, StringComparer.Ordinal);
-        var copyContract = data.AdapterVersion is AblDataAnalyzer.BufferCopyVersion or AblDataAnalyzer.FieldCopyVersion or AblDataAnalyzer.BufferAliasVersion or AblDataAnalyzer.ExplicitTempBufferVersion;
+        var copyContract = data.AdapterVersion is AblDataAnalyzer.BufferCopyVersion or AblDataAnalyzer.FieldCopyVersion or AblDataAnalyzer.BufferAliasVersion or AblDataAnalyzer.ExplicitTempBufferVersion or AblDataAnalyzer.CopyAssignVersion;
         var nodes = new Dictionary<string, DataLineageNode>(StringComparer.Ordinal); var edges = new Dictionary<string, DataLineageEdge>(StringComparer.Ordinal);
         var usedEvidence = new HashSet<string>(StringComparer.Ordinal);
         // The original-source viewer deliberately rejects derived evidence.
@@ -136,6 +136,17 @@ internal static partial class DataLineageProjection
                     nodes[AccessNode(from.Id)].EvidenceIds.Concat(nodes[AccessNode(to.Id)].EvidenceIds).Append(copy.EvidenceId),
                     [fields.Count == 0 ? "RECORD_COPY_ONLY_NO_FIELD_EXPANSION" : "EXPLICIT_TEMP_SCALAR_FIELDS_ONLY",
                         "NO_EXECUTION_OR_PERSISTENT_WRITE_PROOF"]);
+            }
+        if (data.AdapterVersion == AblDataAnalyzer.CopyAssignVersion)
+            foreach (var dependency in data.Graph.Dependencies.Where(d => d.Kind == "ExpressionDependency"))
+            {
+                var from = rawBindings[dependency.FromBindingId]; var to = rawBindings[dependency.ToBindingId];
+                var unit = s.DataUnits[to.UnitResultId]; var statement = unit.Analysis.Statements.Single(st => st.Id == to.StatementId);
+                if (statement.CopyAssignmentOf is not { } parent) continue;
+                Edge(AccessNode(from.Id), AccessNode(to.Id), "CopyAssignmentDependencyCandidate", dependency.Id,
+                    nodes[AccessNode(from.Id)].EvidenceIds.Concat(nodes[AccessNode(to.Id)].EvidenceIds).Append(unit.EvidenceByItem[parent]),
+                    nodes[AccessNode(from.Id)].Uncertainties.Concat(nodes[AccessNode(to.Id)].Uncertainties)
+                        .Append("EXPRESSION_NOT_EVALUATED").Append("NO_EXECUTION_OR_PERSISTENT_WRITE_PROOF"));
             }
         var valueNodes = values.Nodes.ToDictionary(n => (n.UnitResultId, n.LocalId));
         var associated = new HashSet<string>(StringComparer.Ordinal);

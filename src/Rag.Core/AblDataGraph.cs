@@ -39,8 +39,8 @@ internal static class AblDataGraphBuilder
                 var unknown = unit.Analysis.ContextUnknown || s.FormUnknown || s.ScopeId is null;
                 string? declarationEvidence = null;
                 string? targetDeclarationEvidence = null;
-                var copyContract = unit.AdapterVersion is AblDataAnalyzer.BufferCopyVersion or AblDataAnalyzer.FieldCopyVersion or AblDataAnalyzer.BufferAliasVersion or AblDataAnalyzer.ExplicitTempBufferVersion;
-                var aliasContract = unit.AdapterVersion is AblDataAnalyzer.BufferAliasVersion or AblDataAnalyzer.ExplicitTempBufferVersion;
+                var copyContract = unit.AdapterVersion is AblDataAnalyzer.BufferCopyVersion or AblDataAnalyzer.FieldCopyVersion or AblDataAnalyzer.BufferAliasVersion or AblDataAnalyzer.ExplicitTempBufferVersion or AblDataAnalyzer.CopyAssignVersion;
+                var aliasContract = unit.AdapterVersion is AblDataAnalyzer.BufferAliasVersion or AblDataAnalyzer.ExplicitTempBufferVersion or AblDataAnalyzer.CopyAssignVersion;
                 var databaseAlias = false;
                 var bufferAlias = false;
                 var contextReasons = splitContext ? new SortedSet<string>(StringComparer.Ordinal) : null;
@@ -102,7 +102,7 @@ internal static class AblDataGraphBuilder
                             var knownScope = structure.Analysis.Complete && alias.ScopeId == AblStructureAnalyzer.MainScope
                                 && !structure.Analysis.Routines.Any(r => r.Body is { } body && access.Location.ByteOffset >= body.ByteOffset && access.Location.ByteOffset < body.ByteOffset + body.ByteLength)
                                 && structureCodes.All(code => code is "STRUCT_TYPED_DATA_CONTEXT" or "STRUCT_SCHEMA_UNRESOLVED");
-                            var prior = unit.AdapterVersion == AblDataAnalyzer.ExplicitTempBufferVersion
+                            var prior = unit.AdapterVersion is AblDataAnalyzer.ExplicitTempBufferVersion or AblDataAnalyzer.CopyAssignVersion
                                 && structure.AdapterVersion is AblStructureAnalyzer.Version or AblStructureAnalyzer.FieldLikeVersion or AblStructureAnalyzer.PreviousV8Version && knownScope && targets.Count == 1
                                 && targets[0].Location.ByteOffset + targets[0].Location.ByteLength <= alias.Location.ByteOffset;
                             var record = access.Role is "ReadRecord" or "WriteRecord" or "CreateRecord" or "DeleteRecord";
@@ -184,7 +184,7 @@ internal static class AblDataGraphBuilder
             foreach (var group in bindings.Where(b => b.UnitResultId == unit.Id).GroupBy(b => b.StatementId))
             {
                 var copy = statements[group.Key];
-                if (unit.AdapterVersion is AblDataAnalyzer.BufferCopyVersion or AblDataAnalyzer.FieldCopyVersion or AblDataAnalyzer.BufferAliasVersion or AblDataAnalyzer.ExplicitTempBufferVersion && copy.Operation == "BufferCopy" && !copy.FormUnknown)
+                if (unit.AdapterVersion is AblDataAnalyzer.BufferCopyVersion or AblDataAnalyzer.FieldCopyVersion or AblDataAnalyzer.BufferAliasVersion or AblDataAnalyzer.ExplicitTempBufferVersion or AblDataAnalyzer.CopyAssignVersion && copy.Operation == "BufferCopy" && !copy.FormUnknown)
                 {
                     var input = group.Single(b => b.Role == "ReadRecord"); var target = group.Single(b => b.Role == "WriteRecord");
                     if (dependencies.Count >= limits.MaxDependencies) throw new AblDataBudgetException("Presupuesto de copias agotado.");
