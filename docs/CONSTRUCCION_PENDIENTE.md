@@ -17,6 +17,17 @@ implementar todo ABL ni convierte omisiones de un subconjunto en defectos.
 | 3 | F7-H6 retención/compactación | Aplicación puntual recuperable de metadatos redundantes SQLite; 0 versiones/archivos retirados. Publicar conserva historia/no clasificados; cita/figura históricas con ACL vigente. Promoción manual recuperable de generación compacta en el subconjunto acotado: puntero/recibo durable, barreras de escritores, lectores previos conservados, reversión con ACL actual y formato explícito que exige clientes actualizados. Retiene índice anterior y respaldo; ahorro neto declarado 0. No hay reemplazo de archivos abiertos. [Generaciones y límites](F7_GENERACIONES_SQLITE.md). | Pendientes política general, retirada segura de generaciones y ahorro neto, tratamiento de puntos de migración/reversión protegidos e índices fuera del corte de 32 MiB/200 versiones. No ampliar sin dependencias/referencias clasificadas y pruebas de fallo/concurrencia/recuperación. FTS5 rank=1, FK, MATCH, citas/figuras y continuidad tras reiniciar probados en fixture. No limpiar al arrancar. [Retención](F7_RETENCION_BIBLIOTECA.md) y [medición](F7_COMPACTACION_SQLITE.md). |
 | 4 | F2 brechas del subconjunto | Includes/macros generales, handles/dispatch, nombres construidos y propagación de valores/reaching definitions no están resueltos globalmente. Excepciones/transacciones lexicales no prueban efectos runtime; descubrimiento de un concepto de negocio no se demuestra con estructura/citas. | Priorizar el primer caso representativo anotado que falle; implementar un subconjunto contrastable o mantener desconocido con frontera y evidencia. No usar una traza como regla general ni exigir compilar todo corpus. [Límites RUN](F2_RUN_INCLUDES.md). |
 
+H6 incorpora una [revisión administrada de generaciones conservadas](F7_REVISION_GENERACIONES.md):
+activa, dependencias de recibo/reversión/respaldo, promociones registradas y artefactos
+sin clasificar. El registro de promociones conocidas se confirma con el puntero y
+conserva procedencia al revertir; no acredita historia completa ni lectores/citas
+externos. Revisar no escribe ni mueve archivos. El retiro a custodia sigue bloqueado:
+falta admisión y exclusión durable por generación en Web/CLI/MCP y clasificación
+de todas las referencias y puntos de recuperación. Ninguna generación se presenta
+como retirable, ni por antigüedad ni por ausencia momentánea de lectores.
+Espacio movido y ahorro neto: 0. El siguiente corte debe probar esa coordinación,
+interrupción/reinicio y restitución con ACL vigentes antes de habilitar movimientos.
+
 F7-H6 ya tiene una [sonda por fases](../tests/Rag.Manifest.Phases.Tests/README.md)
 que registra lectura, validación, las dos comparaciones y escritura/reemplazo,
 con mantenimiento, historial y diario reales del flujo sintético. Pasó 27 controles,

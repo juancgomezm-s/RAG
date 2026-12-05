@@ -11,7 +11,7 @@ static class GenerationSuite
     static bool Reject(Action action) { try { action(); return false; } catch (Exception e) when (e is IOException or InvalidOperationException or SqliteException or OperationCanceledException) { return true; } }
     static string Index(string root) => Path.Combine(root, "state/document-library/index/one.sqlite");
     static string Generation(string root, string id) => Path.Combine(root, "state/document-library/index/one.generations", id + ".sqlite");
-    static async Task<Workspace> Seed(string root)
+    internal static async Task<Workspace> Seed(string root)
     {
         Directory.CreateDirectory(Path.Combine(root, "input-one")); var file = Path.Combine(root, "input-one/record.txt");
         var core = new Workspace(Path.Combine(root, "state")); core.RegisterIndexedDocumentLibrary("one", Path.Combine(root, "input-one"));
@@ -98,7 +98,11 @@ static class GenerationSuite
             var key = JsonDocument.Parse(File.ReadAllText(Path.Combine(interrupted, "ready.json"))).RootElement.GetProperty("plan").GetString()!;
             var restart = new Workspace(Path.Combine(interrupted, "state")); var l = MigrationFixture.Library(restart);
             Check(phase + "-restart-observes-only-committed-generation", (l.IndexGeneration is not null) == (phase == "AfterPromotion"));
+            var review = restart.ReviewDocumentLibraryGenerations("one");
+            Check(phase + "-review-after-interruption-keeps-unknown-or-protected-generations", !review.CanRetire && review.Artifacts.All(x => !x.CanRetire)
+                && review.ActiveGeneration == l.IndexGeneration && (phase != "CandidateVerified" || review.Artifacts.Any(x => x.Classification == "Unclassified")));
             var receipt = restart.ApplyDocumentLibraryGeneration("one", key, true);
+            Check(phase + "-registry-commits-with-the-pointer-once", MigrationFixture.Library(restart).IndexGenerationJournal is { Count: 1 } registry && registry[0].Operation == receipt.Operation);
             Check(phase + "-retry-recovers-with-no-false-or-duplicate-success", MigrationFixture.Library(restart).IndexGeneration == receipt.Generation && restart.SearchDocumentLibraryLexical("one", new("ZX45", DocumentHybridMode.Lexical)).Search!.Hits.Count == 1 && (phase != "AfterPromotion" || receipt.Operation == l.IndexGeneration));
         }
         var badRoot = Path.Combine(output, "incomplete"); var bad = await Seed(badRoot); var badPlan = bad.PlanDocumentLibraryGeneration("one");

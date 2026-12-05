@@ -51,6 +51,10 @@ mantenimiento o cambio de contenido desplaza la reversión; una revocación exig
 revisar de nuevo el plan y sigue vigente al volver. Respaldo o generación anterior
 no verificables deshabilitan la reversión. No se restaura un workspace antiguo.
 
+La [revisión de generaciones conservadas](F7_REVISION_GENERACIONES.md) distingue
+dependencias conocidas y sin clasificar, con registro durable de recibos y sin
+ofrecer retiro. El registro no acredita lectores ni historia completa.
+
 Se conservan la generación anterior, la instantánea y candidatos abandonados por
 interrupción. No hay retirada automática ni limpieza al arrancar. La diferencia
 del tamaño del archivo activo no es ahorro neto: `NetReclaimedBytes=0`. El recibo

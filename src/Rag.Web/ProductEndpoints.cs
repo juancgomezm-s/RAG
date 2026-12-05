@@ -98,6 +98,7 @@ internal static class ProductEndpoints
     internal sealed record LibraryRetentionInput(string Library, int KeepHistoricalVersions = 1);
     internal sealed record LibraryCompactionInput(string Library);
     internal sealed record LibraryGenerationInput(string Library, string? PlanId = null, bool Confirm = false, string? Operation = null);
+    internal sealed record LibraryGenerationReviewInput(string Library, string? ReviewId = null);
     internal sealed record LibraryRetentionActionInput(string Library, int KeepHistoricalVersions = 1,
         string? PlanId = null, bool Confirm = false, string? Operation = null);
     public static void Map(WebApplication app, ProductContext ctx)
@@ -128,6 +129,17 @@ internal static class ProductEndpoints
             finally { ctx.Gate.Release(); }
         }
 
+        app.MapPost("/api/library-compaction/generation/review", async (HttpContext http) =>
+        {
+            if (!ctx.IsAdmin(http)) return Forbidden("Sólo administración revisa generaciones.");
+            var (input, problem) = await Read<LibraryGenerationReviewInput>(http); if (problem is not null) return problem;
+            return await Exclusive(http, token =>
+            {
+                try { return Task.FromResult(ctx.IsAdmin(http) ? Results.Ok(workbench.LibraryGenerationReview(input!.Library, input.ReviewId, token)) : Forbidden("Acceso no disponible.")); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or KeyNotFoundException)
+                { return Task.FromResult<IResult>(Results.Conflict(new { error = "No se verificó esta revisión. Actualiza el inventario; no se movió ningún archivo." })); }
+            });
+        });
         foreach (var generationAction in new[] { "plan", "apply", "rollback" })
         {
             var action = generationAction;

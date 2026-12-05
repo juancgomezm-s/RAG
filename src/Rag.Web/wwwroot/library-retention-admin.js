@@ -13,6 +13,7 @@ async function renderLibraryRetentionAdmin(root) {
   renderLibraryRetentionIndexAction(root, keep);
   renderLibraryCompactionPreview(root);
   renderLibraryGenerationAdmin(root);
+  renderLibraryGenerationReview(root);
   let busy = false;
   review.addEventListener("click", async () => {
     if (busy) return;
@@ -71,6 +72,34 @@ function renderLibraryCompactionPreview(root) {
     } catch (error) { detail.replaceChildren(); status.textContent = error.message; }
     finally { busy = false; button.removeAttribute("aria-disabled"); }
   });
+}
+
+function renderLibraryGenerationReview(root) {
+  const el = (tag, text) => { const n = document.createElement(tag); if (text !== undefined) n.textContent = text; return n; };
+  const panel = el("section"); panel.id = "library-generation-review";
+  const load = el("button", "Revisar generaciones conservadas"), verify = el("button", "Verificar revisión guardada"); load.type = verify.type = "button";
+  const detail = el("div"), status = el("p"); status.setAttribute("role", "status");
+  panel.append(el("h3", "Generaciones conservadas y protecciones"), el("p", "Sólo revisión. No mueve ni elimina índices, WAL, respaldos, originales o figuras. Ninguna generación se declara retirable por antigüedad o por una sonda de lectores."), load, verify, detail, status); root.append(panel);
+  let saved = null, busy = false; const sync = () => { load.disabled = busy; verify.disabled = busy || !saved; }; sync();
+  async function review(checkSaved) {
+    if (busy || checkSaved && !saved) return; busy = true; sync(); status.textContent = "Revisando el estado y archivos conservados.";
+    try {
+      const configured = await fetch("/api/library-migration", { cache: "no-store" }); if (!configured.ok) throw Error("Mantenimiento no disponible."); const c = await configured.json(); if (!c.configured || !c.writable) throw Error("Mantenimiento no disponible en este host.");
+      const response = await fetch("/api/library-compaction/generation/review", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ library: c.status.library, reviewId: checkSaved ? saved : null }) });
+      if (!response.ok) throw Error("La revisión no se pudo confirmar o quedó obsoleta. Revisa de nuevo; no se movió nada.");
+      const value = await response.json(); saved = value.reviewId; detail.replaceChildren();
+      detail.append(el("p", `Biblioteca ${value.library}, revisión ${value.stateRevision}. Generación activa: ${value.activeGeneration ?? "original"}. Inventario ${value.inventoryComplete ? "observado" : "parcial"}; ${value.registeredOperations} promociones en el registro durable. El registro no acredita historia completa.`));
+      detail.append(el("p", `Tamaño del último candidato al crearlo: ${value.candidateBytes ?? "no disponible"} bytes. Espacio movido: ${value.movedBytes} bytes. Ahorro neto: ${value.netReclaimedBytes} bytes.`));
+      for (const reason of value.blockers) detail.append(el("p", reason));
+      const table = el("table"); table.className = "doc-table"; table.append(el("caption", "Artefactos conservados; ninguna autorización de retiro")); const head = el("tr");
+      for (const title of ["Generación / archivo", "Clasificación", "Bytes observados", "Protecciones"]) { const cell = el("th", title); cell.scope = "col"; head.append(cell); } const thead = el("thead"); thead.append(head); table.append(thead);
+      const names = { Active: "Activa", RecoveryDependency: "Dependencia de reversión/respaldo", RegisteredRetained: "Promoción registrada; conservar", Unclassified: "Sin clasificar; conservar" }, kinds = { Index: "índice", WAL: "WAL", SHM: "SHM", Backup: "respaldo", Unclassified: "artefacto no clasificado" }, body = el("tbody");
+      for (const item of value.artifacts) { const row = el("tr"); row.append(el("td", `${item.generation ?? "original o sin identidad verificada"} · ${kinds[item.kind] ?? "desconocido"}`), el("td", names[item.classification] ?? "Sin clasificar; conservar"), el("td", item.bytes == null ? "No verificables" : String(item.bytes)), el("td", item.protections.join(" "))); body.append(row); } table.append(body); const scroll = el("div"); scroll.style.overflowX = "auto"; scroll.append(table); detail.append(scroll);
+      status.textContent = "Revisión lista. Retiro bloqueado; no se movió ningún archivo.";
+    } catch (error) { saved = null; detail.replaceChildren(); status.textContent = error.message; }
+    finally { busy = false; sync(); }
+  }
+  load.addEventListener("click", () => void review(false)); verify.addEventListener("click", () => void review(true));
 }
 
 function renderLibraryGenerationAdmin(root) {

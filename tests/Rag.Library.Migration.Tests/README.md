@@ -29,6 +29,7 @@ node tests/Rag.Library.Migration.Tests/edge.cjs artifacts/compactacion-edge-nuev
 
 # Promoción durable por puntero, conservando todos los archivos anteriores:
 dotnet artifacts/bin/Rag.Library.Migration.Tests/Release/net10.0/Rag.IntegrationTests.dll generation artifacts/generacion-core-nueva
+dotnet artifacts/bin/Rag.Library.Migration.Tests/Release/net10.0/Rag.IntegrationTests.dll generation-review artifacts/revision-generaciones-core-nueva
 node tests/Rag.Library.Migration.Tests/edge.cjs artifacts/generacion-edge-nueva "$env:RAG_DOCLING_PYTHON" generation
 ```
 
@@ -71,6 +72,17 @@ reinicia, abre cita/figura históricas y revierte tras revocar; no reemplaza arc
 La preparación sintética `generation-fragment` requiere el marcador del fixture.
 La suite de autenticación prueba los tres endpoints de generación además de los
 anteriores. [Formato, compatibilidad y cuotas](../../docs/F7_GENERACIONES_SQLITE.md).
+
+`generation-review` cubre inventario sin mutaciones de estado/índice/WAL, huella
+y revisión obsoletas, homónimos de identificadores lógicos, archivos desconocidos,
+registro durable y compatible con estado anterior sin diario, recibos duplicados
+o inconsistentes, reversión, cita histórica y revocación. El modo `generation`
+comprueba además que el registro se confirma una vez junto al puntero tras terminar
+hijos de ensayo antes/después del commit. Edge verifica el nuevo panel por teclado,
+sin botón de retiro, reinicio y revisión obsoleta. Auth prueba también `/review`,
+roles, mismo origen, rechazo de ruta del cliente y ausencia de `/retire`.
+No mide lectores detectados ni declara elegibilidad para mover archivos.
+[Contrato y bloqueo operativo](../../docs/F7_REVISION_GENERACIONES.md).
 
 Los servidores/navegadores de ensayo se cierran. Los resultados, respaldos y capturas son locales y deben permanecer fuera de Git/instaladores. Se excluyen 5078, 5079 y 5197. Contrato, límites y diferencias respecto a recuperación integral: [documentación](../../docs/F7_MIGRACION_BIBLIOTECA.md).
 

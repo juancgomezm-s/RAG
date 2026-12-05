@@ -106,6 +106,9 @@ async function stop(p){if(p&&p.exitCode===null){p.kill();await new Promise(r=>p.
   const generationPanel="document.querySelector('#library-index-generation')";let generationOperation,generationUndo;
   async function reviewGeneration(){await cdp('Page.navigate',{url:origin+'/admin.html#library-index-generation'});await until(`${generationPanel}?.querySelector('button')`);await press('Revisar generación compacta');await until(`${generationPanel}.innerText.includes('Plan de generación revisado')`);}
   async function generationTick(n){await ev(`${generationPanel}.querySelectorAll('input')[${n}].focus();true`);await cdp('Input.dispatchKeyEvent',{type:'keyDown',key:' ',code:'Space',windowsVirtualKeyCode:32});await cdp('Input.dispatchKeyEvent',{type:'keyUp',key:' ',code:'Space',windowsVirtualKeyCode:32});}
+  const inventoryPanel="document.querySelector('#library-generation-review')";
+  async function inventory(){await cdp('Page.navigate',{url:origin+'/admin.html#library-generation-review'});await until(`${inventoryPanel}?.querySelector('button')`);await press('Revisar generaciones conservadas');await until(`${inventoryPanel}.innerText.includes('Revisión lista.')`);}
+  function indexBytes(){const folder=path.join(root,'state/document-library/index');const walk=p=>fs.readdirSync(p,{withFileTypes:true}).flatMap(e=>e.isDirectory()?walk(path.join(p,e.name)):[[path.relative(folder,path.join(p,e.name)),hash(fs.readFileSync(path.join(p,e.name)))]]);return JSON.stringify([hash(fs.readFileSync(path.join(root,'state/workspace.json'))),walk(folder)]);}
   await stop(host);
   if(storage==='generation')await run('dotnet',[path.join(repo,'artifacts/bin/Rag.Library.Migration.Tests/Release/net10.0/Rag.IntegrationTests.dll'),'generation-fragment',root]);
   if(storage==='compaction'){
@@ -116,6 +119,9 @@ async function stop(p){if(p&&p.exitCode===null){p.kill();await new Promise(r=>p.
   }
   await launch('admin');
   if(storage==='generation'){
+   const bytesBefore=indexBytes();await inventory();check('inventory-review-does-not-change-workspace-index-or-WAL',indexBytes()===bytesBefore);
+   check('inventory-blocks-retirement-and-explains-missing-reader-coordination',await ev(`${inventoryPanel}.innerText.includes('Retiro bloqueado')&&${inventoryPanel}.innerText.includes('Web, CLI y MCP')&&![...${inventoryPanel}.querySelectorAll('button')].some(b=>/retirar|mover|eliminar/i.test(b.textContent))`));
+   await api('/api/documents/'+published.resourceId+'/visibility',{visible:false});await api('/api/documents/'+published.resourceId+'/visibility',{visible:true});await press('Verificar revisión guardada');await until(`${inventoryPanel}.innerText.includes('quedó obsoleta')`);check('inventory-stale-review-is-visible-and-not-success',await ev(`!${inventoryPanel}.querySelector('tbody')&&${inventoryPanel}.innerText.includes('no se movió nada')`));
    await reviewGeneration();check('generation-needs-separate-compatibility-confirmation',await ev(`[...${generationPanel}.querySelectorAll('button')].find(b=>b.textContent==='Promover generación').disabled&&${generationPanel}.innerText.includes('clientes RAG/MCP compatibles')`));
    await api('/api/documents/'+published.resourceId+'/visibility',{visible:false});await api('/api/documents/'+published.resourceId+'/visibility',{visible:true});await generationTick(0);await press('Promover generación');await until(`${generationPanel}.innerText.includes('No se confirmó el cambio')`);check('stale-generation-plan-rejected-in-UI',true);
    await reviewGeneration();const selected=(await api('/api/library-compaction/generation/plan',{library:'one'})).value;await generationTick(0);await press('Promover generación');await until(`${generationPanel}.innerText.includes('Generación promovida.')`);
@@ -124,6 +130,10 @@ async function stop(p){if(p&&p.exitCode===null){p.kill();await new Promise(r=>p.
    const replay=await api('/api/library-compaction/generation/apply',{library:'one',planId:selected.planId,confirm:true});check('generation-replay-does-not-create-another-operation',replay.status===200&&replay.value.operation===generationOperation);
    await ev(`${generationPanel}.querySelector('h3').scrollIntoView({block:'start'});true`);fs.writeFileSync(path.join(out,'generation-promoted.png'),Buffer.from((await cdp('Page.captureScreenshot',{format:'png'})).data,'base64'));
    await stop(host);await launch('admin');check('restart-selects-durable-generation',(await api('/api/library-compaction/generation/plan',{library:'one'})).value.generation===generationOperation);
+   await inventory();const observed=(await api('/api/library-compaction/generation/review',{library:'one'})).value;
+   check('inventory-classifies-active-rollback-and-backup-after-restart',observed.registeredOperations===1&&observed.artifacts.some(a=>a.classification==='Active')&&observed.artifacts.some(a=>a.classification==='RecoveryDependency'&&a.kind==='Backup')&&!observed.canRetire&&observed.movedBytes===0&&observed.netReclaimedBytes===0);
+   check('inventory-table-shows-protections-and-separated-byte-units',await ev(`${inventoryPanel}.innerText.includes('Dependencia de reversión/respaldo')&&${inventoryPanel}.innerText.includes('Espacio movido: 0 bytes')&&${inventoryPanel}.innerText.includes('último candidato al crearlo')`));
+   await ev(`${inventoryPanel}.querySelector('h3').scrollIntoView({block:'start'});true`);fs.writeFileSync(path.join(out,'generation-inventory.png'),Buffer.from((await cdp('Page.captureScreenshot',{format:'png'})).data,'base64'));
   }
   await openSaved();
   check('cold-session-renders-actual-old-image-and-page',await ev(`document.querySelector('.ask-thread img').src===${JSON.stringify(before.src)}&&document.querySelector('.ask-thread').innerText.includes('ZX30')&&document.querySelector('.ask-thread').innerText.includes('página 2')&&!document.querySelector('.ask-thread').innerText.includes('ZX45')`));
@@ -148,7 +158,7 @@ async function stop(p){if(p&&p.exitCode===null){p.kill();await new Promise(r=>p.
    check('reader-denied-compaction-preview',(await api('/api/library-compaction/preview',{library:'one'})).status===403);check('reader-does-not-see-compaction-controls',await ev("!document.querySelector('#library-compaction-preview')"));
   }
   if(storage==='generation'){
-   await stop(host);await launch('reader');await cdp('Page.navigate',{url:origin+'/admin.html'});await until('!!window.ragProduct');await ev('(async()=>!!(await window.ragProduct))()');for(const action of ['plan','apply','rollback'])check('reader-denied-generation-'+action,(await api('/api/library-compaction/generation/'+action,{library:'one'})).status===403);check('reader-has-no-generation-controls',await ev("!document.querySelector('#library-index-generation')"));
+   await stop(host);await launch('reader');await cdp('Page.navigate',{url:origin+'/admin.html'});await until('!!window.ragProduct');await ev('(async()=>!!(await window.ragProduct))()');for(const action of ['plan','apply','rollback','review'])check('reader-denied-generation-'+action,(await api('/api/library-compaction/generation/'+action,{library:'one'})).status===403);check('reader-has-no-generation-controls',await ev("!document.querySelector('#library-index-generation')&&!document.querySelector('#library-generation-review')"));
   }
   write('result.json',{passed:checks.length,browser:await cdp('Browser.getVersion'),origin,viewport:{width:1440,height:1000},synthetic:true,sqlite:true,compactionRehearsal:storage==='compaction',generationPromotedAndRolledBack:storage==='generation',candidateInstalled:false,physicalFilesReplaced:false,operationalSwapVerified:false,productionRoutes:true,reducedHost:true,owned});return;
  }

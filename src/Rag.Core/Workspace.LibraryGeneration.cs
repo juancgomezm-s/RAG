@@ -16,17 +16,36 @@ public sealed partial class Workspace
     {
         Wire.Require(l.IndexGeneration is null || Guid.TryParseExact(l.IndexGeneration, "N", out _) && l.Storage == LibraryGenerationStorage, "Puntero de generación inválido.");
         Wire.Require(l.Storage != LibraryGenerationStorage || l.IndexGeneration is not null, "Falta la generación seleccionada.");
+        if (l.IndexGenerationJournal is { } journal)
+        {
+            Wire.Require(journal.Count is > 0 and <= 64 && journal.Select(x => x.Operation).Distinct(StringComparer.Ordinal).Count() == journal.Count,
+                "Registro de generaciones inválido.");
+            foreach (var entry in journal) ValidateLibraryGenerationReceipt(entry);
+            Wire.Require(l.IndexCompaction is { } latest && Wire.Encode(journal.Last()) == Wire.Encode(latest), "Registro y recibo actual incompatibles.");
+        }
         if (l.IndexCompaction is not { } r) { Wire.Require(l.IndexGeneration is null, "Generación sin recibo."); return; }
+        ValidateLibraryGenerationReceipt(r);
+        Wire.Require(IsIndexedLibrary(l) && l.IndexGeneration == (r.State == "Promoted" ? r.Generation : r.PreviousGeneration), "Puntero y recibo incompatibles.");
+    }
+    private static void ValidateLibraryGenerationReceipt(LibraryGenerationReceipt r)
+    {
         Wire.Require(Guid.TryParseExact(r.Operation, "N", out _) && r.Generation == r.Operation
             && (r.PreviousGeneration is null || Guid.TryParseExact(r.PreviousGeneration, "N", out _) && r.PreviousGeneration != r.Generation)
             && new[] { r.PlanId, r.Digest, r.Match, r.Guard, r.BackupSha256, r.CandidateSha256 }.All(LibraryDigest)
-            && r.State is "Promoted" or "RolledBack" && IsIndexedLibrary(l)
+            && r.State is "Promoted" or "RolledBack"
             && r.SnapshotBytes is > 0 and <= 32L * 1024 * 1024 && r.CandidateBytes is > 0 and <= 32L * 1024 * 1024
-            && r.BeforeObservedBytes >= 0 && r.PreparedObservedBytes >= 0
-            && l.IndexGeneration == (r.State == "Promoted" ? r.Generation : r.PreviousGeneration), "Recibo de generación incompatible.");
+            && r.BeforeObservedBytes >= 0 && r.PreparedObservedBytes >= 0, "Recibo de generación incompatible.");
+    }
+    private static List<LibraryGenerationReceipt> RecordLibraryGeneration(DocumentLibraryState l, LibraryGenerationReceipt receipt)
+    {
+        var journal = l.IndexGenerationJournal?.ToList() ?? [];
+        if (l.IndexGenerationJournal is null && l.IndexCompaction is { } known && known.Operation != receipt.Operation) journal.Add(known);
+        if (journal.LastOrDefault()?.Operation == receipt.Operation) journal[^1] = receipt;
+        else { Wire.Require(journal.Count < 64, "Registro de generaciones fuera del corte; se conserva todo."); journal.Add(receipt); }
+        return journal;
     }
     private static string GenerationGuard(DocumentLibraryState l) => Wire.Hash(Wire.Encode(l with
-    { IndexGeneration = null, IndexCompaction = null, Storage = LibraryIndexStorage, Revoked = [], ReadAudiences = null, AccessRevision = 0 }));
+    { IndexGeneration = null, IndexCompaction = null, IndexGenerationJournal = null, Storage = LibraryIndexStorage, Revoked = [], ReadAudiences = null, AccessRevision = 0 }));
     private List<string> GenerationBlockers(DocumentLibraryState l)
     {
         var b = new List<string>();
@@ -107,7 +126,7 @@ public sealed partial class Workspace
             ct.ThrowIfCancellationRequested();
             Wire.Require(s.Revision == selected.Revision && Wire.Encode(RequireLibrary(s, id)) == Wire.Encode(l), "El estado cambió antes de promover.");
             Wire.Require(LibraryIndexStore.GenerationFileSha(candidate) == receipt.CandidateSha256, "El archivo candidato cambió; no se promueve.");
-            return s.DocumentLibraries![id] = l with { Storage = LibraryGenerationStorage, IndexGeneration = operation, IndexCompaction = receipt };
+            return s.DocumentLibraries![id] = l with { Storage = LibraryGenerationStorage, IndexGeneration = operation, IndexCompaction = receipt, IndexGenerationJournal = RecordLibraryGeneration(l, receipt) };
         });
         LibraryGenerationCheckpoint?.Invoke("AfterPromotion"); return receipt;
     }
@@ -128,7 +147,7 @@ public sealed partial class Workspace
         Wire.Require(LibraryIndexStore.GenerationFileSha(GenerationBackupPath(id, operation)) == r.BackupSha256, "Respaldo no verificable.");
         ct.ThrowIfCancellationRequested(); LibraryGenerationCheckpoint?.Invoke("BeforeRollbackPromotion");
         var restored = r with { State = "RolledBack" };
-        _store.Update(s => { ct.ThrowIfCancellationRequested(); Wire.Require(s.Revision == selected.Revision && Wire.Encode(RequireLibrary(s, id)) == Wire.Encode(l), "El acceso o estado cambió antes de revertir."); return s.DocumentLibraries![id] = previous with { IndexCompaction = restored }; });
+        _store.Update(s => { ct.ThrowIfCancellationRequested(); Wire.Require(s.Revision == selected.Revision && Wire.Encode(RequireLibrary(s, id)) == Wire.Encode(l), "El acceso o estado cambió antes de revertir."); return s.DocumentLibraries![id] = previous with { IndexCompaction = restored, IndexGenerationJournal = RecordLibraryGeneration(l, restored) }; });
         LibraryGenerationCheckpoint?.Invoke("AfterRollbackPromotion"); return restored;
     }
 }
