@@ -60,6 +60,11 @@ El siguiente corte de memoria requiere una captura representativa con margen
 operativo que distinga objetos vivos, buffers del pool y fases acumuladas antes
 de elegir una corrección. La sonda queda preparada; no se repiten20k/50k mientras
 puedan desplazar inferencia. Se conservan15k verificados y pendientes20k/50k.
+La [ventana completa de la sonda](../tests/Rag.Manifest.Phases.Tests/README.md)
+ya cubre plan, registro y primer lote de embeddings nuevos, con ambos almacenes
+y sondeo del arnés separados y eventos por streaming. Las muestras 128→160 y
+512→640 pasan con historia/mantenimiento/diario reales de fixture; no acreditan
+el objeto dominante de 20k ni una optimización. [Medidas y frontera](F7_H6_CAPACIDAD.md).
 La migración administrada del formato intermedio ya no es un pendiente de
 construcción. Medidas y límites: [capacidad SQLite](F7_H6_CAPACIDAD.md).
 

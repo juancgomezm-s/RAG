@@ -611,3 +611,62 @@ cambios de UI o despliegue. El recibo local y los JSON por fase están en
 con rutas locales en Main. El bloqueo restante es una muestra que demuestre
 retención dominante con margen operativo, no la falta de instrumentación.
 **Siguen 15k verificados;20k/50k pendientes y F7-H6 parcial.**
+
+### Ventana completa y observación acotada (5 de diciembre)
+
+Sobre Main `af525d7`, se amplía sólo el arnés, no el algoritmo del producto.
+La sonda anterior arrancaba en BeforeSync y observaba un WorkspaceStore; la Web
+tiene otro en LocalWorkbench. El modo `--full-window` observa ambos desde el
+plan hasta la entrada del primer lote documental nuevo. Distingue solicitud,
+trabajador y el sondeo del arnés a 20 ms, que no reproduce la frecuencia de la UI.
+Los eventos se escriben por streaming con buffer 64 KiB y máximo 50.000 eventos,
+sin retener la lista de muestras en el heap observado. No se fuerza GC.
+
+Dos muestras del mismo código/protocolo: tres publicaciones iniciales, dos pruebas
+históricas, vectorizador determinista de 1.024 dimensiones; después se añade un
+cuarto y cambia un octavo. La primera ventana cancela al productor antes del
+reemplazo. El reintento explícito se mide hasta el primer embedding nuevo y luego
+se completa para verificar el estado. No son un antes/después de una optimización.
+
+| Muestra | Estado inicial / BeforeSync (bytes) | Mantenimiento antes de Sync | Pico privado ventana cancelada / reintento (MiB) |
+| --- | ---: | --- | ---: |
+| 128→160 | 389.579 / 449.438 | 160 documentos, 161 eventos; diario Running | 90,76 / 88,98 |
+| 512→640 | 1.538.179 / 1.778.082 | 640 documentos, 641 eventos; diario Running | 214,45 / 262,27 |
+
+En la muestra 512, ventanas de 5,739 s y 13,654 s, con 1.076.213.304 y
+2.778.786.272 bytes **asignados acumulados de proceso**, respectivamente. Esos
+2,59 GiB asignados no son el pico privado de 262,27 MiB ni el objeto retenido
+de la corrida 20k. La lectura agregada del plan/solicitud asigna 100,82 MiB en
+12 llamadas y la del trabajador 108,29 MiB en otras 12 en la primera ventana;
+sus validaciones anidadas asignan 37,11 y 38,26 MiB (no sumarlas otra vez).
+Las dos comparaciones completas asignan 2,38 MiB cada una. Snapshot y
+envoltura/flush del trabajador asignan en total por fase 3,98 y 15,61 MiB en
+tres llamadas. El sondeo del arnés registra sus propias lecturas aparte.
+
+Estos datos demuestran trabajo acumulado y cobertura de la ventana que faltaba,
+**no un dominador de objetos vivos ni la causa del pico 2,742 GiB de 20k**.
+No se modifica validación, comparación, persistencia, formatos, caché o ACL.
+Las muestras tienen el mismo tipo de estructuras mediante el flujo real, pero
+no acreditan toda la distribución/densidad de historial del ensayo grande.
+
+En 512, el máximo GC comprometido observado dentro del reintento fue
+252.436.480 bytes; heap estimado 233.891.912 bytes; residente muestreado
+331.091.968 bytes. Son magnitudes separadas. Mínimo físico libre observado
+en ambas ventanas: 4.306 MiB. La observación asignó 18.522.848 bytes en la corrida;
+sus costes y los del arnés siguen incluidos. Guardas originales: arranque
+2.816 MiB libres, parar por menos de 2.304 MiB, privados >384 MiB o cinco minutos,
+comprobación cada 500 ms. No se activaron; no se tocaron otros procesos para ganar RAM.
+
+Pasaron 32 controles por muestra completa y 27 del modo anterior en 32→40.
+Un lector hijo abre la cita previa durante BeforeSync y comprueba rechazo de
+un segundo productor; otros hijos verifican cancelación y revocación al reiniciar.
+Se conserva manifestación/ACL, sólo se vectoriza lo añadido/cambiado y una cita
+de bytes modificados se rechaza. No se ejecutaron Edge/HTTP ni inferencia real.
+Recibo local: `artifacts/manifest-full-window-20261205/RECIBO.md`; comandos y
+contrato del analizador en la [sonda](../tests/Rag.Manifest.Phases.Tests/README.md).
+
+Para retomar: preservar las guardas y el fixture descrito, usar el modo completo
+para localizar una ventana repetible de retención, y sólo entonces capturar los
+objetos/raíces con herramientas ya disponibles en una ventana operativa autorizada.
+No elevar las cotas ni escalar por extrapolación de estas dos muestras.
+**15k sigue siendo la escala verificada; 20k/50k y el dominador siguen pendientes.**

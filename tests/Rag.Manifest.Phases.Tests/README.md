@@ -61,3 +61,50 @@ documentos, reutilización de los no modificados y ACL también en un proceso
 nuevo. `checks.json`/`result.json` separan controles de las mediciones. Una corrida
 pequeña que pase no acredita 20k/50k ni identifica por sí sola el objeto dominante
 de una corrida distinta.
+
+## Ventana completa previa a embeddings
+
+El modo original anterior sigue disponible. El modo explícito `--full-window`
+admite 32–512 documentos iniciales, con **las mismas guardas de RAM/tiempo**.
+No aumenta la capacidad acreditada de la biblioteca ni invita a repetir 20k/50k.
+Ejecutar primero la muestra pequeña y sólo la de 512 si queda margen:
+
+```powershell
+dotnet artifacts/bin/Rag.Manifest.Phases.Tests/Release/net10.0/Rag.IntegrationTests.dll artifacts/fases-completas-128 128 --full-window
+node tests/Rag.Manifest.Phases.Tests/analyze.mjs artifacts/fases-completas-128
+
+dotnet artifacts/bin/Rag.Manifest.Phases.Tests/Release/net10.0/Rag.IntegrationTests.dll artifacts/fases-completas-512 512 --full-window
+node tests/Rag.Manifest.Phases.Tests/analyze.mjs artifacts/fases-completas-512
+node tests/Rag.Manifest.Phases.Tests/analyze.test.mjs artifacts/analizador-control-nuevo
+```
+
+La ventana empieza **antes de ProductPlanView**, observa por separado el
+WorkspaceStore de LocalWorkbench y el de su Workspace, y anota los checkpoints
+de registro/sincronización. La primera termina al cancelar antes de reemplazar;
+la segunda llega hasta la entrada del primer lote nuevo de embeddings, antes de
+contabilizarlo. Después se completa la publicación para comprobar integridad,
+reutilización y ACL. Los stores scratch de extracción y otros trabajos no tienen
+eventos individuales; su coste concurrente sí puede aparecer en los totales.
+
+Un AsyncLocal etiqueta solicitud, trabajador y `harness.poll`: el sondeo del
+arnés cada 20 ms puede provocar lecturas repetidas y **no representa la frecuencia
+del cliente Web**. No atribuir sus asignaciones al publicador ni cambiar el producto
+para optimizar ese sondeo. El resumen agrupa cada almacén/lane/fase, cuenta llamadas
+y separa ventanas completas de fases anidadas. Las asignaciones de hilo dentro
+de una fase síncrona y las acumuladas de proceso en una ventana son métricas distintas.
+No sumar agregados con subfases o ventanas; tampoco sus picos.
+
+Los eventos se escriben como JSONL con buffer de 64 KiB, sin mantener una lista
+de objetos/strings por evento en el heap medido. Hay además una cota de 50.000
+eventos: alcanzarla detiene la corrida con resultado incompleto, nunca Passed.
+El coste de serializar/observar sigue incluido y se informa por separado. El
+analizador carga eventos **después** de terminar el proceso medido; no es parte
+de ese consumo. Acepta también el formato samples.json de la sonda anterior.
+
+En BeforeSync un hijo independiente abre la cita de la publicación previa y
+comprueba que otro productor es rechazado; no modifica los bytes del estado.
+Otros dos hijos verifican cancelación persistida y revocación posterior. Se
+registran PIDs y memoria puntual de cada hijo, que no se suman al pico del padre.
+No hay Edge, HTTP ni reinicio de host Web en esta sonda. El analizador rechaza
+resultados incompletos; sus fixtures de contrato prueban picos intermedios,
+etiquetas superpuestas, ventana entre lanes y compatibilidad del formato anterior.
