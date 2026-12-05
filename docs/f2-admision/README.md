@@ -15,6 +15,10 @@ presupuesto y paradas pendientes. `F2_PREPARACION_CORPUS_TAS_20261118.md:59`
 prohíbe inventar un umbral para completar el expediente. No se recuperó en esos
 documentos la ficha numérica anterior: transcribirla queda pendiente de localizar
 su acta/mensaje exacto. **Vacío aquí no significa que nunca se propusiera un valor.**
+El [único pase acotado de recuperación](BUSQUEDA_D4.md) no recuperó esa tabla.
+No se exige seguir buscándola: el revisor puede proponer explícitamente un **nuevo
+D4**, identificado como nuevo, completar esta ficha y obtener acuerdo de Juan y
+custodio/revisor **antes** del ensayo. No es reconstrucción ni aprobación del anterior.
 No se reemplazan propuestas previas ni se convierten límites del software en D4.
 El antecedente de coordinación sí identifica **2.000 como techo técnico, no
 volumen prometido**: 24 h / 2.000 serían unos 43 s por caso. Es un cálculo
@@ -25,7 +29,7 @@ y la ficha numérica previa siguen sin acreditar en las fuentes recuperadas.
 | --- | --- | --- |
 | Correspondencia | Contrato `hypothesis-evaluation/1`; una referencia por coincidencia y dimensión, duplicados separados, cita de soporte obligatoria | Matching semántico: granularidad, equivalencia de condiciones/excepciones, variantes válidas y exclusiones, acordados antes del ensayo |
 | Dimensiones | Rule, Condition, Effect, Exception, Scope, Validity, Evidence | Denominador de referencia por dimensión; Evidence mide sustento por afirmación, sin recall de reglas |
-| Precisión / recuperación | Fórmulas existentes, sin modificarlas | MinimumPrecision / MinimumRecall por dimensión; recuperar primero la D4 previa |
+| Precisión / recuperación | Fórmulas existentes, sin modificarlas | MinimumPrecision / MinimumRecall por dimensión; original verificable o nueva propuesta D4 explícita |
 | Mínimo adjudicable | Campo MinimumAdjudicated existente | Valor por dimensión; no reducirlo después por pocos casos o fallos |
 | Volumen / presupuesto | Se fija antes; no promete procesar un techo técnico | Corte representativo revisable, estimación de revisión, tiempo/recursos, intentos, paradas y responsables; sin cifra nueva |
 | Continuar / corregir / detener | Decisión de Juan basada en evidencia y revisión | Regla previa y autoridad para cada salida; sin convertir TargetsMet en aceptación F2 |
@@ -81,7 +85,7 @@ y la repetición deben estar en el protocolo acordado, sin reescribir resultados
   faltantes/conflictos explícitos. Archivo `.df` no equivale por sí solo a BD efectiva.
 - [ ] Custodia/referencia independiente separada y congelada; desarrollo y confirmación
   distintos. Ausencia de bytes compartidos no prueba independencia.
-- [ ] D4 localizado, transcrito sin cambiarlo y aprobado antes de salidas; mínimos,
+- [ ] D4 original verificado o nuevo D4 explícito, aprobado antes de salidas; mínimos,
   matching, presupuesto, paradas, versiones y repetición completos.
 - [ ] Estado de ensayo existente y campaña/protocolos vigentes; ninguna plantilla
   vacía se presenta como expediente admitido. Sin medición ni ejecución ABL en seco.
