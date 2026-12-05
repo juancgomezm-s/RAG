@@ -24,6 +24,7 @@ static partial class MigrationSuite
    using var anonymous=new HttpClient{BaseAddress=new(origin)};
    Check("anonymous-cannot-read-migration",(await anonymous.GetAsync("/api/library-migration")).StatusCode==HttpStatusCode.Unauthorized);
    foreach(var entry in new[]{("reader",reader),("contributor",contributor)}){
+    Check(entry.Item1+"-cannot-preview-retention",(await entry.Item2.PostAsJsonAsync("/api/library-retention/preview",new{library="one"})).StatusCode==HttpStatusCode.Forbidden);
     Check(entry.Item1+"-cannot-read-migration",(await entry.Item2.GetAsync("/api/library-migration")).StatusCode==HttpStatusCode.Forbidden);
     foreach(var suffix in new[]{"/preview","/apply","/rollback/preview","/rollback/apply"})Check(entry.Item1+"-denied-"+suffix,(await entry.Item2.PostAsJsonAsync("/api/library-migration"+suffix,new{library="one",confirm=true})).StatusCode==HttpStatusCode.Forbidden);
    }
@@ -31,6 +32,13 @@ static partial class MigrationSuite
    Check("API-preview-no-secret-paths",!(await view.Content.ReadAsStringAsync()).Contains(root));
    Check("unknown-client-state-rejected",(await admin.PostAsJsonAsync("/api/library-migration/apply",new{library="one",previewId=preview!.PreviewId,confirm=true,destination="client-controlled"})).StatusCode==HttpStatusCode.BadRequest);
    Check("explicit-confirmation-required-in-API",(await admin.PostAsJsonAsync("/api/library-migration/apply",new{library="one",previewId=preview!.PreviewId})).StatusCode==HttpStatusCode.BadRequest);
+   Check("Windows-admin-can-preview-retention",(await admin.PostAsJsonAsync("/api/library-retention/preview",new{library="one",keepHistoricalVersions=1})).IsSuccessStatusCode);
+   Check("retention-input-rejects-unrecognized-action",(await admin.PostAsJsonAsync("/api/library-retention/preview",new{library="one",delete=true})).StatusCode==HttpStatusCode.BadRequest);
+   Check("retention-rejects-other-library",(await admin.PostAsJsonAsync("/api/library-retention/preview",new{library="two"})).StatusCode==HttpStatusCode.Conflict);
+   Check("retention-has-no-apply-route",(await admin.PostAsJsonAsync("/api/library-retention/apply",new{library="one"})).StatusCode==HttpStatusCode.NotFound);
+   admin.DefaultRequestHeaders.Remove("Origin");admin.DefaultRequestHeaders.Add("Origin","http://invalid.test");
+   Check("retention-cross-origin-denied",(await admin.PostAsJsonAsync("/api/library-retention/preview",new{library="one"})).StatusCode==HttpStatusCode.Forbidden);
+   admin.DefaultRequestHeaders.Remove("Origin");admin.DefaultRequestHeaders.Add("Origin",origin);
    admin.DefaultRequestHeaders.Remove("Origin");admin.DefaultRequestHeaders.Add("Origin","http://invalid.test");Check("cross-origin-migration-denied",(await admin.PostAsJsonAsync("/api/library-migration/apply",new{library="one",previewId=preview!.PreviewId,confirm=true})).StatusCode==HttpStatusCode.Forbidden);admin.DefaultRequestHeaders.Remove("Origin");admin.DefaultRequestHeaders.Add("Origin",origin);
    Check("cannot-migrate-other-library-by-client-ID",(await admin.PostAsJsonAsync("/api/library-migration/apply",new{library="two",previewId=preview!.PreviewId,confirm=true})).StatusCode==HttpStatusCode.Conflict);
    Check("Windows-admin-apply",(await admin.PostAsJsonAsync("/api/library-migration/apply",new{library="one",previewId=preview!.PreviewId,confirm=true})).IsSuccessStatusCode);

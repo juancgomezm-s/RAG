@@ -1,5 +1,14 @@
 # Migración administrada de biblioteca
 
+Además de la migración, el arnés incluye la vista previa de retención sin aplicación.
+
+El modo `retention SALIDA_NUEVA` comprueba el inventario SQLite protegido,
+identidad por manifiesto, historial incompleto, pendiente, repetición, ACL,
+cancelación, concurrencia y dependencias de reversión. La suite de permisos
+incluye `/api/library-retention/preview`; Edge revisa el panel con teclado y
+conserva el PDF/figura/cita. No existe `/api/library-retention/apply`.
+Contrato y comandos: [retención de biblioteca](../../docs/F7_RETENCION_BIBLIOTECA.md).
+
 Requisitos: Windows, .NET 10 SDK, Node con WebSocket, Edge y Python Docling ya instalado. No instala ni descarga dependencias, no inicia modelos y no usa documentos de usuario. Ejecutar desde la raíz, con directorios de evidencia nuevos.
 
 ```powershell

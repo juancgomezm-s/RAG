@@ -95,6 +95,7 @@ internal static class ProductAnswer
 internal static class ProductEndpoints
 {
     internal sealed record LibraryMigrationInput(string Library,string? PreviewId=null,bool Confirm=false);
+    internal sealed record LibraryRetentionInput(string Library, int KeepHistoricalVersions = 1);
     public static void Map(WebApplication app, ProductContext ctx)
     {
         var workbench = ctx.Workbench;
@@ -124,6 +125,24 @@ internal static class ProductEndpoints
         }
 
         // ---- H1: capacidades y consulta.
+        app.MapPost("/api/library-retention/preview", async (HttpContext http) =>
+        {
+            if (!ctx.IsAdmin(http)) return Forbidden("Sólo administración revisa la retención de bibliotecas.");
+            var (input, problem) = await Read<LibraryRetentionInput>(http);
+            if (problem is not null) return problem;
+            return await Exclusive(http, token =>
+            {
+                try
+                {
+                    var preview = workbench.LibraryRetentionPreview(input!.Library, input.KeepHistoricalVersions, token);
+                    return Task.FromResult(ctx.IsAdmin(http) ? Results.Ok(preview) : Forbidden("Acceso no disponible."));
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or KeyNotFoundException)
+                {
+                    return Task.FromResult<IResult>(Results.Conflict(new { error = "No se pudo revisar esta biblioteca. Puede estar ocupada o no estar habilitada para mantenimiento. No se retiró nada." }));
+                }
+            });
+        });
         app.MapGet("/api/library-migration",(HttpContext http)=>ctx.IsAdmin(http)?Results.Ok(workbench.LibraryMigrationStatus()):Forbidden("Sólo administración verifica migraciones."));
         foreach(var reverse in new[]{false,true})
         {

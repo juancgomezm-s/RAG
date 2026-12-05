@@ -29,5 +29,6 @@ async function renderLibraryMigrationAdmin(root) {
       else{clear();result.textContent=r.value.error??'La operación no se confirmó. Actualiza el estado y revisa otra vista previa.';}
     }catch{clear();result.textContent='Se interrumpió la respuesta. Actualiza el estado antes de decidir si reintentar; no se confirma éxito.';}finally{busy=false;sync();}});
   await load(initial.value);
+  if (initial.value.configured) window.renderLibraryRetentionAdmin?.(section);
 }
 if(typeof window!=='undefined')window.renderLibraryMigrationAdmin=renderLibraryMigrationAdmin;
