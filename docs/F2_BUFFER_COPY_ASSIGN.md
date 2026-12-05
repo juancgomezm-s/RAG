@@ -1,5 +1,10 @@
 # BUFFER-COPY con asignaciones y retorno de tabla: corte /10
 
+Actualización: el corte posterior [/11 y Linaje /4](F2_RETORNO_TABLA.md) incorpora
+el puente nominal por copia con declaración física compartida y catálogo fijado.
+Las limitaciones descritas debajo corresponden al corte /10 y su diagnóstico;
+el modelo escalar anterior sigue sin representar ese parámetro como variable escalar.
+
 El contrato `abl-data-access/10` conserva la copia nominal de registro y separa
 las asignaciones explícitas que siguen a `ASSIGN`. Cada asignación conserva su
 rango original, extremo escrito y nombres leídos; el enlace

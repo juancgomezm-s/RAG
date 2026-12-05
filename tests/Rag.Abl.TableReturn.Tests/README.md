@@ -2,6 +2,11 @@
 
 [Contrato, límites y comandos](../../docs/F2_BUFFER_COPY_ASSIGN.md).
 
+`--bridge` añade el [contrato /11](../../docs/F2_RETORNO_TABLA.md): correspondencia
+posicional, campos/tipos/extents, include físico/PROPATH, negativos y preservación
+del caso /10-/3 opcional. La llamada escalar Pending y el puente tipado candidato
+son capacidades distintas; ninguna afirma ejecución o escritura persistente.
+
 Salidas nuevas obligatorias. `Invoke-Native.ps1` prepara únicamente código propio
 y una copia Sports2000 en Temp mediante el launcher fijado del laboratorio.
 Sus `receipt.json` y `hashes.json` no contienen credenciales y permanecen locales.

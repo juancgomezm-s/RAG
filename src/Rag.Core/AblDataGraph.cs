@@ -13,7 +13,8 @@ internal static class AblDataGraphBuilder
         AblDataLimits limits, bool splitContext, CancellationToken cancellation)
     {
         limits.Validate();
-        if (units.Sum(u => (long)u.Analysis.Statements.Count) > limits.MaxStatements
+        if (units.Sum(u => (long)u.Analysis.Statements.Count + (u.Analysis.TableInterface is { } syntax
+                ? syntax.Formals.Count + syntax.Runs.Sum(c => 1L + c.Arguments.Count) : 0)) > limits.MaxStatements
             || units.Sum(u => (long)u.Analysis.Accesses.Count + u.Analysis.Statements.Sum(s => (long)(s.CopySelection?.Fields.Count ?? 0))) > limits.MaxAccesses)
             throw new AblDataBudgetException("Presupuesto agregado de sentencias/accesos agotado.");
         var tables = schema.Objects.Where(o => o.Definition.Kind == "Table").ToList();
@@ -24,6 +25,7 @@ internal static class AblDataGraphBuilder
         var fieldNames = fields.ToLookup(o => o.Definition.ParentId + "|" + o.UnitResultId, StringComparer.Ordinal);
         List<AblSchemaMapObject> Tables(string name) => tableNames[name].ToList();
         var bindings = new List<AblDataBinding>(); var dependencies = new List<AblDataDependency>(); var used = 0;
+        var tableReturns = units.All(u => u.AdapterVersion == AblDataAnalyzer.TableReturnVersion) ? new AblTableReturnResolver(state, units, schema) : null;
         foreach (var unit in units)
         {
             var structure = state.StructureUnits[unit.StructureResultId];
@@ -39,8 +41,9 @@ internal static class AblDataGraphBuilder
                 var unknown = unit.Analysis.ContextUnknown || s.FormUnknown || s.ScopeId is null;
                 string? declarationEvidence = null;
                 string? targetDeclarationEvidence = null;
-                var copyContract = unit.AdapterVersion is AblDataAnalyzer.BufferCopyVersion or AblDataAnalyzer.FieldCopyVersion or AblDataAnalyzer.BufferAliasVersion or AblDataAnalyzer.ExplicitTempBufferVersion or AblDataAnalyzer.CopyAssignVersion;
-                var aliasContract = unit.AdapterVersion is AblDataAnalyzer.BufferAliasVersion or AblDataAnalyzer.ExplicitTempBufferVersion or AblDataAnalyzer.CopyAssignVersion;
+                List<string>? includeEvidence = null;
+                var copyContract = unit.AdapterVersion is AblDataAnalyzer.BufferCopyVersion or AblDataAnalyzer.FieldCopyVersion or AblDataAnalyzer.BufferAliasVersion or AblDataAnalyzer.ExplicitTempBufferVersion or AblDataAnalyzer.CopyAssignVersion or AblDataAnalyzer.TableReturnVersion;
+                var aliasContract = unit.AdapterVersion is AblDataAnalyzer.BufferAliasVersion or AblDataAnalyzer.ExplicitTempBufferVersion or AblDataAnalyzer.CopyAssignVersion or AblDataAnalyzer.TableReturnVersion;
                 var databaseAlias = false;
                 var bufferAlias = false;
                 var contextReasons = splitContext ? new SortedSet<string>(StringComparer.Ordinal) : null;
@@ -102,7 +105,7 @@ internal static class AblDataGraphBuilder
                             var knownScope = structure.Analysis.Complete && alias.ScopeId == AblStructureAnalyzer.MainScope
                                 && !structure.Analysis.Routines.Any(r => r.Body is { } body && access.Location.ByteOffset >= body.ByteOffset && access.Location.ByteOffset < body.ByteOffset + body.ByteLength)
                                 && structureCodes.All(code => code is "STRUCT_TYPED_DATA_CONTEXT" or "STRUCT_SCHEMA_UNRESOLVED");
-                            var prior = unit.AdapterVersion is AblDataAnalyzer.ExplicitTempBufferVersion or AblDataAnalyzer.CopyAssignVersion
+                            var prior = unit.AdapterVersion is AblDataAnalyzer.ExplicitTempBufferVersion or AblDataAnalyzer.CopyAssignVersion or AblDataAnalyzer.TableReturnVersion
                                 && structure.AdapterVersion is AblStructureAnalyzer.Version or AblStructureAnalyzer.FieldLikeVersion or AblStructureAnalyzer.PreviousV8Version && knownScope && targets.Count == 1
                                 && targets[0].Location.ByteOffset + targets[0].Location.ByteLength <= alias.Location.ByteOffset;
                             var record = access.Role is "ReadRecord" or "WriteRecord" or "CreateRecord" or "DeleteRecord";
@@ -135,13 +138,20 @@ internal static class AblDataGraphBuilder
                     }
                     if (copyContract && name is not null && !databaseAlias)
                     {
+                        if (tableReturns is not null && access.Name is { } originalName && originalName.Split('.') is { Length: 1 or 2 } partsOfTemp
+                            && tableReturns.Find(unit.UnitPath, partsOfTemp[0], access.Location.ByteOffset) is { } included)
+                        {
+                            status = "TemporaryTable"; name = null;
+                            declarationEvidence = included.Owner.EvidenceByItem[included.Declaration.Id]; includeEvidence = included.Evidence;
+                            reasons.Add("PROFILE_BOUND_TEMPORARY_DECLARATION_ONLY");
+                        }
                         // Explicit local data syntax is never promoted to a physical
                         // schema object by a homonym or by SERIALIZE-NAME/LIKE.
-                        var names = name.Split('.'); var localName = names[0];
+                        var names = (name ?? access.Name!).Split('.'); var localName = names[0];
                         var record = access.Role is "ReadRecord" or "WriteRecord" or "CreateRecord" or "DeleteRecord";
                         var temporaries = temporaryNames[localName].Where(d => (record ? names.Length == 1 : names.Length == 2)
                             && (d.ScopeId == s.ScopeId || d.ScopeId == AblStructureAnalyzer.MainScope || d.DeclaringClass is not null)).ToList();
-                        if (temporaries.Count > 0)
+                        if (name is not null && temporaries.Count > 0)
                         {
                             var prior = temporaries.Count == 1 && temporaries[0].Location.ByteOffset + temporaries[0].Location.ByteLength <= access.Location.ByteOffset;
                             status = prior ? "TemporaryTable" : "ContextUnknown";
@@ -166,6 +176,10 @@ internal static class AblDataGraphBuilder
                         if (status == "Unknown") status = candidates.Count switch { 0 => "MissingInSelection", 1 => "NominalCandidate", _ => "Ambiguous" };
                     }
                 }
+                if (tableReturns is not null && structureCodes.Contains("STRUCT_INCLUDE") && !tableReturns.Resolve(unit.UnitPath).Complete
+                    && (access.Name?.Split('.').Length == 1 && access.Role is "WriteRecord" or "CreateRecord" or "DeleteRecord"
+                        || access.Name?.Split('.').Length == 2 && access.Role == "WriteField"))
+                { candidates.Clear(); status = "ContextUnknown"; unknown = true; reasons.Add("TABLE_INCLUDE_SCOPE_UNCONFIRMED_NO_WRITE_ATTRIBUTION"); }
                 if (unknown) { if (status != "TemporaryTable") status = "ContextUnknown"; reasons.Add("PROFILE_SCOPE_OR_SOURCE_CONTEXT_UNKNOWN"); }
                 if (splitContext && status == "ContextUnknown" && contextReasons!.Count == 0)
                     contextReasons.Add("ACCESS_CONTEXT_UNRESOLVED");
@@ -179,12 +193,13 @@ internal static class AblDataGraphBuilder
                 if (splitContext && contextReasons!.Count > 0) binding = binding with { ContextReasons = contextReasons.ToList() };
                 if (declarationEvidence is not null) binding = binding with { DeclarationEvidenceId = declarationEvidence };
                 if (targetDeclarationEvidence is not null) binding = binding with { TargetDeclarationEvidenceId = targetDeclarationEvidence };
+                if (includeEvidence is not null) binding = binding with { SourceContextEvidenceIds = includeEvidence };
                 bindings.Add(binding);
             }
             foreach (var group in bindings.Where(b => b.UnitResultId == unit.Id).GroupBy(b => b.StatementId))
             {
                 var copy = statements[group.Key];
-                if (unit.AdapterVersion is AblDataAnalyzer.BufferCopyVersion or AblDataAnalyzer.FieldCopyVersion or AblDataAnalyzer.BufferAliasVersion or AblDataAnalyzer.ExplicitTempBufferVersion or AblDataAnalyzer.CopyAssignVersion && copy.Operation == "BufferCopy" && !copy.FormUnknown)
+                if (unit.AdapterVersion is AblDataAnalyzer.BufferCopyVersion or AblDataAnalyzer.FieldCopyVersion or AblDataAnalyzer.BufferAliasVersion or AblDataAnalyzer.ExplicitTempBufferVersion or AblDataAnalyzer.CopyAssignVersion or AblDataAnalyzer.TableReturnVersion && copy.Operation == "BufferCopy" && !copy.FormUnknown)
                 {
                     var input = group.Single(b => b.Role == "ReadRecord"); var target = group.Single(b => b.Role == "WriteRecord");
                     if (dependencies.Count >= limits.MaxDependencies) throw new AblDataBudgetException("Presupuesto de copias agotado.");

@@ -10,13 +10,15 @@ public sealed partial class AblDataAnalyzer
     public const string BufferAliasVersion = "abl-data-access/8";
     public const string ExplicitTempBufferVersion = "abl-data-access/9";
     public const string CopyAssignVersion = "abl-data-access/10";
-    public const string Version = CopyAssignVersion;
+    public const string TableReturnVersion = "abl-data-access/11";
+    public const string Version = TableReturnVersion;
     public const string PreCopyVersion = "abl-data-access/5";
     public const string TargetOnlyVersion = "abl-data-access/4";
     public const string PriorVersion = "abl-data-access/3";
     public const string PreviousVersion = "abl-data-access/2";
     public const string LegacyVersion = "abl-data-access/1";
-    internal const string ExtractKind = "abl.data.v10", MapKind = "abl.data-map.v10";
+    internal const string ExtractKind = "abl.data.v11", MapKind = "abl.data-map.v11";
+    internal const string CopyAssignExtractKind = "abl.data.v10", CopyAssignMapKind = "abl.data-map.v10";
     internal const string ExplicitTempBufferExtractKind = "abl.data.v9", ExplicitTempBufferMapKind = "abl.data-map.v9";
     internal const string BufferAliasExtractKind = "abl.data.v8", BufferAliasMapKind = "abl.data-map.v8";
     internal const string FieldCopyExtractKind = "abl.data.v7", FieldCopyMapKind = "abl.data-map.v7";
@@ -77,6 +79,7 @@ public sealed partial class AblDataAnalyzer
         }
         private void Statement(int start, int end)
         {
+            TableInterfaceSyntax(start, end);
             while (end > start && tokens[end - 1].Kind is "." or ":") end--;
             if (start >= end) return;
             var op = start;
@@ -192,7 +195,8 @@ public sealed partial class AblDataAnalyzer
         {
             _complete &= lexical.Complete; _diagnostics.AddRange(lexical.Diagnostics.Where(d => d.Code is "CANCELLED" or "SOURCE_CHANGED" or "SOURCE_LINK" or "SOURCE_IO" or "BYTE_BUDGET" or "TOKEN_BUDGET" or "ENCODING" or "ENCODING_INVALID" or "ENCODING_BOM"));
             _diagnostics.Add(new("DATA_EFFECTS_UNKNOWN", "Accesos textuales/dependencias potenciales; sin valores, filtros evaluados, bloqueos/efectos ejecutados o BD vigente."));
-            return new(_complete, _unknown || !structure.Analysis.LocalBindingSafe || profile.Unknowns().Count > 0, Math.Max(0, tokens.Count - _position), _statements, _accesses, _diagnostics, lexical.Limits, limits);
+            return new(_complete, _unknown || !structure.Analysis.LocalBindingSafe || profile.Unknowns().Count > 0, Math.Max(0, tokens.Count - _position), _statements, _accesses, _diagnostics, lexical.Limits, limits)
+                { TableInterface = InterfaceResult() };
         }
     }
 }

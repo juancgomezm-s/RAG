@@ -57,6 +57,12 @@ public sealed partial class Workspace
     }
     internal static IEnumerable<(string Id, EvidenceLocation Location)> DataItems(AblDataDraft draft)
     {
+        if (draft.TableInterface is { } syntax)
+        {
+            foreach (var f in syntax.Formals) yield return (f.Id, f.Location);
+            foreach (var call in syntax.Runs)
+            { yield return (call.Id, call.Location); foreach (var a in call.Arguments) yield return (a.Id, a.Location); }
+        }
         foreach (var statement in draft.Statements)
         {
             yield return (statement.Id, statement.Location);

@@ -19,7 +19,11 @@ public sealed record AblBufferCopyField(string Id, string Name, EvidenceLocation
 public sealed record AblBufferCopySelection(string Mode, List<AblBufferCopyField> Fields);
 public sealed record AblDataAccess(string Id, string StatementId, string Role, string? Name, EvidenceLocation Location);
 public sealed record AblDataDraft(bool Complete, bool ContextUnknown, int RemainingTokens, List<AblDataStatement> Statements,
-    List<AblDataAccess> Accesses, List<AblDiagnostic> Diagnostics, AblLimits TextLimits, AblDataLimits Limits);
+    List<AblDataAccess> Accesses, List<AblDiagnostic> Diagnostics, AblLimits TextLimits, AblDataLimits Limits)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AblTableInterface? TableInterface { get; init; }
+}
 public sealed record AblDataResult(string Id, string TaskId, int Attempt, string SnapshotId, string ProfileId, long Generation,
     string UnitPath, string SourceSha256, string AdapterVersion, string StructureResultId, DateTimeOffset CreatedUtc,
     AblDataDraft Analysis, Dictionary<string, string> EvidenceByItem);
@@ -33,6 +37,8 @@ public sealed record AblDataBinding(string Id, string UnitResultId, string Acces
     public string? DeclarationEvidenceId { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? TargetDeclarationEvidenceId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? SourceContextEvidenceIds { get; init; }
 }
 public sealed record AblDataDependency(string Id, string FromBindingId, string ToBindingId, string Kind, string EvidenceId);
 public sealed record AblDataGraph(List<AblDataBinding> Bindings, List<AblDataDependency> Dependencies);
