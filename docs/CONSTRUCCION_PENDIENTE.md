@@ -36,6 +36,12 @@ externos. Revisar no escribe ni mueve archivos. El retiro a custodia sigue bloqu
 falta completar la coordinación de todas las rutas/clientes y la clasificación
 de todas las referencias y puntos de recuperación. Ninguna generación se presenta
 como retirable, ni por antigüedad ni por ausencia momentánea de lectores.
+El [inventario acotado de referencias y recuperación](F7_REFERENCIAS_GENERACIONES.md)
+ya relaciona manifiestos/bundles con copias de generaciones, originales/figuras
+compartidos y recibos/respaldos. Administración explica historia, duplicados y
+dependencias no clasificadas, con revisión revalidable y ACL vigentes. No acredita
+historia global ni independencia por duplicación; productores WAL ajenos,
+respaldos no atribuibles y clientes externos siguen protegidos. No habilita retiro.
 La [admisión entre procesos /2](F7_ADMISION_GENERACIONES.md) ya coordina la fábrica
 SQLite compartida en Windows local, con tenencia hasta cierre, sin pooling y cierre
 durable de admisión; prueba lector previo, selección obsoleta, intervalo de admisión,

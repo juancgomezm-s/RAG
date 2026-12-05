@@ -1,5 +1,9 @@
 # H6: revisión de generaciones conservadas
 
+La [revisión separada de referencias administradas](F7_REFERENCIAS_GENERACIONES.md)
+añade manifiestos/bundles, originales/figuras y recuperación al mismo destino de
+Administración. Conserva esta vista de metadata; ninguna autoriza retiro.
+
 Administración → Mantenimientos → Almacenamiento de biblioteca → **Generaciones
 conservadas y protecciones** → **Revisar generaciones conservadas**. Se puede
 volver a verificar una revisión guardada; si cambió el estado o la observación

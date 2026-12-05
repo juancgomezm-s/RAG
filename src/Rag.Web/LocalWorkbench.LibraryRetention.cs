@@ -8,6 +8,8 @@ internal sealed partial class LocalWorkbench
     { RequireMigrationLibrary(id); return _workspace.PlanDocumentLibraryGeneration(id, ct); }
     internal object LibraryGenerationReview(string id, string? reviewId, CancellationToken ct)
     { RequireMigrationLibrary(id); return _workspace.ReviewDocumentLibraryGenerations(id, reviewId, ct); }
+    internal object LibraryGenerationReferences(string id, string? reviewId, CancellationToken ct)
+    { RequireMigrationLibrary(id); return _workspace.ReviewDocumentLibraryGenerationReferences(id, reviewId, ct); }
     internal object LibraryGenerationApply(string id, string plan, bool confirm, CancellationToken ct)
     { RequireMigrationLibrary(id); return _workspace.ApplyDocumentLibraryGeneration(id, plan, confirm, ct); }
     internal object LibraryGenerationRollback(string id, string operation, string plan, bool confirm, CancellationToken ct)

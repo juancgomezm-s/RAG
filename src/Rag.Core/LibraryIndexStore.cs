@@ -41,20 +41,38 @@ internal sealed partial class LibraryIndexStore : IDisposable
     private readonly string _connectionString;
     private readonly bool _pooled;
     private readonly string? _admissionSeal;
+    private readonly bool _inspection;
+    private readonly IDisposable? _inspectionHold;
     private readonly object _cacheGate = new();
     private VectorCache? _cache;
 
-    private LibraryIndexStore(string path, bool readOnly, bool pooling = true, bool existingOnly = false)
+    private LibraryIndexStore(string path, bool readOnly, bool pooling = true, bool existingOnly = false, bool inspection = false)
     {
         _path = path;
+        _inspection = inspection;
         IsReadOnly = readOnly;
         _pooled = pooling && !LibraryGenerationAdmission.IsGenerationPath(path);
         _admissionSeal = LibraryGenerationAdmission.PinIfPresent(path);
         _connectionString = new SqliteConnectionStringBuilder
         {
-            DataSource = path, Mode = readOnly ? SqliteOpenMode.ReadOnly : existingOnly || LibraryGenerationAdmission.IsGenerationPath(path) ? SqliteOpenMode.ReadWrite : SqliteOpenMode.ReadWriteCreate,
+            DataSource = inspection ? new Uri(path).AbsoluteUri + "?immutable=1" : path, Mode = readOnly ? SqliteOpenMode.ReadOnly : existingOnly || LibraryGenerationAdmission.IsGenerationPath(path) ? SqliteOpenMode.ReadWrite : SqliteOpenMode.ReadWriteCreate,
             Cache = SqliteCacheMode.Private, Pooling = _pooled
         }.ToString();
+        if (inspection) _inspectionHold = LibraryGenerationAdmission.HoldInspectionFile(path);
+    }
+
+    // Explicit, bounded Windows-local inventory only. Never used for ordinary queries.
+    // Pin the main file against direct writes/deletion and refuse uncheckpointed WAL; immutable
+    // then avoids native WAL/SHM creation. Every connection additionally holds its pin.
+    internal static LibraryIndexStore OpenInspectionReadOnly(string path)
+    {
+        path = Paths.Full(path); var store = new LibraryIndexStore(path, readOnly: true, pooling: false, inspection: true);
+        try
+        {
+            using var c = store.Connect(); using var q = c.CreateCommand(); q.CommandText = "SELECT value FROM meta WHERE key='format'";
+            Wire.Require(q.ExecuteScalar() as string == Format, "Formato no cubierto por la revisión."); return store;
+        }
+        catch { store.Dispose(); throw; }
     }
 
     internal string FilePath => _path;
@@ -94,7 +112,7 @@ internal sealed partial class LibraryIndexStore : IDisposable
 
     private SqliteConnection Connect()
     {
-        SqliteConnection connection = new LibraryGenerationAdmission.Connection(_path, _connectionString, _admissionSeal);
+        SqliteConnection connection = new LibraryGenerationAdmission.Connection(_path, _connectionString, _admissionSeal, _inspection ? new Uri(_path).AbsoluteUri + "?immutable=1" : null);
         try
         {
             connection.Open();
@@ -870,5 +888,6 @@ internal sealed partial class LibraryIndexStore : IDisposable
     {
         lock (_cacheGate) _cache = null;
         if (_pooled) SqliteConnection.ClearAllPools();
+        _inspectionHold?.Dispose();
     }
 }

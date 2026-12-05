@@ -30,6 +30,7 @@ node tests/Rag.Library.Migration.Tests/edge.cjs artifacts/compactacion-edge-nuev
 # Promoción durable por puntero, conservando todos los archivos anteriores:
 dotnet artifacts/bin/Rag.Library.Migration.Tests/Release/net10.0/Rag.IntegrationTests.dll generation artifacts/generacion-core-nueva
 dotnet artifacts/bin/Rag.Library.Migration.Tests/Release/net10.0/Rag.IntegrationTests.dll generation-review artifacts/revision-generaciones-core-nueva
+dotnet artifacts/bin/Rag.Library.Migration.Tests/Release/net10.0/Rag.IntegrationTests.dll generation-references artifacts/referencias-generaciones-core-nueva
 dotnet artifacts/bin/Rag.Library.Migration.Tests/Release/net10.0/Rag.IntegrationTests.dll admission artifacts/admision-generaciones-core-nueva
 dotnet artifacts/bin/Rag.Library.Migration.Tests/Release/net10.0/Rag.IntegrationTests.dll mcp-indexed artifacts/mcp-indice-nuevo
 node tests/Rag.Library.Migration.Tests/edge.cjs artifacts/generacion-edge-nueva "$env:RAG_DOCLING_PYTHON" generation

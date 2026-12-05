@@ -14,6 +14,7 @@ async function renderLibraryRetentionAdmin(root) {
   renderLibraryCompactionPreview(root);
   renderLibraryGenerationAdmin(root);
   renderLibraryGenerationReview(root);
+  renderLibraryGenerationReferences(root);
   let busy = false;
   review.addEventListener("click", async () => {
     if (busy) return;
@@ -72,6 +73,44 @@ function renderLibraryCompactionPreview(root) {
     } catch (error) { detail.replaceChildren(); status.textContent = error.message; }
     finally { busy = false; button.removeAttribute("aria-disabled"); }
   });
+}
+
+function renderLibraryGenerationReferences(root) {
+  const el = (tag, text) => { const n = document.createElement(tag); if (text !== undefined) n.textContent = text; return n; };
+  const panel = el("section"); panel.id = "library-generation-references";
+  const load = el("button", "Revisar referencias y recuperación"), verify = el("button", "Verificar referencias guardadas"); load.type = verify.type = "button";
+  const detail = el("div"), status = el("p"); status.setAttribute("role", "status");
+  panel.append(el("h3", "Evidencia que protege las generaciones"), el("p", "Revisión administrada acotada. Una copia duplicada no acredita independencia ni autoriza retiro. Los datos no clasificados quedan protegidos."), load, verify, detail, status); root.append(panel);
+  let saved = null, busy = false;
+  const sync = () => { load.disabled = busy; verify.disabled = busy || !saved; }; sync();
+  async function review(checkSaved) {
+    if (busy || checkSaved && !saved) return; busy = true; sync(); detail.replaceChildren(); status.textContent = "Verificando referencias administradas.";
+    try {
+      const configured = await fetch("/api/library-migration", { cache: "no-store" }); if (!configured.ok) throw Error("Mantenimiento no disponible."); const c = await configured.json(); if (!c.configured || !c.writable) throw Error("Mantenimiento no disponible.");
+      const r = await fetch("/api/library-compaction/generation/references", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ library: c.status.library, reviewId: checkSaved ? saved : null }) });
+      if (!r.ok) throw Error("Referencias no verificadas o revisión obsoleta. Revisa de nuevo; todo se conserva.");
+      const v = await r.json(); saved = v.reviewId;
+      detail.append(el("p", `Revisión ${v.stateRevision}. Inventario ${v.inventoryComplete ? "acotado verificado" : "parcial; conservar lo no clasificado"}. Historia externa no acreditada. Espacio movido: ${v.movedBytes} bytes; ahorro neto: ${v.netReclaimedBytes} bytes.`));
+      for (const reason of v.blockers) detail.append(el("p", reason));
+      const table = el("table"); table.className = "doc-table"; table.append(el("caption", "Referencias lógicas y copias físicas observadas; todas protegidas"));
+      const head = el("tr"); for (const title of ["Publicación / versión", "Evidencia", "Copias físicas", "Dependencias"]) { const cell = el("th", title); cell.scope = "col"; head.append(cell); } const thead = el("thead"); thead.append(head); table.append(thead); const body = el("tbody");
+      for (const x of v.references) {
+        const copies = x.physicalCopies.map(id => { const a = v.generations.find(g => g.id === id); return a ? `${a.generation ?? "original"} · ${a.kind}` : "sin clasificar"; }).join("; ");
+        const access = x.currentAccess === "RecheckAtRead" ? "revalidar al abrir" : "denegado o fuera del corte", original = x.original === "ManagedOriginalVerified" ? "original administrado verificado" : "original no verificado; conservar", figures = x.figures === "VersionedReportVerified" ? "expediente de esta versión verificado" : "sin expediente PDF verificado; otras evidencias no clasificadas";
+        const row = el("tr"); row.append(el("td", `${x.kind === "HistoricalPublication" ? "Histórica" : "Vigente"}: ${x.publication} / ${x.contentVersion}`), el("td", `${x.evidenceCount} citas · conjunto ${x.evidenceSetSha256 ?? "no verificado"}`), el("td", `${x.physicalCopies.length} copias; independencia no acreditada. ${copies}`), el("td", `Acceso: ${access}. ${original}. Figuras: ${figures}. Dependencias: ${x.managedDependencies.join(", ")}. Conservar.`)); for (const cell of row.children) cell.style.wordBreak = "break-word"; body.append(row);
+      }
+      table.append(body); const scroll = el("div"); scroll.style.overflowX = "auto"; scroll.append(table); detail.append(scroll);
+      detail.append(el("p", "Dependencias administradas compartidas (identidad opaca, sin rutas ni contenido):"));
+      for (const d of v.managedDependencies) detail.append(el("p", `${d.kind === "ManagedOriginal" ? "Original administrado" : "Expediente visual PDF"} · ${d.id} · SHA-256 ${d.contentSha256}. Protegida; revalidar al usar.`));
+      for (const point of v.recoveryPoints) {
+        const kind = point.kind === "MigrationRecoveryPoint" ? "Migración previa" : point.kind === "GenerationRollbackAndBackup" ? "Reversión de generación y respaldo" : "Punto de recuperación sin clasificar", state = point.status === "BackupBytesVerifiedRollbackNotAuthorized" ? "bytes del respaldo verificados; no autoriza revertir" : point.status === "RegisteredBackupVerifiedCurrentAccessRequired" ? "respaldo registrado verificado; exige acceso vigente al usarlo" : "no verificado; conservar";
+        detail.append(el("p", `${kind} · ${point.id}: ${state}. Protege ${point.physicalCopies.length} artefactos. Comprobante SHA-256: ${point.receiptSha256 ?? "no verificado"}.`));
+      }
+      status.textContent = "Referencias revisadas. Todas protegidas; retiro no habilitado.";
+    } catch (e) { saved = null; detail.replaceChildren(); status.textContent = e.message; }
+    finally { busy = false; sync(); }
+  }
+  load.addEventListener("click", () => void review(false)); verify.addEventListener("click", () => void review(true));
 }
 
 function renderLibraryGenerationReview(root) {

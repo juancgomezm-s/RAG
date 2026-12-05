@@ -140,17 +140,33 @@ internal static class LibraryGenerationAdmission
         using var drained = Lock(l.Control, "readers.lock", false); File.Delete(Path.Combine(l.Control, "closed.json")); // Only control marker, never an index file.
     }
 
-    internal sealed class Connection(string path, string connectionString, string? pinnedSeal) : SqliteConnection(connectionString)
+    internal static FileStream HoldInspectionFile(string path)
+    {
+        RequireLocal(path); Regular(path);
+        var held = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        try
+        {
+            Wire.Require(held.Length <= 32L * 1024 * 1024, "Inspección fuera de presupuesto.");
+            foreach (var suffix in new[] { "-wal", "-journal" })
+                if (File.Exists(path + suffix)) { Regular(path + suffix); Wire.Require(new FileInfo(path + suffix).Length == 0, "Archivo con journal/WAL pendiente; conservar sin inspeccionar."); }
+            return held;
+        }
+        catch { held.Dispose(); throw; }
+    }
+
+    internal sealed class Connection(string path, string connectionString, string? pinnedSeal, string? inspectionUri = null) : SqliteConnection(connectionString)
     {
         private IDisposable? _tenure;
+        private IDisposable? _inspectionFile;
+        private void Release() { _tenure?.Dispose(); _tenure = null; _inspectionFile?.Dispose(); _inspectionFile = null; }
         public override void Open()
         {
             Wire.Require(State == ConnectionState.Closed, "La conexión ya está abierta.");
             var settings = new SqliteConnectionStringBuilder(ConnectionString);
-            Wire.Require(string.Equals(Paths.Full(settings.DataSource), Paths.Full(path), StringComparison.OrdinalIgnoreCase)
+            Wire.Require((inspectionUri is null ? string.Equals(Paths.Full(settings.DataSource), Paths.Full(path), StringComparison.OrdinalIgnoreCase)
+                    : inspectionUri == new Uri(Paths.Full(path)).AbsoluteUri + "?immutable=1" && settings.DataSource == inspectionUri && settings.Mode == SqliteOpenMode.ReadOnly && !settings.Pooling)
                 && (!IsGenerationPath(path) || !settings.Pooling && settings.Mode != SqliteOpenMode.ReadWriteCreate), "No se cambia el destino, creación ni pooling de una conexión coordinada.");
-            _tenure = Enter(path, pinnedSeal);
-            try { base.Open(); } catch { _tenure?.Dispose(); _tenure = null; throw; }
+            try { if (inspectionUri is not null) _inspectionFile = HoldInspectionFile(path); _tenure = Enter(path, pinnedSeal); base.Open(); } catch { Release(); throw; }
         }
         public override Task OpenAsync(CancellationToken cancellationToken)
         {
@@ -158,8 +174,8 @@ internal static class LibraryGenerationAdmission
             try { Open(); return Task.CompletedTask; } catch (Exception e) { return Task.FromException(e); }
         }
         public override void Close()
-        { try { base.Close(); } finally { if (State == ConnectionState.Closed) { _tenure?.Dispose(); _tenure = null; } } }
+        { try { base.Close(); } finally { if (State == ConnectionState.Closed) Release(); } }
         protected override void Dispose(bool disposing)
-        { try { base.Dispose(disposing); } finally { if (State == ConnectionState.Closed) { _tenure?.Dispose(); _tenure = null; } } }
+        { try { base.Dispose(disposing); } finally { if (State == ConnectionState.Closed) Release(); } }
     }
 }
