@@ -12,6 +12,7 @@ async function renderLibraryRetentionAdmin(root) {
   panel.append(heading, label, review, status, detail); root.append(panel);
   renderLibraryRetentionIndexAction(root, keep);
   renderLibraryCompactionPreview(root);
+  renderLibraryGenerationAdmin(root);
   let busy = false;
   review.addEventListener("click", async () => {
     if (busy) return;
@@ -55,7 +56,7 @@ function renderLibraryCompactionPreview(root) {
   const heading = document.createElement("h3"); heading.textContent = "Espacio del índice SQLite";
   const button = document.createElement("button"); button.type = "button"; button.textContent = "Medir espacio SQLite";
   const detail = document.createElement("div"), status = document.createElement("p"); status.setAttribute("role", "status");
-  status.textContent = "Sólo medición. No hay operación de compactación disponible.";
+  status.textContent = "Sólo medición. La promoción por generación requiere un plan y confirmación independientes.";
   panel.append(heading, button, status, detail); root.append(panel); let busy = false;
   button.addEventListener("click", async () => {
     if (busy) return; busy = true; button.setAttribute("aria-disabled", "true"); detail.replaceChildren(); status.textContent = "Midiendo sin modificar el índice.";
@@ -70,6 +71,40 @@ function renderLibraryCompactionPreview(root) {
     } catch (error) { detail.replaceChildren(); status.textContent = error.message; }
     finally { busy = false; button.removeAttribute("aria-disabled"); }
   });
+}
+
+function renderLibraryGenerationAdmin(root) {
+  const el = (tag, text) => { const n = document.createElement(tag); if (text !== undefined) n.textContent = text; return n; };
+  const panel = el("section"); panel.id = "library-index-generation";
+  const review = el("button", "Revisar generación compacta"), apply = el("button", "Promover generación"), undo = el("button", "Revertir generación");
+  for (const b of [review, apply, undo]) b.type = "button";
+  const detail = el("div"), status = el("p"); status.setAttribute("role", "status");
+  const confirm = el("input"), confirmUndo = el("input"); confirm.type = confirmUndo.type = "checkbox";
+  const label = el("label"), undoLabel = el("label");
+  label.append(confirm, el("span", " Confirmo este plan y el formato sqlite-index-generation/1: exige clientes RAG/MCP compatibles; mantiene el índice anterior y no libera espacio neto."));
+  undoLabel.append(confirmUndo, el("span", " Confirmo la reversión revisada, conservando permisos y revocaciones vigentes."));
+  panel.append(el("h3", "Promoción recuperable por generación"), el("p", "Crea y verifica otra generación. No reemplaza archivos abiertos ni elimina versiones, originales, figuras o WAL anteriores. Corte acotado: 32 MiB, 200 versiones y 32 publicaciones; bloquea puntos de migración y trabajo pendiente."), review, detail, label, apply, undoLabel, undo, status); root.append(panel);
+  let plan = null, busy = false;
+  const sync = () => { review.disabled = busy; confirm.disabled = busy || !plan?.canApply; confirmUndo.disabled = busy || !plan?.rollbackPlanId; apply.disabled = busy || !plan?.canApply || !confirm.checked; undo.disabled = busy || !plan?.rollbackPlanId || !confirmUndo.checked; };
+  const clear = () => { plan = null; confirm.checked = confirmUndo.checked = false; detail.replaceChildren(); sync(); };
+  const request = async (action, body) => { const r = await fetch("/api/library-compaction/generation/" + action, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }); if (!r.ok) throw new Error("No se confirmó el cambio. Revisa otra vez el plan y el recibo: una respuesta perdida no demuestra que se haya cancelado."); return r.json(); };
+  const load = async () => {
+    clear(); const r = await fetch("/api/library-migration", { cache: "no-store" }); if (!r.ok) throw new Error("Mantenimiento no disponible."); const c = await r.json(); if (!c.configured || !c.writable) throw new Error("Mantenimiento no disponible.");
+    plan = await request("plan", { library: c.status.library });
+    detail.append(el("p", `Biblioteca ${plan.library}, revisión ${plan.stateRevision}. Generación ${plan.generation ?? "original"}. Espacio neto liberado: 0 bytes.`));
+    for (const message of plan.blockers) detail.append(el("p", message));
+    if (plan.metrics) detail.append(el("p", `Páginas reutilizables: ${plan.metrics.reusablePages}; bytes lógicos: ${plan.metrics.logicalBytes}.`));
+    if (plan.lastOperation) { const op = plan.lastOperation; detail.append(el("p", `Operación ${op.operation}: ${op.state}. Archivo candidato: ${op.candidateBytes} bytes; instantánea: ${op.snapshotBytes}. Uso observado antes: ${op.beforeObservedBytes}; preparado con archivos retenidos: ${op.preparedObservedBytes}. Son muestras, no pico ni ahorro neto.`)); }
+    sync();
+  };
+  review.addEventListener("click", async () => { if (busy) return; busy = true; sync(); try { await load(); status.textContent = "Plan de generación revisado. Confirma por separado."; } catch (e) { clear(); status.textContent = e.message; } finally { busy = false; sync(); } });
+  async function run(rollback) {
+    if (busy || !plan || (rollback ? !plan.rollbackPlanId || !confirmUndo.checked : !plan.canApply || !confirm.checked)) return;
+    const selected = plan; busy = true; sync(); status.textContent = "Verificando generación, barreras y estado.";
+    try { const result = await request(rollback ? "rollback" : "apply", { library: selected.library, planId: rollback ? selected.rollbackPlanId : selected.planId, operation: rollback ? selected.lastOperation.operation : null, confirm: true }); await load(); status.textContent = result.state === "Promoted" ? "Generación promovida. El índice anterior y el respaldo se conservan; espacio neto liberado: 0 bytes." : "Generación revertida. Se conservan los permisos actuales y todos los archivos."; }
+    catch (e) { clear(); status.textContent = e.message; } finally { busy = false; sync(); }
+  }
+  apply.addEventListener("click", () => void run(false)); undo.addEventListener("click", () => void run(true)); confirm.addEventListener("change", sync); confirmUndo.addEventListener("change", sync); clear();
 }
 
 function renderLibraryRetentionIndexAction(root, keep) {

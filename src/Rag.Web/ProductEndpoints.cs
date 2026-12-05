@@ -97,6 +97,7 @@ internal static class ProductEndpoints
     internal sealed record LibraryMigrationInput(string Library,string? PreviewId=null,bool Confirm=false);
     internal sealed record LibraryRetentionInput(string Library, int KeepHistoricalVersions = 1);
     internal sealed record LibraryCompactionInput(string Library);
+    internal sealed record LibraryGenerationInput(string Library, string? PlanId = null, bool Confirm = false, string? Operation = null);
     internal sealed record LibraryRetentionActionInput(string Library, int KeepHistoricalVersions = 1,
         string? PlanId = null, bool Confirm = false, string? Operation = null);
     public static void Map(WebApplication app, ProductContext ctx)
@@ -127,6 +128,29 @@ internal static class ProductEndpoints
             finally { ctx.Gate.Release(); }
         }
 
+        foreach (var generationAction in new[] { "plan", "apply", "rollback" })
+        {
+            var action = generationAction;
+            app.MapPost("/api/library-compaction/generation/" + action, async (HttpContext http) =>
+            {
+                if (!ctx.IsAdmin(http)) return Forbidden("Sólo administración cambia la generación.");
+                var (input, problem) = await Read<LibraryGenerationInput>(http); if (problem is not null) return problem;
+                if (action != "plan" && (!input!.Confirm || input.PlanId is null || action == "rollback" && input.Operation is null))
+                    return Results.BadRequest(new { error = "Confirma el plan de generación y compatibilidad por separado." });
+                return await Exclusive(http, token =>
+                {
+                    try
+                    {
+                        var value = action == "plan" ? workbench.LibraryGenerationPlan(input!.Library, token)
+                            : action == "apply" ? workbench.LibraryGenerationApply(input!.Library, input.PlanId!, input.Confirm, token)
+                            : workbench.LibraryGenerationRollback(input!.Library, input.Operation!, input.PlanId!, input.Confirm, token);
+                        return Task.FromResult(ctx.IsAdmin(http) ? Results.Ok(value) : Forbidden("Acceso no disponible."));
+                    }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or KeyNotFoundException or Microsoft.Data.Sqlite.SqliteException)
+                    { return Task.FromResult<IResult>(Results.Conflict(new { error = "No se confirmó esta generación. Revisa el estado y el recibo antes de reintentar; no se sustituye ningún archivo abierto." })); }
+                });
+            });
+        }
         app.MapPost("/api/library-compaction/preview", async (HttpContext http) =>
         {
             if (!ctx.IsAdmin(http)) return Forbidden("Sólo administración revisa el almacenamiento.");

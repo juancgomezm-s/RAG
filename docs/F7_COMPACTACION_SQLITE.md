@@ -7,7 +7,7 @@ reciben rechazo; no acepta una ruta o SQL aportados por cliente.
 
 `POST /api/library-compaction/preview` recibe sólo `{ "library": "identidad" }`
 y devuelve `library-compaction-preview/1`, con `CanApply=false` y
-`ReclaimedBytes=0`. No existe `/apply`, botón de intercambio, VACUUM sobre el
+`ReclaimedBytes=0`. No existe `/api/library-compaction/apply`, intercambio de archivos abiertos, VACUUM sobre el
 índice servido ni limpieza al arrancar. En formatos no SQLite lo indica y conserva
 el origen. El endpoint exige mismo origen y JSON sin campos desconocidos.
 
@@ -63,20 +63,20 @@ instala**: el reinicio sigue usando el índice anterior. Las figuras/citas se
 comprueban en esa biblioteca preservada; no equivale a validar su GUI sobre un
 índice intercambiado. Los archivos de evidencia permanecen fuera de Git.
 
-## Bloqueo del intercambio
+## Intercambio de archivo abierto y promoción por generación
 
 En el ensayo, con el host detenido, quedaron WAL/SHM, incluso un WAL vacío.
 Una sonda exclusiva de archivo o ausencia momentánea de escritores no acredita
 que no llegue otro lector. El cierre existente de pools es global; no demuestra
 quiescencia durable del índice seleccionado entre procesos/MCP.
 
-Por ello no hay reemplazo ni reversión operativa que anunciar. Antes de añadirlos
-se necesita un protocolo por índice para detener admisiones, excluir lectores y
-escritores, coordinar WAL/pools, vincular candidato y estado/generación, respaldar,
-conmutar de forma recuperable y verificar arranque. La reversión debe rechazar
-publicaciones desplazadas y conservar revocaciones posteriores; no restaurar ACL
-viejas. No se borran WAL/SHM ni se debilita la exclusión para hacer pasar el ensayo.
-Una interrupción no permite tratar un archivo de salida como candidato verificado.
+Por ello no se reemplaza un archivo abierto. El siguiente corte implementa una
+[promoción separada por generación durable](F7_GENERACIONES_SQLITE.md), con
+barreras de escritores y estado/puntero/recibo conjuntos, sin detener lectores
+previos ni retirar sus archivos. Tiene plan y confirmación independientes,
+límites e incompatibilidad explícita con clientes anteriores. Su reversión
+rechaza publicaciones desplazadas y conserva revocaciones posteriores. No se
+borran WAL/SHM. Una salida interrumpida no es una generación seleccionada válida.
 
 No se habilita poda general ni compactación física de la biblioteca real; las
 referencias desconocidas se conservan. Se mantiene abierto H6 memoria: 15k con

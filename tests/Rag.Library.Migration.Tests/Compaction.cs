@@ -12,7 +12,7 @@ static class CompactionSuite
     static void Check(string name, bool pass) { Checks.Add(new { name, pass }); File.WriteAllText(Path.Combine(Output, "checks.json"), Wire.Encode(Checks)); Console.WriteLine((pass ? "PASS " : "FAIL ") + name); if (!pass) throw new Exception(name); }
     static string Index(string root) => Path.Combine(root, "state/document-library/index/one.sqlite");
     static string Sha(string file) { using var input = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); return Convert.ToHexStringLower(SHA256.HashData(input)); }
-    static SqliteConnection Open(string path, bool write = false)
+    internal static SqliteConnection Open(string path, bool write = false)
     {
         var c = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false, Mode = write ? SqliteOpenMode.ReadWrite : SqliteOpenMode.ReadOnly, DefaultTimeout = 2 }.ToString());
         c.Open(); Sql(c, "PRAGMA foreign_keys=ON; PRAGMA busy_timeout=2000; PRAGMA synchronous=FULL"); return c;
@@ -60,7 +60,7 @@ static class CompactionSuite
         }
         if (Sha(file) != before) throw new Exception("Verification changed saved SQLite bytes");
     }
-    static void Fragment(string root)
+    internal static void Fragment(string root)
     {
         using var c = Open(Index(root), true);
         Sql(c, "PRAGMA wal_autocheckpoint=0; CREATE TABLE compaction_unknown_reference(id TEXT PRIMARY KEY,note TEXT); INSERT INTO compaction_unknown_reference VALUES('unknown','preserve'); CREATE TABLE compaction_scratch(bytes BLOB); INSERT INTO compaction_scratch VALUES(zeroblob(2097152)); DROP TABLE compaction_scratch");
@@ -95,7 +95,7 @@ static class CompactionSuite
         var exclusiveProbe = Quiescent(Index(root)); var walPresent = File.Exists(Index(root) + "-wal"); var shmPresent = File.Exists(Index(root) + "-shm");
         if (Sha(Index(root)) != before || Sha(Path.Combine(root, "state/workspace.json")) != state) throw new Exception("Inspection changed own fixture");
         File.WriteAllText(Path.Combine(folder, "switch-inspection.json"), Wire.Encode(new { canApply = false, operationalSwapVerified = false, exclusiveProbe, walPresent, shmPresent, sourceUnchanged = true, sourceSha256 = before, stateSha256 = state,
-            reason = "No durable per-index quiescence/swap/recovery protocol. A file probe or zero-length WAL is not sufficient." }));
+            reason = "No in-place file swap: a file probe or zero-length WAL is not sufficient. Durable generation promotion is a separate explicit plan." }));
     }
     internal static async Task Run(string root)
     {

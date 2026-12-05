@@ -26,6 +26,10 @@ dotnet artifacts/bin/Rag.Library.Migration.Tests/Release/net10.0/Rag.Integration
 node tests/Rag.Library.Migration.Tests/edge.cjs artifacts/historia-edge-nueva "$env:RAG_DOCLING_PYTHON" history
 dotnet artifacts/bin/Rag.Library.Migration.Tests/Release/net10.0/Rag.IntegrationTests.dll compaction artifacts/compactacion-core-nueva
 node tests/Rag.Library.Migration.Tests/edge.cjs artifacts/compactacion-edge-nueva "$env:RAG_DOCLING_PYTHON" compaction
+
+# Promoción durable por puntero, conservando todos los archivos anteriores:
+dotnet artifacts/bin/Rag.Library.Migration.Tests/Release/net10.0/Rag.IntegrationTests.dll generation artifacts/generacion-core-nueva
+node tests/Rag.Library.Migration.Tests/edge.cjs artifacts/generacion-edge-nueva "$env:RAG_DOCLING_PYTHON" generation
 ```
 
 Core: vista previa sin mutación, confirmación, mismo manifiesto/cita, público/denegado/audiencias, cambio de versión, acceso ABA, revisión intermedia, cancelación, fallo de guardado, reintento, reversión, corrupción, dos bibliotecas, host de lectura y sesiones nuevas. Usa hijos propios con barreras de archivo/evento para mantener un productor, publicar por el flujo Web y terminar un proceso antes/después del sello. Los sondeos acotan esperas; no ordenan las operaciones mediante sleeps. Los hijos tienen plazos y cierre en finally.
@@ -56,6 +60,17 @@ no lo instala, ni prueba reversión/GUI sobre un índice intercambiado. Conserva
 el recorrido histórico sobre el índice anterior y deniega medición al lector.
 El modo interno `compaction-stage` sólo prepara/inspecciona fixtures marcados;
 no ofrece acción install/restore. [Contrato y límites](../../docs/F7_COMPACTACION_SQLITE.md).
+
+`generation` prueba el plan operativo separado: confirmación revisión/huella,
+barreras SQLite contra un escritor de otro proceso, lector concurrente, caída
+antes/después del commit de puntero, reintento, cancelación, guardado fallido,
+candidato incompleto y archivo seleccionado ausente sin fallback. Comprueba
+publicación posterior en la generación seleccionada, reversión con ACL actual y
+bloqueo si falta respaldo o cambió el contenido. Edge promueve desde Administración,
+reinicia, abre cita/figura históricas y revierte tras revocar; no reemplaza archivos.
+La preparación sintética `generation-fragment` requiere el marcador del fixture.
+La suite de autenticación prueba los tres endpoints de generación además de los
+anteriores. [Formato, compatibilidad y cuotas](../../docs/F7_GENERACIONES_SQLITE.md).
 
 Los servidores/navegadores de ensayo se cierran. Los resultados, respaldos y capturas son locales y deben permanecer fuera de Git/instaladores. Se excluyen 5078, 5079 y 5197. Contrato, límites y diferencias respecto a recuperación integral: [documentación](../../docs/F7_MIGRACION_BIBLIOTECA.md).
 

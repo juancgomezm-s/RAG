@@ -190,7 +190,7 @@ public sealed partial class Workspace
         if (IsIndexedLibrary(library))
         {
             // The index is the only extraction store of an indexed library; a version it lacks is extracted on apply.
-            var store = LibraryIndex(library.Id);
+            var store = LibraryIndex(library);
             if (store.VersionInfo(document.VersionId) is not { } stored) return;
             var indexedSha = IndexedPdfExtractionSha(store, document.VersionId, stored.ResultId, Path.GetFileName(document.Path));
             if (!string.Equals(indexedSha, expectedReportSha256, StringComparison.Ordinal))

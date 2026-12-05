@@ -27,7 +27,7 @@ public sealed partial class Workspace
         var publication = RequireLibraryPublication(library);
         var visible = VisibleLibraryDocuments(library).Where(x => CheckpointSegments(x) > 0).ToList();
         if (visible.Count == 0) return new(publication.Manifest.Id, null);
-        if (IsIndexedLibrary(library)) return SearchIndexedLibraryLexical(libraryId, publication, visible, spec, cancellation);
+        if (IsIndexedLibrary(library)) return SearchIndexedLibraryLexical(library, publication, visible, spec, cancellation);
 
         var allowedSegments = visible.SelectMany(x => x.SegmentIds).ToHashSet(StringComparer.Ordinal);
         var index = ReadLibraryIndex(publication)

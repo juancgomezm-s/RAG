@@ -12,7 +12,7 @@ public sealed partial class Workspace
             var publication=library.Published;
             Wire.Require(publication.Manifest.Id==LibraryManifestId(library.Id,publication.Manifest.Space,
                 publication.Manifest.Documents,publication.Manifest.IngestionBudget),"Identidad de publicación inválida.");
-            using var index=IsIndexedLibrary(library)?LibraryIndexStore.OpenReadOnly(LibraryIndexPath(library.Id)):null;
+            using var index=IsIndexedLibrary(library)?LibraryIndexStore.OpenReadOnly(LibraryIndexPath(library)):null;
             var bundles=index?.ReadVersions(publication.Manifest.Documents.Select(d=>d.VersionId),token);
             foreach(var step in publication.Manifest.Completed)
             {

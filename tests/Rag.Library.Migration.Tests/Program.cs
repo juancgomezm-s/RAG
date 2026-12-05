@@ -6,6 +6,9 @@ using Rag.Core;
 using Rag.Web;
 
 var mode=args[0];var root=Path.GetFullPath(args[1]);
+if(mode=="generation"){await GenerationSuite.Run(root);return;}
+if(mode=="generation-fragment"){if(!File.Exists(Path.Combine(root,"synthetic-compaction.fixture")))throw new Exception("Own fixture required");CompactionSuite.Fragment(root);return;}
+if(mode=="generation-child"){GenerationSuite.Child(root,args[2]);return;}
 if(mode=="compaction"){await CompactionSuite.Run(root);return;}
 if(mode=="compaction-child"){CompactionSuite.Candidate(root,Path.Combine(root,"interrupted"),true);return;}
 if(mode=="compaction-stage"){CompactionSuite.Stage(root,args[2]);return;}

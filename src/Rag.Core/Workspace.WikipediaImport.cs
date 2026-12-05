@@ -101,7 +101,7 @@ public sealed partial class Workspace
     private List<DocumentSegment> WikipediaSegments(DocumentLibraryState library, LibraryCheckpoint item)
     {
         var result = IsIndexedLibrary(library)
-            ? LibraryIndex(library.Id).ReadVersions([item.Document.VersionId])[item.Document.VersionId].Result
+            ? LibraryIndex(library).ReadVersions([item.Document.VersionId])[item.Document.VersionId].Result
             : LibraryWorkspace()._store.Read(s => RequireDocumentResult(s, item.ResultId));
         Wire.Require(result.Complete && result.Id == item.ResultId, "Extracción de sección incompleta o ajena al corte.");
         var resource = result.Resources.Single(r => r.SourceSha256 == item.Document.Sha256);

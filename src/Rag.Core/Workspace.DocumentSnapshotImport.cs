@@ -73,7 +73,7 @@ public sealed partial class Workspace
         Directory.CreateDirectory(root);
         // F7-H6: an indexed library extracts each version in a throwaway workspace and keeps it in its index.
         var indexed = initial is not null && IsIndexedLibrary(initial);
-        var store = indexed ? LibraryIndex(libraryId) : null;
+        var store = indexed ? LibraryIndex(initial!) : null;
         var staging = indexed ? null : LibraryWorkspace();
         var completed = new List<LibraryCheckpoint>();
         var documents = new List<LibraryDocument>();

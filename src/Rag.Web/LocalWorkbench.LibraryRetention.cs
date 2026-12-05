@@ -4,6 +4,12 @@ internal sealed partial class LocalWorkbench
 {
     internal object LibraryCompactionPreview(string id, CancellationToken ct)
     { RequireMigrationLibrary(id); return _workspace.PreviewDocumentLibraryCompaction(id, ct); }
+    internal object LibraryGenerationPlan(string id, CancellationToken ct)
+    { RequireMigrationLibrary(id); return _workspace.PlanDocumentLibraryGeneration(id, ct); }
+    internal object LibraryGenerationApply(string id, string plan, bool confirm, CancellationToken ct)
+    { RequireMigrationLibrary(id); return _workspace.ApplyDocumentLibraryGeneration(id, plan, confirm, ct); }
+    internal object LibraryGenerationRollback(string id, string operation, string plan, bool confirm, CancellationToken ct)
+    { RequireMigrationLibrary(id); return _workspace.RollbackDocumentLibraryGeneration(id, operation, plan, confirm, ct); }
     internal object LibraryRetentionPreview(string id, int keep, CancellationToken cancellation)
     {
         RequireMigrationLibrary(id);

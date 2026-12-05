@@ -90,7 +90,7 @@ public sealed partial class Workspace
             var l = RequireLibrary(s, id); var blockers = RetentionActionBlockers(l);
             if (!RetentionWritable) blockers.Add("El espacio está montado o recuperado en sólo lectura.");
             if (!IsIndexedLibrary(l) || l.Published is null) return new(id, keepHistoricalVersions, s.Revision, "", "", false, [], blockers, null, null);
-            using var index = LibraryIndexStore.OpenReadOnly(LibraryIndexPath(id), pooling: false);
+            using var index = LibraryIndexStore.OpenReadOnly(LibraryIndexPath(l), pooling: false);
             var snapshot = index.RetentionState(ct); var remove = RetentionRedundancies(l, snapshot, keepHistoricalVersions);
             if (remove.Count == 0) blockers.Add("No hay publicaciones redundantes verificadas fuera del objetivo. No se elimina ninguna versión.");
             var op = index.RetentionReceipt(); string? rollback = null;
@@ -116,7 +116,7 @@ public sealed partial class Workspace
         return _store.Read(s =>
         {
             var l = RequireLibrary(s, id); Wire.Require(RetentionActionBlockers(l).Count == 0, "La biblioteca ya no admite retención.");
-            using var index = LibraryIndexStore.OpenRetentionWritable(LibraryIndexPath(id));
+            using var index = LibraryIndexStore.OpenRetentionWritable(LibraryIndexPath(l));
             var snapshot = index.RetentionState(ct); var previous = index.RetentionReceipt(plan: planId);
             if (previous is not null)
             {
@@ -150,7 +150,7 @@ public sealed partial class Workspace
         return _store.Read(s =>
         {
             var l = RequireLibrary(s, id); Wire.Require(RetentionActionBlockers(l).Count == 0, "Hay trabajo o un punto de recuperación que impide revertir.");
-            using var index = LibraryIndexStore.OpenRetentionWritable(LibraryIndexPath(id));
+            using var index = LibraryIndexStore.OpenRetentionWritable(LibraryIndexPath(l));
             var op = index.RetentionReceipt(operation: operation); Wire.Require(op is not null && op.Library == id && op.Guard == RetentionGuard(l), "Operación ajena o contenido desplazado.");
             var snapshot = index.RetentionState(ct);
             if (op.State == "RolledBack") { Wire.Require(snapshot.Digest == op.Before, "La reversión fue desplazada."); return RetentionResult(op, true); }

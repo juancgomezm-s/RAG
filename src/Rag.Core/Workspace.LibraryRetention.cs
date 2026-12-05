@@ -42,7 +42,7 @@ public sealed partial class Workspace
         {
             try
             {
-                using var index = LibraryIndexStore.OpenReadOnly(LibraryIndexPath(id), pooling: false);
+                using var index = LibraryIndexStore.OpenReadOnly(LibraryIndexPath(library), pooling: false);
                 inventory = index.RetentionInventory(RetentionPreviewMaximumVersions, cancellation);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException

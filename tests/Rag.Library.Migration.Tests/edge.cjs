@@ -15,7 +15,7 @@ async function stop(p){if(p&&p.exitCode===null){p.kill();await new Promise(r=>p.
  const listener=net.createServer();await new Promise(r=>listener.listen(0,'127.0.0.1',r));const port=listener.address().port;await new Promise(r=>listener.close(r));if([5078,5079,5197].includes(port))throw Error('Reserved port');const origin='http://127.0.0.1:'+port,root=path.join(out,'host');
  if(storage==='retention')await run('dotnet',[path.join(repo,'artifacts/bin/Rag.Library.Migration.Tests/Release/net10.0/Rag.IntegrationTests.dll'),'retention-seed',root]);
  if(storage==='retention-action')await run('dotnet',[path.join(repo,'artifacts/bin/Rag.Library.Migration.Tests/Release/net10.0/Rag.IntegrationTests.dll'),'retention-action-seed',root]);
- if(['history','compaction'].includes(storage))await run('dotnet',[path.join(repo,'artifacts/bin/Rag.Library.Migration.Tests/Release/net10.0/Rag.IntegrationTests.dll'),'history-seed',root]);
+ if(['history','compaction','generation'].includes(storage))await run('dotnet',[path.join(repo,'artifacts/bin/Rag.Library.Migration.Tests/Release/net10.0/Rag.IntegrationTests.dll'),'history-seed',root]);
  async function launch(role){const fd=fs.openSync(path.join(out,'host-'+role+'-'+owned.length+'.log'),'w');host=cp.spawn('dotnet',[path.join(repo,'artifacts/bin/Rag.Library.Migration.Tests/Release/net10.0/Rag.IntegrationTests.dll'),'host',root,String(port),role,python,path.join(repo,'workers/docling_pdf/extract.py'),...(external?['external']:[])],{cwd:repo,windowsHide:true,stdio:['ignore',fd,fd]});fs.closeSync(fd);owned.push(host.pid);for(let i=0;i<250;i++){if(host.exitCode!==null)throw Error('Host exited');try{if((await fetch(origin+'/api/product')).status===200)return}catch{}await wait(100)}throw Error('No HTTP 200 preflight')}
  await launch('admin-fault');check('loopback-host-HTTP200',true);
  const profile=path.join(out,'edge-profile'),edge=path.join(process.env['ProgramFiles(x86)'],'Microsoft/Edge/Application/msedge.exe');browser=cp.spawn(edge,['--headless=new','--no-first-run','--no-default-browser-check','--remote-debugging-port=0','--remote-debugging-address=127.0.0.1','--user-data-dir='+profile,'about:blank'],{windowsHide:true,stdio:'ignore'});owned.push(browser.pid);
@@ -72,8 +72,8 @@ async function stop(p){if(p&&p.exitCode===null){p.kill();await new Promise(r=>p.
  }
  await cdp('Page.navigate',{url:origin+'/documents.html'});await until("!!document.querySelector('#doc-files')&&!document.querySelector('#doc-files').disabled");const dom=await cdp('DOM.getDocument'),input=await cdp('DOM.querySelector',{nodeId:dom.root.nodeId,selector:'#doc-files'});await cdp('DOM.setFileInputFiles',{nodeId:input.nodeId,files:[path.join(out,'pdf/v1.pdf'),path.join(out,'hidden.txt')]});await press('Subir archivos');await until("[...document.querySelectorAll('button')].some(b=>b.textContent==='Publicar')");await press('Publicar');await until("![...document.querySelectorAll('button')].some(b=>b.textContent==='Publicando…')&&document.querySelector('.doc-table')?.innerText.includes('v1.pdf')");
  async function question(){await cdp('Page.navigate',{url:origin+'/ask.html'});await until("!!document.querySelector('#ask-question')");await ev("document.querySelector('#ask-question').value='Prisma Control';true");await press('Preguntar');await until("document.querySelector('.ask-thread img')?.complete&&document.querySelector('.ask-thread img').naturalWidth>0");return ev("({src:document.querySelector('.ask-thread img').src,text:document.querySelector('.ask-thread').innerText,embedded:!!document.querySelector('.ask-thread iframe,.ask-thread object,.ask-thread embed')})")}
- const before=await question();check(['history','compaction'].includes(storage)?'initial-SQLite-PDF-figure-and-original-page':'legacy-PDF-figure-and-original-page',before.text.includes('ZX30')&&before.text.includes('página 2')&&!before.embedded);
- if(['history','compaction'].includes(storage)){
+ const before=await question();check(['history','compaction','generation'].includes(storage)?'initial-SQLite-PDF-figure-and-original-page':'legacy-PDF-figure-and-original-page',before.text.includes('ZX30')&&before.text.includes('página 2')&&!before.embedded);
+ if(['history','compaction','generation'].includes(storage)){
   const hash=bytes=>require('crypto').createHash('sha256').update(bytes).digest('hex');
   const read=async url=>{const r=await fetch(new URL(url,origin));return {status:r.status,bytes:Buffer.from(await r.arrayBuffer())}};
   const firstImage=await read(before.src),oldBase=new URL(before.src).pathname.split('/figures/')[0],oldView=(await api(oldBase)).value;
@@ -103,18 +103,39 @@ async function stop(p){if(p&&p.exitCode===null){p.kill();await new Promise(r=>p.
   check('new-figure-cannot-replace-old-citation-bytes',crossed.status!==200||hash(crossed.bytes)===hash(firstImage.bytes));
   const session=(await api('/api/sessions/'+saved)).value;check('saved-session-not-withheld-after-version-update',session.turns.some(t=>t.state==='Completed'&&!t.withheld&&t.citations.some(c=>c.resultId===oldView.resultId)));
   async function openSaved(){await cdp('Page.navigate',{url:origin+'/ask.html'});await until(`!!document.querySelector('[data-session-id="${saved}"] button')`);await ev(`document.querySelector('[data-session-id="${saved}"] button').click();true`);await until("document.querySelector('.ask-thread img')?.complete&&document.querySelector('.ask-thread img').naturalWidth>0");}
+  const generationPanel="document.querySelector('#library-index-generation')";let generationOperation,generationUndo;
+  async function reviewGeneration(){await cdp('Page.navigate',{url:origin+'/admin.html#library-index-generation'});await until(`${generationPanel}?.querySelector('button')`);await press('Revisar generación compacta');await until(`${generationPanel}.innerText.includes('Plan de generación revisado')`);}
+  async function generationTick(n){await ev(`${generationPanel}.querySelectorAll('input')[${n}].focus();true`);await cdp('Input.dispatchKeyEvent',{type:'keyDown',key:' ',code:'Space',windowsVirtualKeyCode:32});await cdp('Input.dispatchKeyEvent',{type:'keyUp',key:' ',code:'Space',windowsVirtualKeyCode:32});}
   await stop(host);
+  if(storage==='generation')await run('dotnet',[path.join(repo,'artifacts/bin/Rag.Library.Migration.Tests/Release/net10.0/Rag.IntegrationTests.dll'),'generation-fragment',root]);
   if(storage==='compaction'){
    await run('dotnet',[path.join(repo,'artifacts/bin/Rag.Library.Migration.Tests/Release/net10.0/Rag.IntegrationTests.dll'),'compaction-stage',root,'prepare']);
    await run('dotnet',[path.join(repo,'artifacts/bin/Rag.Library.Migration.Tests/Release/net10.0/Rag.IntegrationTests.dll'),'compaction-stage',root,'inspect']);
    const report=JSON.parse(fs.readFileSync(path.join(root,'compaction-candidate/verified.json')));check('offline-fixture-candidate-is-smaller-with-identical-logical-content',report.rehearsalOnly&&!report.installed&&report.sourceReclaimedBytes===0&&report.candidateDeltaBytes>0);
    const inspect=JSON.parse(fs.readFileSync(path.join(root,'compaction-candidate/switch-inspection.json')));check('candidate-switch-remains-blocked-and-source-is-kept',!inspect.canApply&&!inspect.operationalSwapVerified&&inspect.sourceUnchanged);
   }
-  await launch('admin');await openSaved();
+  await launch('admin');
+  if(storage==='generation'){
+   await reviewGeneration();check('generation-needs-separate-compatibility-confirmation',await ev(`[...${generationPanel}.querySelectorAll('button')].find(b=>b.textContent==='Promover generación').disabled&&${generationPanel}.innerText.includes('clientes RAG/MCP compatibles')`));
+   await api('/api/documents/'+published.resourceId+'/visibility',{visible:false});await api('/api/documents/'+published.resourceId+'/visibility',{visible:true});await generationTick(0);await press('Promover generación');await until(`${generationPanel}.innerText.includes('No se confirmó el cambio')`);check('stale-generation-plan-rejected-in-UI',true);
+   await reviewGeneration();const selected=(await api('/api/library-compaction/generation/plan',{library:'one'})).value;await generationTick(0);await press('Promover generación');await until(`${generationPanel}.innerText.includes('Generación promovida.')`);
+   const promoted=(await api('/api/library-compaction/generation/plan',{library:'one'})).value;generationOperation=promoted.lastOperation.operation;generationUndo=promoted.rollbackPlanId;
+   check('generation-promotion-records-state-and-retained-byte-cost',promoted.generation===generationOperation&&promoted.lastOperation.netReclaimedBytes===0&&promoted.lastOperation.preparedObservedBytes>promoted.lastOperation.beforeObservedBytes&&(await api('/api/library-migration')).value.status.storage==='sqlite-index-generation/1');
+   const replay=await api('/api/library-compaction/generation/apply',{library:'one',planId:selected.planId,confirm:true});check('generation-replay-does-not-create-another-operation',replay.status===200&&replay.value.operation===generationOperation);
+   await ev(`${generationPanel}.querySelector('h3').scrollIntoView({block:'start'});true`);fs.writeFileSync(path.join(out,'generation-promoted.png'),Buffer.from((await cdp('Page.captureScreenshot',{format:'png'})).data,'base64'));
+   await stop(host);await launch('admin');check('restart-selects-durable-generation',(await api('/api/library-compaction/generation/plan',{library:'one'})).value.generation===generationOperation);
+  }
+  await openSaved();
   check('cold-session-renders-actual-old-image-and-page',await ev(`document.querySelector('.ask-thread img').src===${JSON.stringify(before.src)}&&document.querySelector('.ask-thread').innerText.includes('ZX30')&&document.querySelector('.ask-thread').innerText.includes('página 2')&&!document.querySelector('.ask-thread').innerText.includes('ZX45')`));
   await ev("[...document.querySelectorAll('button')].find(b=>b.textContent==='Ver cita de la p\\u00e1gina 2').click();true");await until("[...document.querySelectorAll('.ask-source-detail')].some(x=>!x.hidden&&x.innerText.includes('ZX30'))");
   fs.writeFileSync(path.join(out,'historical-citation-figure.png'),Buffer.from((await cdp('Page.captureScreenshot',{format:'png'})).data,'base64'));
   const documents=(await api('/api/documents')).value,pdf=documents.published.find(d=>d.resourceId===published.resourceId);await api('/api/documents/'+pdf.resourceId+'/visibility',{visible:false});
+  if(storage==='generation'){
+   check('revocation-rejects-stale-generation-rollback',(await api('/api/library-compaction/generation/rollback',{library:'one',operation:generationOperation,planId:generationUndo,confirm:true})).status===409);
+   await reviewGeneration();await generationTick(1);await press('Revertir generación');await until(`${generationPanel}.innerText.includes('Generación revertida.')`);
+   check('generation-rollback-retains-current-ACL-and-original',!(await api('/api/library-compaction/generation/plan',{library:'one'})).value.generation&&(await read(before.src)).status!==200&&(await api('/api/documents')).value.published.find(d=>d.resourceId===published.resourceId).visible===false);
+   fs.writeFileSync(path.join(out,'generation-rolled-back.png'),Buffer.from((await cdp('Page.captureScreenshot',{format:'png'})).data,'base64'));
+  }
   await cdp('Page.navigate',{url:origin+'/documents.html'});await until("!!document.querySelector('#doc-files')&&!document.querySelector('#doc-files').disabled");
   fs.writeFileSync(path.join(out,'later.txt'),'FICTICIO publicación tras revocación');const dom=await cdp('DOM.getDocument'),upload=await cdp('DOM.querySelector',{nodeId:dom.root.nodeId,selector:'#doc-files'});await cdp('DOM.setFileInputFiles',{nodeId:upload.nodeId,files:[path.join(out,'later.txt')]});await press('Subir archivos');await until("[...document.querySelectorAll('button')].some(b=>b.textContent==='Publicar')");await press('Publicar');await until("![...document.querySelectorAll('button')].some(b=>b.textContent==='Publicando.')&&!document.querySelector('#doc-files').disabled");
   await stop(host);await launch('admin');
@@ -126,7 +147,10 @@ async function stop(p){if(p&&p.exitCode===null){p.kill();await new Promise(r=>p.
    await stop(host);await launch('reader');await cdp('Page.navigate',{url:origin+'/admin.html'});await until('!!window.ragProduct');await ev('(async()=>!!(await window.ragProduct))()');
    check('reader-denied-compaction-preview',(await api('/api/library-compaction/preview',{library:'one'})).status===403);check('reader-does-not-see-compaction-controls',await ev("!document.querySelector('#library-compaction-preview')"));
   }
-  write('result.json',{passed:checks.length,browser:await cdp('Browser.getVersion'),origin,viewport:{width:1440,height:1000},synthetic:true,sqlite:true,compactionRehearsal:storage==='compaction',candidateInstalled:false,operationalSwapVerified:false,productionRoutes:true,reducedHost:true,owned});return;
+  if(storage==='generation'){
+   await stop(host);await launch('reader');await cdp('Page.navigate',{url:origin+'/admin.html'});await until('!!window.ragProduct');await ev('(async()=>!!(await window.ragProduct))()');for(const action of ['plan','apply','rollback'])check('reader-denied-generation-'+action,(await api('/api/library-compaction/generation/'+action,{library:'one'})).status===403);check('reader-has-no-generation-controls',await ev("!document.querySelector('#library-index-generation')"));
+  }
+  write('result.json',{passed:checks.length,browser:await cdp('Browser.getVersion'),origin,viewport:{width:1440,height:1000},synthetic:true,sqlite:true,compactionRehearsal:storage==='compaction',generationPromotedAndRolledBack:storage==='generation',candidateInstalled:false,physicalFilesReplaced:false,operationalSwapVerified:false,productionRoutes:true,reducedHost:true,owned});return;
  }
  async function admin(){await cdp('Page.navigate',{url:origin+'/admin.html#library-index-migration'});await until("document.querySelector('#library-index-migration')?.innerText.includes('Biblioteca one')");}
  const section="document.querySelector('#library-index-migration')";

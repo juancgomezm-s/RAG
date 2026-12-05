@@ -14,9 +14,10 @@ public sealed partial class WorkspaceStore
                 "Estado de biblioteca documental inválido.");
             Workspace.ValidateProductPublish(library);
             Workspace.ValidateLibraryMigration(library);
-            Wire.Require(library.Storage is null or Workspace.LibraryIndexStorage or Workspace.ExternalLibraryStorage,
+            Workspace.ValidateLibraryGeneration(library);
+            Wire.Require(library.Storage is null or Workspace.LibraryIndexStorage or Workspace.LibraryGenerationStorage or Workspace.ExternalLibraryStorage,
                 "Almacenamiento de biblioteca documental no admitido.");
-            var indexed = library.Storage == Workspace.LibraryIndexStorage;
+            var indexed = Workspace.IsIndexedLibrary(library);
             Workspace.ValidateIngestionBudgetConfiguration(library.IngestionBudget);
             var capacity = Workspace.LibraryCapacity(library);
             Wire.Require(library.ReadAudiences is null || library.ReadAudiences.Count is >= 1 and <= 100000

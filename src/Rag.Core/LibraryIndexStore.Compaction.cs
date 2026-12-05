@@ -41,11 +41,11 @@ public sealed partial class Workspace
                 "Sólo medición: no compacta, no elimina versiones ni archivos y no confirma ahorro.",
                 "Páginas reutilizables son espacio interno; los bytes del archivo principal, WAL y memoria compartida se miden por separado.",
                 "Los tamaños físicos son observaciones y pueden variar con conexiones/checkpoints. No se fuerza un checkpoint.",
-                "Intercambio no habilitado: falta protocolo durable por índice para exclusión de lectores/escritores, WAL, reinicio y reversión."
+                "Esta medición no autoriza cambios. La promoción por generación requiere otro plan y confirmación explícita; conserva el anterior y no libera espacio neto."
             };
             if (!IsIndexedLibrary(library)) return new LibraryCompactionPreview(id, s.Revision, library.Published?.Manifest.Id, null,
                 ["La medición sólo admite SQLite. El formato actual se conserva."]);
-            using var index = LibraryIndexStore.OpenReadOnly(LibraryIndexPath(id), pooling: false);
+            using var index = LibraryIndexStore.OpenReadOnly(LibraryIndexPath(library), pooling: false);
             return new LibraryCompactionPreview(id, s.Revision, library.Published?.Manifest.Id, index.CompactionMetrics(ct), warnings);
         });
     }

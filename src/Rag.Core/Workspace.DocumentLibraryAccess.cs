@@ -219,7 +219,7 @@ public sealed partial class Workspace
         }
         else visible = visible.Where(x => CheckpointSegments(x) > 0).ToList();
         Wire.Require(visible.Count > 0, "Cita ajena a la publicación accesible.");
-        var selection = IsIndexedLibrary(library) ? SelectIndexedCitation(libraryId, visible, evidenceId)
+        var selection = IsIndexedLibrary(library) ? SelectIndexedCitation(library, visible, evidenceId)
             : LibraryWorkspace()._store.Read(state =>
         {
             foreach (var item in visible)

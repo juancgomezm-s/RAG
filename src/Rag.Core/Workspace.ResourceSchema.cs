@@ -205,7 +205,8 @@ public sealed partial class Workspace
     {
         var item = _store.Read(state => VisibleLibraryDocuments(RequireLibrary(state, libraryId)).SingleOrDefault(x => x.Document.ResourceId == resourceId))
             ?? throw new InvalidOperationException("Recurso ajeno a la publicación accesible.");
-        if (_store.Read(state => IsIndexedLibrary(RequireLibrary(state, libraryId)))) return IndexedResourceEvidenceIds(libraryId, item);
+        var library = _store.Read(state => RequireLibrary(state, libraryId));
+        if (IsIndexedLibrary(library)) return IndexedResourceEvidenceIds(library, item);
         return LibraryWorkspace()._store.Read(state =>
         {
             var resource = RequireDocumentResult(state, item.ResultId).Resources.Single();
