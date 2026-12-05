@@ -16,6 +16,20 @@ public static partial class Program
     {
         switch (command)
         {
+            case "pilot generation-batch-plan":
+                args.Allow("state","library");
+                return (new Workspace(args.Required("state")).PlanDocumentLibraryRetirementBatch(args.Required("library"),cancellation),0);
+            case "pilot generation-batch-prepare":
+                args.Allow("state","library","plan","confirm-no-moves","offline-confirmed");
+                return (new Workspace(args.Required("state")).PrepareDocumentLibraryRetirementBatch(args.Required("library"),args.Required("plan"),args.Required("confirm-no-moves")=="true",RequireOfflineConfirmation(args),cancellation),0);
+            case "pilot generation-batch-verify":
+                args.Allow("state","library","operation","receipt-sha256");
+                return (Workspace.OpenReadOnly(args.Required("state")).VerifyDocumentLibraryRetirementBatch(args.Required("library"),args.Required("operation"),args.Required("receipt-sha256"),cancellation),0);
+            case "pilot generation-batch-rollback":
+                args.Allow("state","library","operation","receipt-sha256","confirm-no-moves","offline-confirmed");
+                RequireOfflineConfirmation(args);
+                new Workspace(args.Required("state")).RollbackDocumentLibraryRetirementBatch(args.Required("library"),args.Required("operation"),args.Required("receipt-sha256"),args.Required("confirm-no-moves")=="true",cancellation);
+                return (new{state="IntentRemoved",movedBytes=0},0);
             case "pilot portable-register":
                 args.Allow("state","package","sha256","preview","offline-confirmed");
                 return (PortableWorkspaceRecovery.RegisterReferences(args.Required("state"),args.Required("package"),args.Required("sha256"),args.Required("preview"),RequireOfflineConfirmation(args),cancellation),0);

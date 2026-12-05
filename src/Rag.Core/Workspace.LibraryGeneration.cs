@@ -63,7 +63,7 @@ public sealed partial class Workspace
         return journal;
     }
     private static string GenerationGuard(DocumentLibraryState l) => Wire.Hash(Wire.Encode(l with
-    { IndexGeneration = null, IndexCompaction = null, IndexGenerationJournal = null, Storage = LibraryIndexStorage, Revoked = [], ReadAudiences = null, AccessRevision = 0 }));
+    { IndexGeneration = null, IndexCompaction = null, IndexGenerationJournal = null, RetirementBatch = null, Storage = LibraryIndexStorage, Revoked = [], ReadAudiences = null, AccessRevision = 0 }));
     private List<string> GenerationBlockers(DocumentLibraryState l)
     {
         var b = new List<string>();

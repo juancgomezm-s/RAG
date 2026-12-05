@@ -15,6 +15,7 @@ async function renderLibraryRetentionAdmin(root) {
   renderLibraryGenerationAdmin(root);
   renderLibraryGenerationReview(root);
   renderLibraryGenerationReferences(root);
+  renderLibraryGenerationBatch(root);
   let busy = false;
   review.addEventListener("click", async () => {
     if (busy) return;
@@ -52,6 +53,32 @@ async function renderLibraryRetentionAdmin(root) {
   });
 }
 if (typeof window !== "undefined") window.renderLibraryRetentionAdmin = renderLibraryRetentionAdmin;
+
+function renderLibraryGenerationBatch(root) {
+  const el = (tag, text) => { const n = document.createElement(tag); if (text !== undefined) n.textContent = text; return n; };
+  const panel = el("section"); panel.id = "library-generation-batch";
+  const load = el("button", "Revisar lote de generaciones"), verify = el("button", "Verificar plan guardado"); load.type = verify.type = "button";
+  const detail = el("div"), status = el("p"); status.setAttribute("role", "status"); detail.style.overflowWrap = "anywhere";
+  panel.append(el("h3", "Lote de generaciones: intención sin movimientos"), el("p", "La preparación durable se confirma localmente en una ventana offline y exige clientes compatibles. Esta pantalla sólo revisa: no mueve archivos ni permite retirar generaciones."), load, verify, status, detail); root.append(panel);
+  let saved = null, busy = false; const sync = () => { load.disabled = busy; verify.disabled = busy || !saved; }; sync();
+  async function review(checkSaved) {
+    if (busy || checkSaved && !saved) return; busy = true; sync(); detail.replaceChildren(); status.textContent = "Revisando el lote.";
+    try {
+      const configured = await fetch("/api/library-migration", { cache: "no-store" }); if (!configured.ok) throw Error("Administración no disponible."); const c = await configured.json(); if (!c.configured || !c.writable) throw Error("Mantenimiento no disponible.");
+      const r = await fetch("/api/library-compaction/generation/batch-plan", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ library: c.status.library, reviewId: checkSaved ? saved : null }) });
+      if (!r.ok) throw Error("Plan no verificable u obsoleto; revisa de nuevo. No se movió ningún archivo."); const p = await r.json(); saved = p.id;
+      detail.append(el("p", `Biblioteca ${p.library}, revisión ${p.stateRevision}. ${p.eligibleGenerations.length} elegibles; ámbito no acreditado. Protocolo requerido: ${p.requiredClientProtocol}.`));
+      for (const message of p.blockers) detail.append(el("p", message));
+      if (p.intent) detail.append(el("p", `Intención durable ${p.intent.operation}: preparada, bloqueada y sin movimientos. Recibo ${p.intent.receiptSha256}. Revisión preparada ${p.intent.preparedRevision}. No confirma retiro.`));
+      const protections = { ParticipantCoverageUnverified: "participantes sin acreditar", ActiveGeneration: "generación activa", LastRollbackAndBackup: "última reversión y respaldo", UnclassifiedOrUnavailable: "evidencia no clasificada o no disponible", HistoricalOrCurrentEvidence: "evidencia actual o histórica", RecoveryDependency: "punto de recuperación protegido", FormatOutsideClosedScope: "formato fuera del ámbito cerrado" };
+      for (const family of p.families) detail.append(el("p", `Familia ${family.generation}, formato ${family.format}, sello ${family.bindingSha256 ?? "no acreditado"}: ${family.files.length} archivos protegidos. Motivos: ${family.protections.map(reason => protections[reason] ?? "protección no clasificada").join(", ")}. Exclusión no acreditada.`));
+      detail.append(el("p", `Referencias ${p.references.length}; dependencias ${p.dependencies.length}; puntos de recuperación ${p.recoveryPoints.length}. Espacio movido: ${p.movedBytes} bytes.`));
+      status.textContent = "Plan de lote revisado. Retiro bloqueado.";
+    } catch (e) { saved = null; detail.replaceChildren(); status.textContent = e.message; }
+    finally { busy = false; sync(); }
+  }
+  load.addEventListener("click", () => void review(false)); verify.addEventListener("click", () => void review(true));
+}
 
 function renderLibraryCompactionPreview(root) {
   const panel = document.createElement("section"); panel.id = "library-compaction-preview";

@@ -27,7 +27,7 @@ static partial class MigrationSuite
    Check("anonymous-cannot-plan-generation",(await anonymous.PostAsJsonAsync("/api/library-compaction/generation/plan",new{library="one"})).StatusCode==HttpStatusCode.Unauthorized);
    Check("anonymous-cannot-review-generations",(await anonymous.PostAsJsonAsync("/api/library-compaction/generation/review",new{library="one"})).StatusCode==HttpStatusCode.Unauthorized);
    foreach(var entry in new[]{("reader",reader),("contributor",contributor)}){
-    foreach(var action in new[]{"plan","apply","rollback","review","references"})Check(entry.Item1+"-cannot-operate-generation-"+action,(await entry.Item2.PostAsJsonAsync("/api/library-compaction/generation/"+action,new{library="one"})).StatusCode==HttpStatusCode.Forbidden);
+    foreach(var action in new[]{"plan","apply","rollback","review","references","batch-plan"})Check(entry.Item1+"-cannot-operate-generation-"+action,(await entry.Item2.PostAsJsonAsync("/api/library-compaction/generation/"+action,new{library="one"})).StatusCode==HttpStatusCode.Forbidden);
     Check(entry.Item1+"-cannot-preview-compaction",(await entry.Item2.PostAsJsonAsync("/api/library-compaction/preview",new{library="one"})).StatusCode==HttpStatusCode.Forbidden);
     Check(entry.Item1+"-cannot-preview-retention",(await entry.Item2.PostAsJsonAsync("/api/library-retention/preview",new{library="one"})).StatusCode==HttpStatusCode.Forbidden);
     foreach(var action in new[]{"plan","apply","rollback"})Check(entry.Item1+"-cannot-operate-retention-"+action,(await entry.Item2.PostAsJsonAsync("/api/library-retention/"+action,new{library="one"})).StatusCode==HttpStatusCode.Forbidden);
@@ -44,6 +44,9 @@ static partial class MigrationSuite
    Check("Windows-admin-can-review-generation-inventory",(await admin.PostAsJsonAsync("/api/library-compaction/generation/review",new{library="one"})).IsSuccessStatusCode);
    Check("anonymous-cannot-review-managed-references",(await anonymous.PostAsJsonAsync("/api/library-compaction/generation/references",new{library="one"})).StatusCode==HttpStatusCode.Unauthorized);
    Check("Windows-admin-can-review-managed-references",(await admin.PostAsJsonAsync("/api/library-compaction/generation/references",new{library="one"})).IsSuccessStatusCode);
+   Check("anonymous-cannot-review-batch",(await anonymous.PostAsJsonAsync("/api/library-compaction/generation/batch-plan",new{library="one"})).StatusCode==HttpStatusCode.Unauthorized);
+   Check("Windows-admin-can-review-blocked-batch",(await admin.PostAsJsonAsync("/api/library-compaction/generation/batch-plan",new{library="one"})).IsSuccessStatusCode);
+   Check("batch-rejects-client-path-or-participants",(await admin.PostAsJsonAsync("/api/library-compaction/generation/batch-plan",new{library="one",participants=new[]{"declared-safe"}})).StatusCode==HttpStatusCode.BadRequest);
    Check("references-reject-client-path",(await admin.PostAsJsonAsync("/api/library-compaction/generation/references",new{library="one",path="client-controlled"})).StatusCode==HttpStatusCode.BadRequest);
    Check("references-reject-other-library",(await admin.PostAsJsonAsync("/api/library-compaction/generation/references",new{library="two"})).StatusCode==HttpStatusCode.Conflict);
    Check("generation-review-rejects-client-path",(await admin.PostAsJsonAsync("/api/library-compaction/generation/review",new{library="one",path="client-controlled"})).StatusCode==HttpStatusCode.BadRequest);

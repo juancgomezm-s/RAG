@@ -1,5 +1,11 @@
 # Migración administrada de biblioteca
 
+`retirement-batch SALIDA_NUEVA BINARIOS_PREVIOS` prueba intención de lote
+pre-movimiento, compatibilidad con CLI/MCP anteriores, caída/reinicio, permisos
+y reversión sin mover generaciones. [Contrato/receta](../../docs/F7_LOTE_GENERACIONES.md).
+Los binarios de control deben conservarse antes del build en una carpeta de
+ensayo, con subcarpetas cli/mcp; nunca se incluyen en el código ni en una release.
+
 `file-admission SALIDA_NUEVA` prueba dos procesos, copia real y huellas bajo
 la admisión compartida, caída/cancelación y continuidad de citas/revocación.
 Su baseline se ejecuta antes de aplicar el arreglo. [Contrato](../../docs/F7_ADMISION_ARCHIVOS.md).
