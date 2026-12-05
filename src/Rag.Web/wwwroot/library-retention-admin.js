@@ -11,6 +11,7 @@ async function renderLibraryRetentionAdmin(root) {
   const detail = element("div");
   panel.append(heading, label, review, status, detail); root.append(panel);
   renderLibraryRetentionIndexAction(root, keep);
+  renderLibraryCompactionPreview(root);
   let busy = false;
   review.addEventListener("click", async () => {
     if (busy) return;
@@ -48,6 +49,28 @@ async function renderLibraryRetentionAdmin(root) {
   });
 }
 if (typeof window !== "undefined") window.renderLibraryRetentionAdmin = renderLibraryRetentionAdmin;
+
+function renderLibraryCompactionPreview(root) {
+  const panel = document.createElement("section"); panel.id = "library-compaction-preview";
+  const heading = document.createElement("h3"); heading.textContent = "Espacio del índice SQLite";
+  const button = document.createElement("button"); button.type = "button"; button.textContent = "Medir espacio SQLite";
+  const detail = document.createElement("div"), status = document.createElement("p"); status.setAttribute("role", "status");
+  status.textContent = "Sólo medición. No hay operación de compactación disponible.";
+  panel.append(heading, button, status, detail); root.append(panel); let busy = false;
+  button.addEventListener("click", async () => {
+    if (busy) return; busy = true; button.setAttribute("aria-disabled", "true"); detail.replaceChildren(); status.textContent = "Midiendo sin modificar el índice.";
+    try {
+      const configured = await fetch("/api/library-migration", { cache: "no-store" }); if (!configured.ok) throw new Error("Mantenimiento no disponible.");
+      const state = await configured.json(); if (!state.configured || !state.writable) throw new Error("Mantenimiento no disponible.");
+      const r = await fetch("/api/library-compaction/preview", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ library: state.status.library }) });
+      if (!r.ok) throw new Error("No se pudo medir. No se compactó ni modificó la biblioteca."); const value = await r.json();
+      const add = text => { const p = document.createElement("p"); p.textContent = text; detail.append(p); };
+      if (value.metrics) { const m = value.metrics; add(`Biblioteca ${value.library}, revisión ${value.stateRevision}.`); add(`Páginas: ${m.pageCount}; reutilizables: ${m.reusablePages}; bytes por página: ${m.pageSize}.`); add(`Bytes lógicos: ${m.logicalBytes}; bytes en páginas reutilizables: ${m.reusablePageBytes}.`); add(`Bytes físicos del archivo SQLite: ${m.databaseBytes}; WAL: ${m.walBytes}; SHM: ${m.sharedMemoryBytes}.`); }
+      value.warnings.forEach(add); status.textContent = "Medición lista. Espacio liberado por esta operación: 0 bytes.";
+    } catch (error) { detail.replaceChildren(); status.textContent = error.message; }
+    finally { busy = false; button.removeAttribute("aria-disabled"); }
+  });
+}
 
 function renderLibraryRetentionIndexAction(root, keep) {
   const el = (tag, text) => { const n = document.createElement(tag); if (text !== undefined) n.textContent = text; return n; };

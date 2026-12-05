@@ -6,8 +6,11 @@ using Rag.Core;
 using Rag.Web;
 
 var mode=args[0];var root=Path.GetFullPath(args[1]);
+if(mode=="compaction"){await CompactionSuite.Run(root);return;}
+if(mode=="compaction-child"){CompactionSuite.Candidate(root,Path.Combine(root,"interrupted"),true);return;}
+if(mode=="compaction-stage"){CompactionSuite.Stage(root,args[2]);return;}
 if(mode=="history"){await LibraryHistorySuite.Run(root);return;}
-if(mode=="history-seed"){if(Directory.Exists(root))throw new Exception("Fresh history fixture root required");var input=Path.Combine(root,"input-one");Directory.CreateDirectory(input);new Workspace(Path.Combine(root,"state")).RegisterIndexedDocumentLibrary("one",input);return;}
+if(mode=="history-seed"){if(Directory.Exists(root))throw new Exception("Fresh history fixture root required");var input=Path.Combine(root,"input-one");Directory.CreateDirectory(input);new Workspace(Path.Combine(root,"state")).RegisterIndexedDocumentLibrary("one",input);File.WriteAllText(Path.Combine(root,"synthetic-compaction.fixture"),"synthetic-only");return;}
 if(mode=="retention-action"){await RetentionActionSuite.Run(root);return;}
 if(mode=="retention-action-seed"){await RetentionActionSuite.Seed(root);return;}
 if(mode=="retention-action-child"){RetentionActionSuite.Child(root,args[2]);return;}

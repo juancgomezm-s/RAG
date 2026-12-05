@@ -24,6 +24,8 @@ dotnet artifacts/bin/Rag.Library.Migration.Tests/Release/net10.0/Rag.Integration
 node tests/Rag.Library.Migration.Tests/edge.cjs artifacts/retencion-aplicacion-edge-nueva "$env:RAG_DOCLING_PYTHON" retention-action
 dotnet artifacts/bin/Rag.Library.Migration.Tests/Release/net10.0/Rag.IntegrationTests.dll history artifacts/historia-core-nueva
 node tests/Rag.Library.Migration.Tests/edge.cjs artifacts/historia-edge-nueva "$env:RAG_DOCLING_PYTHON" history
+dotnet artifacts/bin/Rag.Library.Migration.Tests/Release/net10.0/Rag.IntegrationTests.dll compaction artifacts/compactacion-core-nueva
+node tests/Rag.Library.Migration.Tests/edge.cjs artifacts/compactacion-edge-nueva "$env:RAG_DOCLING_PYTHON" compaction
 ```
 
 Core: vista previa sin mutación, confirmación, mismo manifiesto/cita, público/denegado/audiencias, cambio de versión, acceso ABA, revisión intermedia, cancelación, fallo de guardado, reintento, reversión, corrupción, dos bibliotecas, host de lectura y sesiones nuevas. Usa hijos propios con barreras de archivo/evento para mantener un productor, publicar por el flujo Web y terminar un proceso antes/después del sello. Los sondeos acotan esperas; no ordenan las operaciones mediante sleeps. Los hijos tienen plazos y cierre en finally.
@@ -45,6 +47,15 @@ Core sin consulta nueva y Edge Documentos/Publicar/Preguntar, huellas de origina
 e imagen, página/versión, conversación fría, revocación/publicación/reinicio.
 La actualización del PDF propio se hace en la carpeta de la fuente existente;
 otra carga por archivo crearía un inbox diferente, no una revisión del recurso.
+
+`compaction` añade medición administrada de páginas/archivos y candidato nuevo
+desde Backup API + VACUUM INTO, conservando el anterior. Verifica FTS/FK/MATCH,
+filas y ROWIDs, WAL con lector nativo, corrupción/cambio lógico e interrupción.
+Edge prepara el candidato y registra por qué el intercambio no está habilitado;
+no lo instala, ni prueba reversión/GUI sobre un índice intercambiado. Conserva
+el recorrido histórico sobre el índice anterior y deniega medición al lector.
+El modo interno `compaction-stage` sólo prepara/inspecciona fixtures marcados;
+no ofrece acción install/restore. [Contrato y límites](../../docs/F7_COMPACTACION_SQLITE.md).
 
 Los servidores/navegadores de ensayo se cierran. Los resultados, respaldos y capturas son locales y deben permanecer fuera de Git/instaladores. Se excluyen 5078, 5079 y 5197. Contrato, límites y diferencias respecto a recuperación integral: [documentación](../../docs/F7_MIGRACION_BIBLIOTECA.md).
 

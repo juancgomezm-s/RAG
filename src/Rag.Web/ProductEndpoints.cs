@@ -96,6 +96,7 @@ internal static class ProductEndpoints
 {
     internal sealed record LibraryMigrationInput(string Library,string? PreviewId=null,bool Confirm=false);
     internal sealed record LibraryRetentionInput(string Library, int KeepHistoricalVersions = 1);
+    internal sealed record LibraryCompactionInput(string Library);
     internal sealed record LibraryRetentionActionInput(string Library, int KeepHistoricalVersions = 1,
         string? PlanId = null, bool Confirm = false, string? Operation = null);
     public static void Map(WebApplication app, ProductContext ctx)
@@ -126,6 +127,17 @@ internal static class ProductEndpoints
             finally { ctx.Gate.Release(); }
         }
 
+        app.MapPost("/api/library-compaction/preview", async (HttpContext http) =>
+        {
+            if (!ctx.IsAdmin(http)) return Forbidden("Sólo administración revisa el almacenamiento.");
+            var (input, problem) = await Read<LibraryCompactionInput>(http); if (problem is not null) return problem;
+            return await Exclusive(http, token =>
+            {
+                try { return Task.FromResult(ctx.IsAdmin(http) ? Results.Ok(workbench.LibraryCompactionPreview(input!.Library, token)) : Forbidden("Acceso no disponible.")); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or KeyNotFoundException or Microsoft.Data.Sqlite.SqliteException)
+                { return Task.FromResult<IResult>(Results.Conflict(new { error = "No se pudo medir el índice. No se modificó ni compactó la biblioteca." })); }
+            });
+        });
         // ---- H1: capacidades y consulta.
         foreach (var retentionAction in new[] { "plan", "apply", "rollback" })
         {

@@ -2,6 +2,8 @@ namespace Rag.Web;
 
 internal sealed partial class LocalWorkbench
 {
+    internal object LibraryCompactionPreview(string id, CancellationToken ct)
+    { RequireMigrationLibrary(id); return _workspace.PreviewDocumentLibraryCompaction(id, ct); }
     internal object LibraryRetentionPreview(string id, int keep, CancellationToken cancellation)
     {
         RequireMigrationLibrary(id);
