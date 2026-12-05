@@ -1,4 +1,4 @@
-# Construcción y validación pendiente — corte 4 de diciembre de 2026
+# Construcción y validación pendiente — corte 5 de diciembre de 2026
 
 Inventario conciliado con Main tras FIELD LIKE /9 y expansión de TEMP-TABLE LIKE
 /10, y con los anexos actuales enlazados debajo. El plan histórico del17-nov y
@@ -15,15 +15,13 @@ implementar todo ABL ni convierte omisiones de un subconjunto en defectos.
 | 1 | F2 herencia de campos estática | Este corte expande el conjunto completo **del catálogo seleccionado** y campos locales simples; otros ámbitos, FIELD LIKE con tipos/EXTENT fuera del subconjunto, opciones/overrides, índices y formatos conservan límites. | Elegir sólo una forma justificada por el corpus autorizado; referencia nativa independiente, tipos/EXTENT, citas, negativos de ambigüedad y ACL; conservar informes históricos y nunca convertir dependencia de esquema en acceso a filas. No requiere expandir todas las variantes para usar el corte actual. |
 | 2 | F7-H6 memoria de publicación | 15k documentos verificados con fixture; dominador del pico pre-embeddings de20k no demostrado. Persisten materialización/serialización/validación del manifiesto y metadatos en workspace. | Identificar objetos y ruta retenida con carga comparable, cambio acotado con antes/después, integridad, cancelación/recuperación y publicación previa consultable. Sin nuevas corridas grandes mientras comprometan inferencia. 20k/50k sólo tras ejecución completa y verificación de consulta. |
 | 3 | F7-H6 retención/compactación | Cuotas e índices inmutables existen; no hay política administrada completa de retención/compactación y rescate físico del punto de migración si se perdieron sus dependencias retenidas. | Vista previa explícita de qué se conserva/retira, referencias y citas protegidas, operación idempotente y recuperable, pruebas de fallo/concurrencia y reversión. No borrar ni migrar al arrancar. |
-| 4 | Migración del formato intermedio | Administración migra legado→SQLite; bloquea `external-v1` en esa pantalla. Los32 documentos siguen soportados por su camino existente. | Vista previa/confirmación por biblioteca y revisión, respaldo verificable, reversión, ACL/citas/figuras, fallo y concurrencia; no transformación silenciosa ni pérdida del formato previo. [Contrato](F7_MIGRACION_BIBLIOTECA.md). |
-| 5 | F2 brechas del subconjunto | Includes/macros generales, handles/dispatch, nombres construidos y propagación de valores/reaching definitions no están resueltos globalmente. Excepciones/transacciones lexicales no prueban efectos runtime; descubrimiento de un concepto de negocio no se demuestra con estructura/citas. | Priorizar el primer caso representativo anotado que falle; implementar un subconjunto contrastable o mantener desconocido con frontera y evidencia. No usar una traza como regla general ni exigir compilar todo corpus. [Límites RUN](F2_RUN_INCLUDES.md). |
+| 4 | F2 brechas del subconjunto | Includes/macros generales, handles/dispatch, nombres construidos y propagación de valores/reaching definitions no están resueltos globalmente. Excepciones/transacciones lexicales no prueban efectos runtime; descubrimiento de un concepto de negocio no se demuestra con estructura/citas. | Priorizar el primer caso representativo anotado que falle; implementar un subconjunto contrastable o mantener desconocido con frontera y evidencia. No usar una traza como regla general ni exigir compilar todo corpus. [Límites RUN](F2_RUN_INCLUDES.md). |
 
-El bloque siguiente útil sin depender de insumos empresariales es la migración
-administrada del formato intermedio external-v1 con bibliotecas sintéticas pequeñas.
-El perfilado de manifiestos conserva su prioridad técnica, pero requiere una
-ventana con RAM suficiente; las variantes ABL adicionales requieren un caso útil
-justificado antes de ampliar la gramática. No se inicia otro desarrollo dentro del recibo de
-este corte ni se repite una prueba de escala al límite.
+El siguiente corte es F7-H6: identificar el dominador de memoria con una muestra
+pequeña comparable y sólo con margen suficiente. Se conservan15k verificados;
+no se repiten20k/50k ni se desplaza inferencia para obtener una cifra. La migración
+administrada del formato intermedio ya no es un pendiente de construcción.
+
 
 ## Ya construido; no duplicar
 
@@ -34,6 +32,8 @@ este corte ni se repite una prueba de escala al límite.
 - Consulta de fidelización por nombre y variantes, cifras/citas del mismo corte,
   errores parciales; conector OpenEdge de laboratorio optativo. No es una fuente
   empresarial de fidelización por tener Sports2000.
+- Migración administrada external-v1→SQLite con respaldo de índice, originales,
+  extracción/figuras, ACL, preflight, reversión a32 y reinicio; no automática.
 - Administración/configuración/MCP, menú agrupado, publicación durable y
   migración explícita; [F7](F7_PRODUCTO_20261202.md), [diario](F7_PUBLICACION_DURABLE.md).
 - Recuperación portable de bibliotecas, raíces ABL mapeadas y catálogos Git

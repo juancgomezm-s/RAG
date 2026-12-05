@@ -6,13 +6,14 @@ using Rag.Core;
 using Rag.Web;
 
 var mode=args[0];var root=Path.GetFullPath(args[1]);
-if(mode=="suite"){await MigrationSuite.Run(root);return;}
+if(mode is "suite" or "suite-external"){MigrationFixture.External=mode=="suite-external";await MigrationSuite.Run(root);return;}
 if(mode=="child"){await MigrationSuite.Child(root,args[2]);return;}
-if(mode=="host"){await MigrationHost.Run(root,int.Parse(args[2]),args[3],args.ElementAtOrDefault(4),args.ElementAtOrDefault(5));return;}
+if(mode=="host"){await MigrationHost.Run(root,int.Parse(args[2]),args[3],args.ElementAtOrDefault(4),args.ElementAtOrDefault(5),args.ElementAtOrDefault(6)=="external");return;}
 throw new Exception("Unknown mode");
 
 static class MigrationFixture
 {
+ internal static bool External;
  internal static readonly DocumentVectorSpace Space=new("synthetic-migration","fixture-1",2);
  internal static Action? BeforeEmbeddings;
  internal static WorkspaceStore Store(Workspace core)=>(WorkspaceStore)typeof(Workspace).GetField("_store",BindingFlags.NonPublic|BindingFlags.Instance)!.GetValue(core)!;
@@ -20,7 +21,7 @@ static class MigrationFixture
  internal static string Hash(string file)=>Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(file)));
  internal static async Task<Workspace> Seed(string root,string id="one"){
   var source=Path.Combine(root,"input-"+id);Directory.CreateDirectory(source);File.WriteAllText(Path.Combine(source,"visible.txt"),"FICTICIO migration control público con cita verificable.");File.WriteAllText(Path.Combine(source,"hidden.txt"),"FICTICIO secreto de ensayo sin permiso.");
-  var core=new Workspace(Path.Combine(root,"state"));await core.SyncDocumentLibraryAsync(id,source,new Constant());core.SetDocumentLibraryAccess(id,"hidden.txt",false);return core;
+  var core=new Workspace(Path.Combine(root,"state"));if(External&&id=="one"){core.Initialize();core.CreateExternalIndexDocumentLibrary(id,source);}await core.SyncDocumentLibraryAsync(id,source,new Constant());core.SetDocumentLibraryAccess(id,"hidden.txt",false);return core;
  }
  internal static LocalWorkbench Work(string root,string id,string? python=null,string? worker=null){
   var file=Path.Combine(root,"embeddings.json");if(!File.Exists(file))File.WriteAllText(file,Wire.Encode(new OpenAiCompatibleEmbeddingProfile("openai-compatible","http://127.0.0.1:1",Space.Model,"fixture-1",2,VerifyModel:false)));
@@ -62,13 +63,14 @@ static partial class MigrationSuite
    var step=before.Published!.Manifest.Completed.Single(s=>s.Document.Path=="visible.txt");var staging=new Workspace(Path.Combine(root,"state","document-library","state"));var selected=staging.ReadLibraryVersionBundle(step.Document.VersionId,step.ResultId).Evidence[0].Id;var original=core.ResolveDocumentLibraryCitation("one",selected);
    var result=core.ApplyDocumentLibraryMigration("one",preview.PreviewId!,true);var after=MigrationFixture.Library(core);
    Check("conversion-receipt-persisted",result.BackupVerified&&after.Storage=="sqlite-index/1"&&after.IndexMigration?.Id==result.Operation);
+   if(!MigrationFixture.External){var unchanged=State(root);Check("legacy-migration-cannot-claim-external-origin",Reject(()=>core.CreateExternalIndexDocumentLibrary("one",Path.Combine(root,"input-one")))&&State(root)==unchanged);}
    Check("publication-identity-acl-and-audiences-preserved",after.Published!.Manifest.Id==before.Published.Manifest.Id&&Wire.Encode(after.Revoked)==Wire.Encode(before.Revoked)&&Wire.Encode(after.ReadAudiences)==Wire.Encode(before.ReadAudiences));
    Check("existing-citation-same-bytes-after-migration",core.ResolveDocumentLibraryCitation("one",selected).Segment.Text==original.Segment.Text);
    Check("hidden-content-not-found-after-migration",core.SearchDocumentLibraryLexical("one",new("secreto",DocumentHybridMode.Lexical)).Search?.Hits.Count==0);
    var fresh=new Workspace(Path.Combine(root,"state"));Check("restart-keeps-sqlite-capacity-and-receipt",fresh.IsIndexedDocumentLibrary("one")&&fresh.DocumentLibraryCapacity("one")==50000&&MigrationFixture.Library(fresh).IndexMigration!.State=="Converted");
    Check("old-apply-preview-cannot-replay",Reject(()=>fresh.ApplyDocumentLibraryMigration("one",preview.PreviewId!,true)));
    var undo=fresh.PreviewDocumentLibraryMigration("one",true);var undone=fresh.ApplyDocumentLibraryMigration("one",undo.PreviewId!,true,true);var restored=MigrationFixture.Library(fresh);
-   Check("guarded-rollback-restores-original-manifest-and-capacity",undone.State=="RolledBack"&&!fresh.IsIndexedDocumentLibrary("one")&&fresh.DocumentLibraryCapacity("one")==8&&restored.Published!.Manifest.Id==before.Published.Manifest.Id);
+   Check("guarded-rollback-restores-original-manifest-and-capacity",undone.State=="RolledBack"&&!fresh.IsIndexedDocumentLibrary("one")&&fresh.DocumentLibraryCapacity("one")==Workspace.LibraryCapacity(before)&&restored.Storage==before.Storage&&restored.Published!.Manifest.Id==before.Published.Manifest.Id);
    Check("rollback-citation-and-denial-preserved",fresh.ResolveDocumentLibraryCitation("one",selected).Segment.Text==original.Segment.Text&&fresh.GetDocumentLibraryAdministration("one")!.Documents.Single(d=>d.Document.Path=="hidden.txt").Allowed==false);
   }
   foreach(var change in new[]{"access","audience","publication"}){
@@ -90,6 +92,7 @@ static partial class MigrationSuite
    var root=Path.Combine(output,"rollback-revocation");var c=await MigrationFixture.Seed(root);var p=c.PreviewDocumentLibraryMigration("one");c.ApplyDocumentLibraryMigration("one",p.PreviewId!,true);var u=c.PreviewDocumentLibraryMigration("one",true);c.SetDocumentLibraryAccess("one","visible.txt",false);var h=State(root);
    Check("rollback-never-restores-later-revoked-access",Reject(()=>c.ApplyDocumentLibraryMigration("one",u.PreviewId!,true,true))&&State(root)==h&&c.GetDocumentLibraryAdministration("one")!.Documents.All(d=>!d.Allowed));
    Check("fresh-preview-explains-later-change-blocker",!c.PreviewDocumentLibraryMigration("one",true).CanApply);
+   if(MigrationFixture.External){c.CreateExternalIndexDocumentLibrary("one",Path.Combine(root,"input-one"));Check("startup-replay-preserves-later-revocation",State(root)==h&&c.GetDocumentLibraryAdministration("one")!.Documents.All(d=>!d.Allowed));}
   }
   foreach(var fault in new[]{"before-seal","state-save","cancel"}){
    var root=Path.Combine(output,"fault-"+fault);var c=await MigrationFixture.Seed(root);var p=c.PreviewDocumentLibraryMigration("one");var h=State(root);using var cancellation=new CancellationTokenSource();
@@ -126,7 +129,7 @@ static partial class MigrationSuite
    }
   }
   {
-   var root=Path.Combine(output,"pending");var source=Path.Combine(root,"input-one");Directory.CreateDirectory(source);File.WriteAllText(Path.Combine(source,"a.txt"),"FICTICIO A");File.WriteAllText(Path.Combine(source,"b.txt"),"FICTICIO B");var c=new Workspace(Path.Combine(root,"state"));await c.SyncDocumentLibraryAsync("one",source,new MigrationFixture.Constant(),maxDocuments:1);var h=State(root);
+   var root=Path.Combine(output,"pending");var source=Path.Combine(root,"input-one");Directory.CreateDirectory(source);File.WriteAllText(Path.Combine(source,"a.txt"),"FICTICIO A");File.WriteAllText(Path.Combine(source,"b.txt"),"FICTICIO B");var c=new Workspace(Path.Combine(root,"state"));if(MigrationFixture.External){c.Initialize();c.CreateExternalIndexDocumentLibrary("one",source);}await c.SyncDocumentLibraryAsync("one",source,new MigrationFixture.Constant(),maxDocuments:1);var h=State(root);
    Check("pending-sync-is-explicit-blocker",!c.PreviewDocumentLibraryMigration("one").CanApply&&State(root)==h);
   }
   {
@@ -139,7 +142,8 @@ static partial class MigrationSuite
    var root=Path.Combine(output,"read-only-host");await MigrationFixture.Seed(root);_=MigrationFixture.Work(root,"one");var readOnly=new LocalWorkbench(Path.Combine(root,"state"),null,Path.Combine(root,"embeddings.json"),null,"one",false,null,null,null);
    Check("read-only-host-cannot-enable-migration",Reject(()=>readOnly.RequireMigrationLibrary("one")));
   }
+  if(MigrationFixture.External)await ExternalCases(output);
   if(OperatingSystem.IsWindows())await Auth(output);
-  File.WriteAllText(Path.Combine(output,"result.json"),Wire.Encode(new{passed=Checks.Count,synthetic=true,independentProcesses=true}));
+  File.WriteAllText(Path.Combine(output,"result.json"),Wire.Encode(new{passed=Checks.Count,synthetic=true,independentProcesses=true,external=MigrationFixture.External}));
  }
 }

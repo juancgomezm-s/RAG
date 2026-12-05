@@ -17,3 +17,33 @@ Edge: perfil temporal propio a 1440×1000, Documentos → añadir/publicar PDF f
 El host reducido de QA reutiliza ProductEndpoints, QuerySessionEndpoints, evidencias, figuras y archivos estáticos reales, con embeddings deterministas de dos dimensiones en memoria. El modo de fallo/rol pertenece sólo al ejecutable de ensayo, no a argumentos o rutas del producto. No mide calidad de inferencia ni es una prueba física de identidad desde otro equipo. La suite de autorización es independiente del modo local de Edge.
 
 Los servidores/navegadores de ensayo se cierran. Los resultados, respaldos y capturas son locales y deben permanecer fuera de Git/instaladores. Se excluyen 5078, 5079 y 5197. Contrato, límites y diferencias respecto a recuperación integral: [documentación](../../docs/F7_MIGRACION_BIBLIOTECA.md).
+
+
+## external-v1 → SQLite y reversión al mismo formato
+
+```powershell
+dotnet artifacts/bin/Rag.Library.Migration.Tests/Release/net10.0/Rag.IntegrationTests.dll suite-external artifacts/migracion-external-nueva
+node tests/Rag.Library.Migration.Tests/edge.cjs artifacts/migracion-external-edge-nueva "$env:RAG_DOCLING_PYTHON" external
+```
+
+Reutiliza toda la suite de legado con origen external-v1, sin cambiar límites ni
+crear un importador paralelo. Añade índice de respaldo /2 con referencia/bytes
+exactos, integridad y ausencia, originales/extracción faltantes, destino de
+reversión, capacidad32 y diez documentos en dos lotes de ocho. Conserva versiones,
+ACL, audiencias y publicación; una caída antes del sello no cambia el origen,
+y una caída posterior conserva recibo/consulta y permite reversión condicionada.
+
+Edge realiza Documentos → publicar PDF propio → Preguntar → cita/figura de página2
+→ Administración → revisar/confirmar → reinicio → reversión a external-v1.
+Comprueba fallo antes del sello, confirmación obsoleta, retiro de figura,
+revocación posterior y rechazo al lector. El host de ingeniería delega también
+los localizadores sourcePage/sourceVersion a las mismas funciones del producto;
+no ignora la página solicitada ni fabrica la ficha. Los modos external/rol/fallo
+sólo existen en el ejecutable de pruebas. Los embeddings son deterministas; no
+hay inferencia, proveedor real, red externa, 5079 ni migración de datos activos.
+
+El modo external del host llama a `UseExternalIndexStorage` en cada arranque,
+igual que el producto con su argumento original. La regresión reproduce el
+rechazo de esa opción después de migrar y verifica reconocimiento por recibo,
+no escritura, raíz equivocada, recibo ausente y revocación posterior. La suite
+legada verifica que su recibo /1 no permite declarar un origen externo.

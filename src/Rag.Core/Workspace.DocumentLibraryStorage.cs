@@ -28,7 +28,9 @@ public sealed partial class Workspace
         var existing = _store.Read(state => state.DocumentLibraries?.GetValueOrDefault(id));
         if (existing is not null)
         {
-            Wire.Require(existing.Root == root && existing.Storage == ExternalLibraryStorage,
+            // An explicit, verified migration supersedes the old creation flag.
+            // Reopening is read-only: never convert an arbitrary SQLite library.
+            Wire.Require(existing.Root == root && (existing.Storage == ExternalLibraryStorage || ReopensMigratedExternalLibrary(existing)),
                 "El modo external-v1 solo crea bibliotecas nuevas; no migra una biblioteca existente.");
             return;
         }

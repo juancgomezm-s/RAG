@@ -9,7 +9,12 @@ public sealed record LibraryIndexMigrationPreview(string Library,string Origin,s
 public sealed record LibraryIndexMigrationResult(string Library,string State,Guid Operation,string BackupSha256,bool BackupVerified);
 internal sealed record LibraryMigrationVersion(LibraryDocument Document,LibraryVersionBundle Bundle,byte[] Original);
 internal sealed record LibraryMigrationFigure(string Key,PdfFigureReport Report);
-internal sealed record LibraryMigrationBackup(string Version,DocumentLibraryState Library,List<LibraryMigrationVersion> Versions,List<LibraryMigrationFigure> Figures);
+internal sealed record LibraryMigrationExternalIndex(LibraryIndexFile Reference,byte[] Bytes);
+internal sealed record LibraryMigrationBackup(string Version,DocumentLibraryState Library,List<LibraryMigrationVersion> Versions,List<LibraryMigrationFigure> Figures)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public LibraryMigrationExternalIndex? ExternalIndex {get;init;}
+}
 
 public sealed partial class Workspace
 {
@@ -43,7 +48,7 @@ public sealed partial class Workspace
         if(l.Pending is not null)blockers.Add("Hay una sincronización pendiente; termínala antes de cambiar el almacenamiento.");
         if(l.ProductPublish is not null)blockers.Add("Hay un comprobante o trabajo de publicación; esta reversión/migración exige un estado sin trabajos posteriores.");
         if(!rollback&&IsIndexedLibrary(l))blockers.Add("La biblioteca ya usa SQLite.");
-        if(!rollback&&l.Storage is not null&&!IsIndexedLibrary(l))blockers.Add("Este corte sólo migra almacenamiento legado. El formato externo requiere operación local.");
+        if(!rollback&&l.Storage is not null&&l.Storage!=ExternalLibraryStorage&&!IsIndexedLibrary(l))blockers.Add("Formato de origen no admitido para esta migración.");
         if(rollback&&(l.IndexMigration is not{State:"Converted"}||MigrationFingerprint(l)!=l.IndexMigration.AfterSha256))
             blockers.Add("La biblioteca cambió después de migrar. No se puede deshacer acceso, contenido o publicaciones posteriores.");
         return blockers;
@@ -51,6 +56,19 @@ public sealed partial class Workspace
     private LibraryMigrationBackup CaptureMigrationBackup(DocumentLibraryState l,CancellationToken ct)
     {
         var versions=new List<LibraryMigrationVersion>();long estimated=Encoding.UTF8.GetByteCount(Wire.Encode(l));
+        LibraryMigrationExternalIndex? external=null;
+        if(l.Storage==ExternalLibraryStorage&&l.Published is {} publication)
+        {
+            Wire.Require(publication.IndexFile is not null&&publication.IndexFile.LibraryId==l.Id,"Falta la referencia del índice externo publicado.");
+            var index=ReadLibraryIndex(publication)!;
+            LibraryWorkspace()._store.Read(s=>{RequireHybridIndex(s,index,ct);return true;});
+            var reference=publication.IndexFile;
+            var bytes=File.ReadAllBytes(LibraryIndexPath(l.Id,reference.Sha256));
+            Wire.Require(bytes.LongLength==reference.Bytes&&Convert.ToHexStringLower(SHA256.HashData(bytes))==reference.Sha256,"El índice externo cambió durante la vista previa.");
+            estimated=checked(estimated+(bytes.LongLength+2)/3*4+2048);
+            Wire.Require(estimated<=MigrationBackupLimit,"Indice externo fuera del presupuesto del respaldo.");
+            external=new(reference,bytes);
+        }
         foreach(var step in l.Published?.Manifest.Completed??[])
         {
             ct.ThrowIfCancellationRequested();
@@ -71,7 +89,8 @@ public sealed partial class Workspace
                 if(File.Exists(file)){estimated=checked(estimated+new FileInfo(file).Length+2048);Wire.Require(estimated<=MigrationBackupLimit,"Figuras del respaldo fuera de presupuesto.");}
                 if(visual.Load(key,v.Document.Sha256) is {} report)figures.Add(new(key,report));
             }
-        return new("library-index-migration/1",l,versions,figures);
+        var backup=new LibraryMigrationBackup(l.Storage==ExternalLibraryStorage?"library-index-migration/2":"library-index-migration/1",l,versions,figures){ExternalIndex=external};
+        VerifyMigrationExternalIndex(backup);return backup;
     }
     private LibraryMigrationBackup ReadMigrationBackup(LibraryIndexMigrationReceipt receipt)
     {
@@ -79,35 +98,52 @@ public sealed partial class Workspace
         Wire.Require(new FileInfo(file).Length is >0 and <=MigrationBackupLimit,"Respaldo local no disponible o fuera de presupuesto.");
         var bytes=File.ReadAllBytes(file);Wire.Require(Convert.ToHexStringLower(SHA256.HashData(bytes))==receipt.BackupSha256,"El respaldo local no supera la verificación de huella.");
         var backup=Wire.Decode<LibraryMigrationBackup>(new UTF8Encoding(false,true).GetString(bytes));
-        Wire.Require(backup.Version=="library-index-migration/1"&&MigrationFingerprint(backup.Library)==receipt.BeforeSha256,"Respaldo ajeno al comprobante.");
+        Wire.Require((backup.Version=="library-index-migration/1"&&backup.Library.Storage is null&&backup.ExternalIndex is null
+            ||backup.Version=="library-index-migration/2"&&backup.Library.Storage==ExternalLibraryStorage)
+            &&MigrationFingerprint(backup.Library)==receipt.BeforeSha256,"Respaldo ajeno al comprobante.");
+        VerifyMigrationExternalIndex(backup);
         foreach(var v in backup.Versions){LibraryIndexStore.ValidateBundle(v.Bundle);Wire.Require(Convert.ToHexStringLower(SHA256.HashData(v.Original))==v.Document.Sha256,"Original de respaldo inválido.");}
-        Wire.Require(backup.Figures is {Count:<=16},"Figuras de respaldo fuera de presupuesto.");
+        Wire.Require(backup.Figures.Count<=2*LibraryCapacity(backup.Library),"Figuras de respaldo fuera de presupuesto.");
         foreach(var f in backup.Figures){PdfFigureEvidenceStore.Validate(f.Report,f.Report.SourceSha256);
             Wire.Require(backup.Versions.Any(v=>v.Document.VersionId==f.Report.ContentVersionId&&v.Document.Sha256==f.Report.SourceSha256)
                 &&f.Report.PublicationId==backup.Library.Published?.Manifest.Id,"Figura de otra publicación o versión.");}
         return backup;
     }
+    private bool ReopensMigratedExternalLibrary(DocumentLibraryState library)
+    {
+        if(!IsIndexedLibrary(library)||library.IndexMigration is not{State:"Converted"} receipt)return false;
+        var backup=ReadMigrationBackup(receipt);
+        return backup.Version=="library-index-migration/2"&&backup.Library.Storage==ExternalLibraryStorage
+            &&backup.Library.Id==library.Id&&backup.Library.Root==library.Root;
+    }
     private static string MigrationPreviewKey(DocumentLibraryState l,string dependencies,bool rollback,long revision)=>Wire.Id("library-index-migration-preview/1",l.Id,Wire.Encode(l),dependencies,rollback.ToString(),revision.ToString(System.Globalization.CultureInfo.InvariantCulture));
     public LibraryIndexMigrationPreview PreviewDocumentLibraryMigration(string id,bool rollback=false,CancellationToken ct=default)
     {
         using var producer=HoldDocumentLibraryPublish(id);using var sync=OpenLibraryLock("sync",create:true);using var access=OpenLibraryLock("access");
-        var selection=_store.Read(s=>(Library:RequireLibrary(s,id),s.Revision));var l=selection.Library;var blockers=MigrationBlockers(l,rollback);var dependency="";
+        var selection=_store.Read(s=>(Library:RequireLibrary(s,id),s.Revision));var l=selection.Library;var blockers=MigrationBlockers(l,rollback);var dependency="";var destination=rollback?"formato de origen pendiente de verificar":"sqlite-index/1";
         try
         {
             if(blockers.Count==0){var backup=rollback?ReadMigrationBackup(l.IndexMigration!):CaptureMigrationBackup(l,ct);
                 var bytes=Encoding.UTF8.GetBytes(Wire.Encode(backup));Wire.Require(bytes.Length<=MigrationBackupLimit,"Respaldo por biblioteca supera 64 MiB; requiere operación local fuera de esta pantalla.");
                 if(!rollback)CheckMigrationBackupBudget(bytes.Length);
                 dependency=Wire.Hash(Wire.Encode(backup));
-                if(rollback)VerifyRetainedMigrationDependencies(backup,ct);}
+                if(rollback){VerifyRetainedMigrationDependencies(backup,ct);destination=backup.Library.Storage??"legacy";}}
         }
         catch(Exception e) when(e is IOException or UnauthorizedAccessException or InvalidOperationException)
-        {blockers.Add("No se pudo verificar el respaldo, los originales o las extracciones retenidas. Requiere revisión local; no se modificó la biblioteca.");}
-        return new(id,l.Storage??"legacy",rollback?"legacy":"sqlite-index/1",l.Published?.Manifest.Id??"sin publicación",
+        {blockers.Add("No se pudo verificar el respaldo, el índice de origen, los originales o las extracciones retenidas. Requiere revisión local; no se modificó la biblioteca.");}
+        return new(id,l.Storage??"legacy",destination,l.Published?.Manifest.Id??"sin publicación",
             l.Published?.Manifest.Documents.Count??0,VisibleLibraryDocuments(l).Count(),l.ReadAudiences?.Count??0,
             blockers.Count==0?MigrationPreviewKey(l,dependency,rollback,selection.Revision):null,blockers.Count==0,blockers,rollback,selection.Revision);
     }
     private void VerifyRetainedMigrationDependencies(LibraryMigrationBackup b,CancellationToken ct)
     {
+        if(b.ExternalIndex is {} external)
+        {
+            var index=ReadLibraryIndex(b.Library.Published)!;
+            LibraryWorkspace()._store.Read(s=>{RequireHybridIndex(s,index,ct);return true;});
+            var retained=File.ReadAllBytes(LibraryIndexPath(b.Library.Id,external.Reference.Sha256));
+            Wire.Require(retained.AsSpan().SequenceEqual(external.Bytes),"El índice externo retenido cambió; se requiere recuperación local.");
+        }
         foreach(var v in b.Versions)
         {
             ct.ThrowIfCancellationRequested();
@@ -118,6 +154,23 @@ public sealed partial class Workspace
         }
         var visual=new PdfFigureEvidenceStore(Path.Combine(_store.DirectoryPath,"pdf-figure-evidence"));
         foreach(var f in b.Figures)Wire.Require(visual.Load(f.Key,f.Report.SourceSha256) is {} retained&&Wire.Encode(retained)==Wire.Encode(f.Report),"El expediente visual retenido cambió; se requiere recuperación local.");
+    }
+    private static void VerifyMigrationExternalIndex(LibraryMigrationBackup backup)
+    {
+        var reference=backup.Library.Published?.IndexFile;
+        if(backup.Library.Storage!=ExternalLibraryStorage||backup.Library.Published is null)
+        {Wire.Require(backup.ExternalIndex is null,"Indice externo de otra biblioteca o formato.");return;}
+        Wire.Require(reference is not null&&backup.ExternalIndex is {}&&reference.LibraryId==backup.Library.Id
+            &&Wire.Encode(reference)==Wire.Encode(backup.ExternalIndex.Reference),"Indice externo de respaldo sin referencia exacta.");
+        var bytes=backup.ExternalIndex.Bytes;
+        Wire.Require(reference.Bytes is >0 and <=ExternalLibraryIndexByteLimit&&bytes.LongLength==reference.Bytes
+            &&Convert.ToHexStringLower(SHA256.HashData(bytes))==reference.Sha256,"Indice externo de respaldo dañado.");
+        var index=Wire.Decode<DocumentHybridIndex>(new UTF8Encoding(false,true).GetString(bytes));var publication=backup.Library.Published;
+        var completed=publication.Manifest.Completed.Where(s=>s.SegmentIds.Count>0).ToList();
+        Wire.Require(publication.Index is null&&index.Version==LibraryHybridVersion&&index.Sha256==reference.IndexSha256
+            &&index.Sha256==HybridDigest(index.Spec,index.Version)&&index.Spec.Space==publication.Manifest.Space
+            &&index.Spec.CorpusResultIds.SequenceEqual(completed.Select(s=>s.ResultId).Order(StringComparer.Ordinal))
+            &&index.Spec.Vectors.Select(v=>v.SegmentId).Order(StringComparer.Ordinal).SequenceEqual(completed.SelectMany(s=>s.SegmentIds).Order(StringComparer.Ordinal)),"Indice externo de respaldo ajeno a la publicación.");
     }
     public LibraryIndexMigrationResult ApplyDocumentLibraryMigration(string id,string expectedPreview,bool confirm,bool rollback=false,CancellationToken ct=default)
     {
