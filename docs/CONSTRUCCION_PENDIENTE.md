@@ -22,11 +22,18 @@ activa, dependencias de recibo/reversión/respaldo, promociones registradas y ar
 sin clasificar. El registro de promociones conocidas se confirma con el puntero y
 conserva procedencia al revertir; no acredita historia completa ni lectores/citas
 externos. Revisar no escribe ni mueve archivos. El retiro a custodia sigue bloqueado:
-falta admisión y exclusión durable por generación en Web/CLI/MCP y clasificación
+falta completar la coordinación de todas las rutas/clientes y la clasificación
 de todas las referencias y puntos de recuperación. Ninguna generación se presenta
 como retirable, ni por antigüedad ni por ausencia momentánea de lectores.
-Espacio movido y ahorro neto: 0. El siguiente corte debe probar esa coordinación,
-interrupción/reinicio y restitución con ACL vigentes antes de habilitar movimientos.
+La [admisión entre procesos /2](F7_ADMISION_GENERACIONES.md) ya coordina la fábrica
+SQLite compartida en Windows local, con tenencia hasta cierre, sin pooling y cierre
+durable de admisión; prueba lector previo, selección obsoleta, intervalo de admisión,
+caídas, reinicio, CLI/MCP y Edge en fixtures. No acredita exclusión global ni elimina
+el pendiente de referencias históricas. MCP local sobre índice creado directamente
+sin staging conserva una precondición antigua y falla cerrado: falta adaptar esa
+entrada sin fabricar locks. Espacio movido y ahorro neto: 0. Antes de custodia falta
+coordinación de productores/archivos no cubiertos, todos los clientes y referencias,
+más intención y recuperación del movimiento/restitución con ACL vigentes.
 
 F7-H6 ya tiene una [sonda por fases](../tests/Rag.Manifest.Phases.Tests/README.md)
 que registra lectura, validación, las dos comparaciones y escritura/reemplazo,

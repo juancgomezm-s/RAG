@@ -28,7 +28,7 @@ public sealed partial class Workspace
             var l = RequireLibrary(state, id); var artifacts = new List<LibraryGenerationArtifact>(); var fingerprints = new List<string>();
             var blockers = new List<string>
             {
-                "Retiro bloqueado: falta admisión y exclusión durable de lectores por generación para Web, CLI y MCP; no se infiere ausencia por una sonda instantánea.",
+                "Retiro bloqueado: la admisión coordinada de Web, CLI y MCP sólo cubre participantes del formato /2 en Windows local; no acredita clientes anteriores ni herramientas directas. No se infiere ausencia por una sonda instantánea.",
                 "El registro de promociones conocidas no acredita historia completa ni referencias externas/históricas; lo no clasificado se conserva."
             };
             bool complete = true; long hashedBytes = 0;

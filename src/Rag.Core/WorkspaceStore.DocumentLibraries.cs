@@ -15,7 +15,7 @@ public sealed partial class WorkspaceStore
             Workspace.ValidateProductPublish(library);
             Workspace.ValidateLibraryMigration(library);
             Workspace.ValidateLibraryGeneration(library);
-            Wire.Require(library.Storage is null or Workspace.LibraryIndexStorage or Workspace.LibraryGenerationStorage or Workspace.ExternalLibraryStorage,
+            Wire.Require(library.Storage is null or Workspace.LibraryIndexStorage or Workspace.LibraryGenerationStorage or Workspace.LibraryAdmittedGenerationStorage or Workspace.ExternalLibraryStorage,
                 "Almacenamiento de biblioteca documental no admitido.");
             var indexed = Workspace.IsIndexedLibrary(library);
             Workspace.ValidateIngestionBudgetConfiguration(library.IngestionBudget);

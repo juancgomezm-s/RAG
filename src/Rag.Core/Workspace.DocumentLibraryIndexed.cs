@@ -11,6 +11,7 @@ public sealed partial class Workspace
 {
     internal const string LibraryIndexStorage = "sqlite-index/1";
     internal const string LibraryGenerationStorage = "sqlite-index-generation/1";
+    internal const string LibraryAdmittedGenerationStorage = "sqlite-index-generation/2";
     internal const int LibraryIndexedMaximumDocuments = 50000;
     private const int IndexedEmbeddingBatch = 64;
     private const int IndexedEmbeddingSegments = 256;
@@ -50,7 +51,7 @@ public sealed partial class Workspace
             history.RemoveRange(0, history.Count - IndexedMaintenanceHistoryWindow);
     }
 
-    internal static bool IsIndexedLibrary(DocumentLibraryState library) => library.Storage is LibraryIndexStorage or LibraryGenerationStorage;
+    internal static bool IsIndexedLibrary(DocumentLibraryState library) => library.Storage is LibraryIndexStorage or LibraryGenerationStorage or LibraryAdmittedGenerationStorage;
 
     /// <summary>Documents the library admits: eight for the legacy storage, tens of thousands when indexed.</summary>
     public int DocumentLibraryCapacity(string libraryId) =>
@@ -72,6 +73,7 @@ public sealed partial class Workspace
     {
         if (library.IndexGeneration is not { } generation) return Path.Combine(LibraryStorage, "index", library.Id + ".sqlite");
         var path = GenerationIndexPath(library.Id, generation); Paths.NoLinks(path);
+        if (library.Storage == LibraryAdmittedGenerationStorage) LibraryGenerationAdmission.RequireBinding(path, LibraryAdmissionSeal(library)!);
         Wire.Require(File.Exists(path), "Falta la generación seleccionada; no se crea otro índice.");
         return path;
     }

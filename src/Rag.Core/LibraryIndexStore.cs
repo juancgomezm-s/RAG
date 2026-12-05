@@ -40,6 +40,7 @@ internal sealed partial class LibraryIndexStore : IDisposable
     private readonly string _path;
     private readonly string _connectionString;
     private readonly bool _pooled;
+    private readonly string? _admissionSeal;
     private readonly object _cacheGate = new();
     private VectorCache? _cache;
 
@@ -47,11 +48,12 @@ internal sealed partial class LibraryIndexStore : IDisposable
     {
         _path = path;
         IsReadOnly = readOnly;
-        _pooled = pooling;
+        _pooled = pooling && !LibraryGenerationAdmission.IsGenerationPath(path);
+        _admissionSeal = LibraryGenerationAdmission.PinIfPresent(path);
         _connectionString = new SqliteConnectionStringBuilder
         {
-            DataSource = path, Mode = readOnly ? SqliteOpenMode.ReadOnly : existingOnly ? SqliteOpenMode.ReadWrite : SqliteOpenMode.ReadWriteCreate,
-            Cache = SqliteCacheMode.Private, Pooling = pooling
+            DataSource = path, Mode = readOnly ? SqliteOpenMode.ReadOnly : existingOnly || LibraryGenerationAdmission.IsGenerationPath(path) ? SqliteOpenMode.ReadWrite : SqliteOpenMode.ReadWriteCreate,
+            Cache = SqliteCacheMode.Private, Pooling = _pooled
         }.ToString();
     }
 
@@ -92,12 +94,15 @@ internal sealed partial class LibraryIndexStore : IDisposable
 
     private SqliteConnection Connect()
     {
-        var connection = new SqliteConnection(_connectionString);
-        connection.Open();
-        using var pragma = connection.CreateCommand();
-        pragma.CommandText = "PRAGMA foreign_keys=ON; PRAGMA busy_timeout=30000; PRAGMA synchronous=NORMAL;";
-        pragma.ExecuteNonQuery();
-        return connection;
+        SqliteConnection connection = new LibraryGenerationAdmission.Connection(_path, _connectionString, _admissionSeal);
+        try
+        {
+            connection.Open();
+            using var pragma = connection.CreateCommand();
+            pragma.CommandText = "PRAGMA foreign_keys=ON; PRAGMA busy_timeout=30000; PRAGMA synchronous=NORMAL;";
+            pragma.ExecuteNonQuery(); return connection;
+        }
+        catch { connection.Dispose(); throw; }
     }
 
     private void Initialize()
@@ -537,6 +542,7 @@ internal sealed partial class LibraryIndexStore : IDisposable
     {
         Wire.Require(match is "all" or "any" && lexicalWindow is >= 1 and <= 50 && vectorWindow is >= 1 and <= 50
             && double.IsFinite(minCosine) && minCosine is >= -1 and <= 1 && (lexical || vector), "Búsqueda de índice inválida.");
+        cancellation.ThrowIfCancellationRequested(); using var tenure = LibraryGenerationAdmission.Enter(_path, _admissionSeal);
         var publication = ReadPublication(publicationId) ?? throw new InvalidOperationException("Publicación de índice desconocida.");
         var terms = DocumentLexicalSearch.Terms(query);
         Wire.Require(terms.Count is >= 1 and <= MaxQueryTerms && terms.All(t => t.Length <= 64),
@@ -693,6 +699,7 @@ internal sealed partial class LibraryIndexStore : IDisposable
 
     private VectorCache VectorsFor(LibraryIndexPublication publication, CancellationToken cancellation)
     {
+        cancellation.ThrowIfCancellationRequested(); using var tenure = LibraryGenerationAdmission.Enter(_path, _admissionSeal);
         lock (_cacheGate)
         {
             if (_cache?.PublicationId == publication.Id) return _cache;

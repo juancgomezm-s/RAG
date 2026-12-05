@@ -29,7 +29,9 @@ Un lector previo puede completar su snapshot en la generación conservada.
 No soporta herramientas externas que modifiquen manualmente índices o estado.
 
 **Compatibilidad:** sólo al confirmar se cambia el almacenamiento a
-`sqlite-index-generation/1`. Todos los procesos RAG/MCP que lean ese estado deben
+`sqlite-index-generation/2`, con [admisión de conexiones entre procesos](F7_ADMISION_GENERACIONES.md).
+El plan también es /2: una confirmación anterior no activa este formato. /1 sigue
+siendo legible sin acreditar la nueva barrera. Todos los procesos RAG/MCP que lean ese estado deben
 estar actualizados; los clientes anteriores rechazan el formato, evitando usar
 silenciosamente el archivo plano anterior. Sin promoción, el formato existente
 permanece igual. No hay cambio automático al arrancar ni migración de biblioteca.

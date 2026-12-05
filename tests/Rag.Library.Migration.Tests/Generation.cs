@@ -68,7 +68,7 @@ static class GenerationSuite
             Check("native-writer-in-independent-process-is-fenced", JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "writer.json"))).RootElement.GetProperty("blocked").GetBoolean()); writersChecked = true;
         };
         var result = core.ApplyDocumentLibraryGeneration("one", plan.PlanId!, true); core.LibraryGenerationCheckpoint = null;
-        Check("promotion-is-one-durable-state-update", writersChecked && MigrationFixture.Library(core).IndexGeneration == result.Generation && MigrationFixture.Library(core).Storage == "sqlite-index-generation/1");
+        Check("promotion-is-one-durable-state-update", writersChecked && MigrationFixture.Library(core).IndexGeneration == result.Generation && MigrationFixture.Library(core).Storage == "sqlite-index-generation/2");
         var selectedFile = Generation(root, result.Generation); File.Move(selectedFile, selectedFile + ".held");
         try { Check("missing-selected-generation-does-not-fall-back-or-create-index", Reject(() => core.SearchDocumentLibraryLexical("one", new("ZX45", DocumentHybridMode.Lexical))) && !File.Exists(selectedFile)); }
         finally { File.Move(selectedFile + ".held", selectedFile); }

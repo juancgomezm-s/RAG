@@ -84,7 +84,10 @@ public sealed partial class WorkspaceStore
         }
     }
 
-    private WorkspaceState Load()
+    // Atomic checksummed snapshot for admission while the per-generation gate is held.
+    // Does not nest the workspace lock (some callers already hold it); never used for writes.
+    internal WorkspaceState ReadAdmissionSnapshot() => Load(shareReplacement: true);
+    private WorkspaceState Load(bool shareReplacement = false)
     {
         if (!File.Exists(StatePath))
         {
@@ -99,7 +102,7 @@ public sealed partial class WorkspaceStore
         {
             // Read the UTF-8 envelope directly: materializing the entire escaped JSON as
             // UTF-16 first needlessly duplicates large indexed-library manifests on every read.
-            using var stream = new FileStream(StatePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using var stream = new FileStream(StatePath, FileMode.Open, FileAccess.Read, FileShare.Read | (shareReplacement ? FileShare.Delete : FileShare.None));
             Wire.Require(stream.Length <= MaxStateBytes, "El estado supera el tamaño soportado por este incremento.");
             Span<byte> prefix = stackalloc byte[4];
             var count = stream.ReadAtLeast(prefix, prefix.Length, throwOnEndOfStream: false);

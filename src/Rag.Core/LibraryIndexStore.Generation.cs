@@ -7,6 +7,12 @@ namespace Rag.Core;
 internal sealed record LibraryGenerationSnapshot(string Digest, string Match, LibraryCompactionMetrics Metrics);
 internal sealed partial class LibraryIndexStore
 {
+    internal IDisposable HoldGenerationConnection()
+    {
+        var c = Connect();
+        try { using var q = c.CreateCommand(); q.CommandText = "SELECT value FROM meta WHERE key='format'"; Wire.Require(q.ExecuteScalar() as string == Format, "Formato de generación incompatible."); return c; }
+        catch { c.Dispose(); throw; }
+    }
     internal IDisposable HoldGenerationWriterFence()
     {
         var c = Connect();
@@ -14,7 +20,7 @@ internal sealed partial class LibraryIndexStore
         catch { c.Dispose(); throw; }
     }
     private sealed class GenerationFence(SqliteConnection c, SqliteTransaction tx) : IDisposable
-    { public void Dispose() { tx.Dispose(); c.Dispose(); } }
+    { public void Dispose() { try { tx.Dispose(); } finally { c.Dispose(); } } }
 
     internal LibraryGenerationSnapshot GenerationSnapshot(CancellationToken ct = default)
     {
@@ -60,7 +66,9 @@ internal sealed partial class LibraryIndexStore
             using var c = index.Connect(); using var tx = c.BeginTransaction(); VerifyRetentionIntegrity(c, tx, ct); tx.Rollback();
         }
         using var verified = OpenReadOnly(file, pooling: false); var actual = verified.GenerationSnapshot(ct);
-        Wire.Require(actual.Digest == expected.Digest && actual.Match == expected.Match && GenerationFileSha(file) == before, "La generación no conserva contenido/ROWIDs/MATCH o cambió al verificar.");
+        Wire.Require(actual.Digest == expected.Digest, "La generación no conserva contenido/ROWIDs.");
+        Wire.Require(actual.Match == expected.Match, "La generación no conserva MATCH.");
+        Wire.Require(GenerationFileSha(file) == before, "El archivo de generación cambió físicamente al verificar.");
         return actual;
     }
     internal void BuildGeneration(string backup, string candidate, LibraryGenerationSnapshot expected, CancellationToken ct)

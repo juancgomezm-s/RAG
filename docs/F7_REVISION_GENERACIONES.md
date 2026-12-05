@@ -72,7 +72,7 @@ Esa incertidumbre tampoco habilita retirar archivos.
   aplicar permisos actuales. El puente MCP Web consulta las APIs de lectura.
 - Core selecciona por snapshot y mantiene caché/pools por ruta de índice. Los
   locks de acceso y sincronización protegen operaciones; BEGIN IMMEDIATE excluye
-  escritores para promover, pero permite lectores. No son una admisión durable
+  escritores para promover, pero permite lectores. Por sí solos no son una admisión durable
   por generación que cubra todas las conexiones/cachés y procesos.
 
 Referencias de implementación revisadas: `Workspace.DocumentLibraryIndexed.cs`,
@@ -80,7 +80,12 @@ Referencias de implementación revisadas: `Workspace.DocumentLibraryIndexed.cs`,
 `DocumentLibraryCommands.cs`, `ReadOnlyDocumentLibraryAdapter.cs`,
 `ReadOnlyProjectAdapter.cs` y `ReadOnlyRagWebAdapter.cs`.
 
-Antes de retirar a custodia falta un protocolo obligatorio por generación: cerrar
+El [siguiente corte implementa admisión para participantes /2](F7_ADMISION_GENERACIONES.md):
+fábrica compartida, tenencia hasta cierre efectivo y barrera durable local Windows.
+No habilita retiro ni acredita todos los clientes/referencias. Las clases de este
+inventario siguen conservando lo no clasificado.
+
+Antes de retirar a custodia falta completar un protocolo obligatorio por generación: cerrar
 nuevas admisiones antes de seleccionar/abrir, acreditar el fin de lectores ya
 admitidos y conexiones conservadas en Web/CLI/MCP, coordinar escritores y WAL,
 persistir intención/resultado recuperables y verificar dependencias de citas y

@@ -30,6 +30,7 @@ node tests/Rag.Library.Migration.Tests/edge.cjs artifacts/compactacion-edge-nuev
 # Promoción durable por puntero, conservando todos los archivos anteriores:
 dotnet artifacts/bin/Rag.Library.Migration.Tests/Release/net10.0/Rag.IntegrationTests.dll generation artifacts/generacion-core-nueva
 dotnet artifacts/bin/Rag.Library.Migration.Tests/Release/net10.0/Rag.IntegrationTests.dll generation-review artifacts/revision-generaciones-core-nueva
+dotnet artifacts/bin/Rag.Library.Migration.Tests/Release/net10.0/Rag.IntegrationTests.dll admission artifacts/admision-generaciones-core-nueva
 node tests/Rag.Library.Migration.Tests/edge.cjs artifacts/generacion-edge-nueva "$env:RAG_DOCLING_PYTHON" generation
 ```
 
@@ -83,6 +84,18 @@ sin botón de retiro, reinicio y revisión obsoleta. Auth prueba también `/revi
 roles, mismo origen, rechazo de ruta del cliente y ausencia de `/retire`.
 No mide lectores detectados ni declara elegibilidad para mover archivos.
 [Contrato y bloqueo operativo](../../docs/F7_REVISION_GENERACIONES.md).
+
+`admission` abre conexiones reales entre procesos, retiene con barrera determinista
+el intervalo selección→tenencia, cierra admisión y prueba drenaje, lector previo,
+DataReader, falta de pooling, cierre async, excepción/cancelación, muerte de lector
+y coordinador, reinicio, token ABA y selección obsoleta sin redirección. Comprueba
+que cerrar/reabrir no escribe índice/WAL/SHM. Ejecuta CLI y MCP STDIO reales para
+abrir/denegar citas y conservar revocación; distingue la entrada MCP directa sin
+staging, que falla por su precondición existente. No usa motores ni red externa.
+El helper `admission-control` sólo acepta el fixture marcado del arnés; no es CLI de
+producto ni endpoint. Edge cierra/reabre ese fixture y comprueba cita/imagen/Ask,
+sin mostrar evidencia residual. Se conservan originales, índices, WAL y backups.
+[Matriz de cobertura y compatibilidad](../../docs/F7_ADMISION_GENERACIONES.md).
 
 Los servidores/navegadores de ensayo se cierran. Los resultados, respaldos y capturas son locales y deben permanecer fuera de Git/instaladores. Se excluyen 5078, 5079 y 5197. Contrato, límites y diferencias respecto a recuperación integral: [documentación](../../docs/F7_MIGRACION_BIBLIOTECA.md).
 

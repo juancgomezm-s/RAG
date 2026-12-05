@@ -110,7 +110,7 @@ function renderLibraryGenerationAdmin(root) {
   const detail = el("div"), status = el("p"); status.setAttribute("role", "status");
   const confirm = el("input"), confirmUndo = el("input"); confirm.type = confirmUndo.type = "checkbox";
   const label = el("label"), undoLabel = el("label");
-  label.append(confirm, el("span", " Confirmo este plan y el formato sqlite-index-generation/1: exige clientes RAG/MCP compatibles; mantiene el índice anterior y no libera espacio neto."));
+  label.append(confirm, el("span", " Confirmo este plan y el formato sqlite-index-generation/2: exige clientes RAG/MCP compatibles; mantiene el índice anterior y no libera espacio neto."));
   undoLabel.append(confirmUndo, el("span", " Confirmo la reversión revisada, conservando permisos y revocaciones vigentes."));
   panel.append(el("h3", "Promoción recuperable por generación"), el("p", "Crea y verifica otra generación. No reemplaza archivos abiertos ni elimina versiones, originales, figuras o WAL anteriores. Corte acotado: 32 MiB, 200 versiones y 32 publicaciones; bloquea puntos de migración y trabajo pendiente."), review, detail, label, apply, undoLabel, undo, status); root.append(panel);
   let plan = null, busy = false;
