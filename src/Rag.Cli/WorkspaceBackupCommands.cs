@@ -16,6 +16,9 @@ public static partial class Program
     {
         switch (command)
         {
+            case "pilot portable-register":
+                args.Allow("state","package","sha256","preview","offline-confirmed");
+                return (PortableWorkspaceRecovery.RegisterReferences(args.Required("state"),args.Required("package"),args.Required("sha256"),args.Required("preview"),RequireOfflineConfirmation(args),cancellation),0);
             case "pilot portable-preview":
             case "pilot portable-create":
             {

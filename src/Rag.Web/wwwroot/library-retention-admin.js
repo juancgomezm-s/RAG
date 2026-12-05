@@ -103,8 +103,15 @@ function renderLibraryGenerationReferences(root) {
       detail.append(el("p", "Dependencias administradas compartidas (identidad opaca, sin rutas ni contenido):"));
       for (const d of v.managedDependencies) detail.append(el("p", `${d.kind === "ManagedOriginal" ? "Original administrado" : "Expediente visual PDF"} · ${d.id} · SHA-256 ${d.contentSha256}. Protegida; revalidar al usar.`));
       for (const point of v.recoveryPoints) {
-        const kind = point.kind === "MigrationRecoveryPoint" ? "Migración previa" : point.kind === "GenerationRollbackAndBackup" ? "Reversión de generación y respaldo" : "Punto de recuperación sin clasificar", state = point.status === "BackupBytesVerifiedRollbackNotAuthorized" ? "bytes del respaldo verificados; no autoriza revertir" : point.status === "RegisteredBackupVerifiedCurrentAccessRequired" ? "respaldo registrado verificado; exige acceso vigente al usarlo" : "no verificado; conservar";
+        const kind = point.kind === "ManagedPortablePackage" ? "Paquete portable registrado" : point.kind === "MigrationRecoveryPoint" ? "Migración previa" : point.kind === "GenerationRollbackAndBackup" ? "Reversión de generación y respaldo" : "Punto de recuperación sin clasificar", state = point.status === "RecordedDependencyProtected" ? "dependencia protegida; disponibilidad externa y autonomía no acreditadas" : point.status === "BackupBytesVerifiedRollbackNotAuthorized" ? "bytes del respaldo verificados; no autoriza revertir" : point.status === "RegisteredBackupVerifiedCurrentAccessRequired" ? "respaldo registrado verificado; exige acceso vigente al usarlo" : "no verificado; conservar";
         detail.append(el("p", `${kind} · ${point.id}: ${state}. Protege ${point.physicalCopies.length} artefactos. Comprobante SHA-256: ${point.receiptSha256 ?? "no verificado"}.`));
+        if (point.kind === "ManagedPortablePackage") {
+          detail.append(el("p", `Paquete SHA-256: ${point.backupSha256}. Revisión exportada: ${point.exportRevision}. No concede acceso ni permite retirar generaciones.`));
+          for (const reference of point.portableReferences) detail.append(el("p", `Publicación ${reference.publication}, versión ${reference.version}: ${reference.evidenceCount} ${reference.evidenceCount === 1 ? "evidencia" : "evidencias"}, conjunto ${reference.evidenceSetSha256}; ${reference.match === "ExactProtected" ? "correspondencia exacta protegida" : "dependencia no clasificada, protegida"}.`));
+          const list = el("details"), summary = el("summary", `${point.portableFiles.length} archivos necesarios en el paquete/estado`); list.append(summary);
+          const fileKinds = { Index: "Índice SQLite", IndexAuxiliary: "Auxiliar SQLite (WAL/SHM/journal)", Original: "Original administrado", FigureReport: "Expediente de figuras", ManagedState: "Estado administrado", PackageMember: "Miembro del paquete" };
+          for (const file of point.portableFiles) list.append(el("p", `${fileKinds[file.kind] ?? "Dependencia no clasificada"} · ${file.id}: ${file.bytes} bytes, SHA-256 ${file.sha256}.`)); detail.append(list);
+        }
       }
       status.textContent = "Referencias revisadas. Todas protegidas; retiro no habilitado.";
     } catch (e) { saved = null; detail.replaceChildren(); status.textContent = e.message; }

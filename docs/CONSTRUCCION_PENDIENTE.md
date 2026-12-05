@@ -42,6 +42,11 @@ compartidos y recibos/respaldos. Administración explica historia, duplicados y
 dependencias no clasificadas, con revisión revalidable y ACL vigentes. No acredita
 historia global ni independencia por duplicación; productores WAL ajenos,
 respaldos no atribuibles y clientes externos siguen protegidos. No habilita retiro.
+El [registro explícito de paquetes portables](F7_REFERENCIAS_PORTABLES.md) acredita
+un productor controlado: paquete/estado verificados, evidencia exacta y archivos
+necesarios, con restauración de ensayo y revisión administrativa. Sigue siendo
+protección, no autonomía ni cierre global; exportaciones sin registro y productores
+externos requieren clasificación/coordinación antes de custodia.
 La [admisión entre procesos /2](F7_ADMISION_GENERACIONES.md) ya coordina la fábrica
 SQLite compartida en Windows local, con tenencia hasta cierre, sin pooling y cierre
 durable de admisión; prueba lector previo, selección obsoleta, intervalo de admisión,

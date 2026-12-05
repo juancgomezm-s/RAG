@@ -1,5 +1,9 @@
 # Recuperación portable de bibliotecas y análisis ABL
 
+El [registro explícito de dependencias portables](F7_REFERENCIAS_PORTABLES.md)
+permite que Administración explique qué evidencias protege un paquete exportado.
+Es una operación local separada; `portable-create` sigue sin modificar el origen.
+
 El formato explícito `rag-portable-library/1` permite restaurar en una raíz nueva
 mediante la CLI de mantenimiento. La huella del binario Core exige la misma compilación en el destino; no se trasladan binarios. El servidor no se reinicia ni se publica desde
 este flujo. El comando anterior `backup restore` conserva su exigencia de ruta

@@ -17,7 +17,7 @@ public sealed record PortableRecoveryResult(string Destination,string PackageSha
     List<PortableConfiguration> Configuration,List<string> Dependencies);
 
 /// <summary>Explicit offline relocation of published document libraries. Never rewrites immutable snapshot identities.</summary>
-public static class PortableWorkspaceRecovery
+public static partial class PortableWorkspaceRecovery
 {
     public const string Format="rag-portable-library/1";
     private const string CodeFormat="rag-portable-library/2",RepositoryFormat="rag-portable-library/3";

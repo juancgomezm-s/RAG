@@ -1,5 +1,10 @@
 # Migración administrada de biblioteca
 
+`portable-references SALIDA_NUEVA` verifica CLI de registro de dependencias
+portables, restauración real, idempotencia, límites de versión/ACL y revisión
+administrativa. `--baseline` reproduce la ausencia de registro tras crear un
+paquete. [Contrato y comandos](../../docs/F7_REFERENCIAS_PORTABLES.md).
+
 Además de la migración, el arnés incluye la vista previa de retención sin aplicación.
 
 El modo `retention SALIDA_NUEVA` comprueba el inventario SQLite protegido,

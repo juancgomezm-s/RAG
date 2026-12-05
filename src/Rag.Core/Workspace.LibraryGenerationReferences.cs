@@ -8,7 +8,9 @@ public sealed record LibraryManagedReference(string Id, string Publication, stri
 public sealed record LibraryManagedDependency(string Id, string Kind, string ContentSha256)
 { public bool Protected => true; public string Status => "BytesObservedRecheckAtUse"; }
 public sealed record LibraryManagedRecovery(string Id, string Kind, string Status, List<string> PhysicalCopies)
-{ public bool Protected => true; public string? ReceiptSha256 { get; init; } public string? BackupSha256 { get; init; } }
+{ public bool Protected => true; public string? ReceiptSha256 { get; init; } public string? BackupSha256 { get; init; } public List<LibraryPortableReference> PortableReferences { get; init; } = []; public List<LibraryPortableFile> PortableFiles { get; init; } = []; public string? ExportRevision { get; init; } }
+public sealed record LibraryPortableReference(string Publication,string Version,int EvidenceCount,string EvidenceSetSha256,string Match);
+public sealed record LibraryPortableFile(string Id,string Kind,long Bytes,string Sha256);
 public sealed record LibraryGenerationReferences(string Library, long StateRevision, string ReviewId,
     bool InventoryComplete, List<LibraryGenerationArtifact> Generations, List<LibraryManagedReference> References,
     List<LibraryManagedRecovery> RecoveryPoints, List<string> Blockers)
@@ -190,6 +192,42 @@ public sealed partial class Workspace
                 catch (Exception e) when (ReferenceReviewFailure(e)) { complete = false; blockers.Add("Almacén de recuperación no verificable; conservar todas sus dependencias."); }
             }
             if (library.Pending is not null || library.ProductPublish is { State: not "Done" }) { complete = false; blockers.Add("Trabajo pendiente o recuperable protege todas sus dependencias."); }
+            // Only this product's explicit offline registration is classified. Never follow an output path.
+            blockers.Add("Paquetes portables: el registro protege dependencias; no prueba disponibilidad externa, restauración actual ni independencia. Exportaciones sin registro, enlaces reenviados y respaldos manuales siguen sin acreditar.");
+            var portableFolder = Path.Combine(_store.DirectoryPath, PortableReferenceRegistry.Folder);
+            try
+            {
+                Paths.NoLinks(portableFolder);
+                if (Directory.Exists(portableFolder))
+                {
+                    var entries = Directory.EnumerateFileSystemEntries(portableFolder).Take(33).ToList();
+                    if (entries.Count > 32) { complete = false; blockers.Add("Registros portables truncados a 32; conservar los no clasificados."); }
+                    foreach (var file in entries.Take(32))
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        try
+                        {
+                            var sha = Observe(file,1024 * 1024); Wire.Require(Path.GetFileName(file) == sha + ".json", "Sello de registro inválido.");
+                            var receipt = Wire.Decode<PortableReferenceReceipt>(File.ReadAllText(file)); PortableReferenceRegistry.Validate(receipt);
+                            var selected = receipt.References.Where(r => r.Library == id).ToList(); if (selected.Count == 0) continue;
+                            var matches = selected.Select(r => {
+                                var digest = Wire.Hash(Wire.Encode(r.EvidenceIds.Order(StringComparer.Ordinal).ToList()));
+                                return new LibraryPortableReference(r.Publication,r.Version,r.EvidenceIds.Count,digest,
+                                    refs.TryGetValue(Wire.Id(r.Publication,r.Version),out var known) && known.EvidenceSetSha256 == digest ? "ExactProtected" : "UnclassifiedProtected");
+                            }).ToList();
+                            var unclassified = matches.Any(r => r.Match != "ExactProtected");
+                            if (unclassified) complete = false;
+                            var copies = refs.Values.Where(r => matches.Any(m => m.Match == "ExactProtected" && m.Publication == r.Publication && m.Version == r.ContentVersion)).SelectMany(r => r.PhysicalCopies).Distinct(StringComparer.Ordinal).ToList();
+                            recovery.Add(new(sha,"ManagedPortablePackage","RecordedDependencyProtected",unclassified || copies.Count == 0 ? files.Artifacts.Select(a => a.Id).ToList() : copies) {
+                                ReceiptSha256 = sha, BackupSha256 = receipt.PackageSha256, ExportRevision = receipt.ExportRevision, PortableReferences = matches,
+                                PortableFiles = receipt.RequiredFiles.Select(f => new LibraryPortableFile(f.Id,f.Kind,f.Bytes,f.Sha256)).ToList()
+                            });
+                        }
+                        catch (Exception e) when (ReferenceReviewFailure(e)) { complete = false; blockers.Add("Registro portable ausente, corrupto o no clasificable: conservar todas las dependencias."); }
+                    }
+                }
+            }
+            catch (Exception e) when (ReferenceReviewFailure(e)) { complete = false; blockers.Add("Registro portable no verificable; conservar todo."); }
             if (files.Artifacts.Any(a => a.Classification == "Unclassified")) { complete = false; blockers.Add("Artefactos sin clasificar protegen referencias desconocidas."); }
             if (proofs.Values.Any(p => p.Completed.Any(c => !refs.ContainsKey(Wire.Id(p.Id, c.Document.VersionId))))) { complete = false; blockers.Add("Manifiestos con referencias no mapeadas: ninguna ausencia acredita independencia."); }
             // Recheck every observed dependency; no token derived from only a path or last result.

@@ -58,6 +58,10 @@ No se mueven/eliminan índices, originales, figuras, respaldos o WAL/SHM.
 
 ## Presupuestos y siguiente requisito
 
+Un [registro separado de exportaciones portables](F7_REFERENCIAS_PORTABLES.md)
+incorpora procedencia de un productor controlado y sus dependencias exactas.
+Administración lo presenta protegido; no lo considera una copia autónoma.
+
 Hasta ocho índices/respaldos, 32 MiB por principal, 200 versiones/32 publicaciones
 por índice, 256 referencias, 32 comprobantes y 32 entradas por carpeta de
 recuperación. Comprobantes hasta 512 KiB y otras dependencias hasta 8 MiB;
