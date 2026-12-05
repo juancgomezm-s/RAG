@@ -1,18 +1,59 @@
-# Retención de versiones: vista previa administrada
+# Retención: vista previa y aplicación acotada al índice
 
 Recorrido: **Administración → Mantenimientos → Almacenamiento de biblioteca →
 Retención de versiones de biblioteca → Revisar retención**. La biblioteca debe
 estar configurada en ese host y tener mantenimiento habilitado. Sólo un
 administrador accede; lector y contribuidor reciben rechazo del servidor.
 
-Este primer corte es una simulación de sólo lectura: **no guarda una política,
-no elimina ni compacta, no tiene botón o endpoint de aplicación**. Indica qué
+La vista original `/preview` es una simulación de sólo lectura: **no guarda una
+política, no elimina ni compacta**. Indica qué
 versiones están fuera del objetivo solicitado y por qué se conservan. El objetivo
 admite 1–20 versiones publicadas recientes por recurso, incluida la activa;
 los empates se conservan juntos. Se usan fechas de creación de los sellos que
 referencian cada versión, no un historial completo de reutilizaciones/accesos.
 La publicación activa tiene prioridad incluso si reutiliza un sello más antiguo.
 No añade menú principal ni administración MCP.
+
+## Aplicación recuperable: sólo metadatos redundantes
+
+En el mismo panel, **Revisar aplicación al índice** genera un plan separado
+`library-retention-index-plan/1`. El único subconjunto aplicable retira registros
+históricos de publicación cuyos miembros sean exactamente las versiones activas
+y cuyo comprobante acredite contenido/acceso equivalentes. Conserva todas las
+versiones, bundles, fragmentos, vectores, espacios, figuras, originales y citas.
+No aplica la poda general de versiones ni devuelve espacio físico.
+
+Se retienen la publicación activa y el objetivo de registros recientes entre
+los duplicados. Un comprobante ausente o incompatible excluye esa publicación
+de los candidatos. Se bloquea con pendiente/diario recuperable, paquete preparado,
+biblioteca bloqueada o punto de migración/reversión, incluso si podría ser redundante.
+
+El operador confirma aparte el plan de esa biblioteca. El servidor valida
+revisión de workspace, contenido del índice, generación del diario y contexto;
+usa los leases/bloqueos existentes de productor, sincronización, acceso y estado.
+Conserva un respaldo SQLite consistente, verificado por SHA-256 e integridad,
+antes de retirar metadatos. Cambio e informe `Applied` se confirman juntos en
+una transacción SQLite. No hay migración al arrancar: el diario opcional se crea
+sólo dentro de la aplicación explícita. No se reescribe `workspace.json`.
+
+El mismo plan completado devuelve su resultado sin repetir. Antes del commit,
+cancelación, fallo o interrupción no dejan metadatos parcialmente retirados ni
+falso informe. Tras commit y pérdida de respuesta, un proceso nuevo puede revisar
+el resultado/repetir el mismo plan sin volver a aplicar. Respaldos anteriores o
+huérfanos se conservan para revisión local; no se borran automáticamente.
+
+La reversión exige otra revisión y confirmación. Sólo reinserta los registros y
+miembros retirados y marca `RolledBack` atómicamente. No reemplaza la base completa
+ni restaura estado/ACL: una revocación posterior se conserva. No permite revertir
+si cambió contenido, publicación, índice o trabajo; un respaldo ausente/corrupto
+bloquea la reversión. Un plan ya revertido no vuelve a aplicarse por repetición.
+
+Límites de este subconjunto: 200 versiones, 32 publicaciones, respaldo de hasta
+32 MiB, 16 archivos y reserva conservadora dentro de 256 MiB. Los respaldos
+contienen datos del índice y quedan bajo el estado privado con sus permisos;
+no se descargan por la Web ni deben subirse a Git/instaladores. API sólo para
+administrador, mantenimiento habilitado y mismo origen: `/api/library-retention/plan`,
+`/apply` y `/rollback`. No acepta rutas, SQL o listas de filas del cliente.
 
 ## Protección y alcance
 
@@ -43,15 +84,16 @@ incompatibilidad conserva sin clasificar, sin ampliar límites globales.
 La consulta SQL tiene timeout de cinco segundos y admite cancelación.
 El respaldo de migración conserva su límite existente de 64 MiB.
 
-La conexión SQLite es de sólo lectura, sin pooling: no inicializa el índice ni
+La conexión SQLite de `/preview` es de sólo lectura, sin pooling: no inicializa el índice ni
 vacía pools de otras bibliotecas. Los bloqueos existentes de sincronización y
 acceso protegen la observación; si cambia el estado, se pide actualizarla.
 La huella incluye revisión, política e inventario: es informativa, **no una
 autorización o confirmación de borrado**. No devuelve rutas físicas ni documentos.
 
-`InventoryComplete` describe la enumeración de metadatos, no el descubrimiento
+En `/preview`, `InventoryComplete` describe metadatos, no descubrimiento
 exhaustivo de dependencias. `CanApply=false`, `WouldRemove=0` y
-`ReclaimableBytes=0` siempre. No se inventa ahorro de disco.
+`ReclaimableBytes=0` siguen invariantes. La aplicación separada cuenta registros
+de publicación, nunca versiones retiradas o ahorro de disco.
 
 Existe una poda técnica `LibraryIndexStore.Prune` al terminar una publicación
 SQLite. Esta vista no cambia ese comportamiento ni promete una política durable
@@ -63,9 +105,11 @@ sola la coordinación de índice, estado, figuras, originales y recuperación.
 ```powershell
 dotnet build tests/Rag.Library.Migration.Tests -c Release -m:1 /nodeReuse:false /p:UseSharedCompilation=false /p:IncludeBundledOmniIkRuntime=false
 dotnet artifacts/bin/Rag.Library.Migration.Tests/Release/net10.0/Rag.IntegrationTests.dll retention artifacts/retencion-nueva
+dotnet artifacts/bin/Rag.Library.Migration.Tests/Release/net10.0/Rag.IntegrationTests.dll retention-action artifacts/retencion-indice-nueva
 dotnet artifacts/bin/Rag.Library.Migration.Tests/Release/net10.0/Rag.IntegrationTests.dll suite artifacts/retencion-regresion-nueva
 node tests/Rag.Library.Migration.Tests/edge.cjs artifacts/retencion-edge-nueva "$env:RAG_DOCLING_PYTHON"
 node tests/Rag.Library.Migration.Tests/edge.cjs artifacts/retencion-historial-nuevo "$env:RAG_DOCLING_PYTHON" retention
+node tests/Rag.Library.Migration.Tests/edge.cjs artifacts/retencion-aplicacion-nueva "$env:RAG_DOCLING_PYTHON" retention-action
 ```
 
 El modo `retention` usa TXT propios, SQLite y embeddings deterministas. Retiene
@@ -79,7 +123,7 @@ truncamiento de esta pantalla, no la capacidad de publicación.
 
 La suite de migración incluye permisos Windows/Bearer de ensayo, rechazo
 anónimo/lector/contribuidor, origen, campos desconocidos, otra biblioteca y
-ausencia de endpoint de aplicación. Edge usa perfil propio, loopback y PDF
+confirmación separada de aplicación/reversión. Edge usa perfil propio, loopback y PDF
 ficticio: Documentos → Publicar → Preguntar con figura/cita → Administración →
 Retención, teclado y lector rechazado. Volver a Preguntar conserva imagen/página.
 El modo Edge `retention` añade cuatro versiones, objetivo alternativo, comprobante
@@ -87,18 +131,18 @@ ausente, índice no disponible/recuperado, revocación y móvil emulado de 390×
 El host reducido y proveedor determinista no equivalen a identidad desde otro
 equipo o inferencia real. Los resultados y capturas quedan locales.
 
-## Pendiente para aplicar y compactar
+## Pendiente: versiones, publicaciones posteriores y compactación
 
-Antes de añadir confirmación o retirar algo faltan un cierre verificable de
+Antes de retirar versiones o archivos faltan un cierre verificable de
 referencias y protocolo idempotente/recuperable de índice + estado + archivos,
 con revisión/generación vinculadas al plan, revocación, concurrencia,
 interrupción, repetición y reversión. Una dependencia no clasificada deberá
 seguir protegida. Retirar filas no demuestra espacio devuelto al disco.
 
-Control reservado para esa futura aplicación, **no ejecutado ni necesario para
-esta vista previa**: `foreign_key_check`, MATCH/cita de una versión compartida
-entre dos publicaciones tras retirar sólo una y comprobación FTS5 de contenido
-externo:
+La aplicación acotada ejecuta `foreign_key_check`, integridad general y FTS5 de
+contenido externo tanto en el respaldo como en la transacción. Los controles
+prueban MATCH/cita de una versión compartida por dos publicaciones tras retirar
+sólo una, e inyectan inconsistencia FTS en un fixture para rechazarla antes de aplicar:
 
 ```sql
 INSERT INTO segments_fts(segments_fts, rank) VALUES('integrity-check', 1);
@@ -106,4 +150,28 @@ INSERT INTO segments_fts(segments_fts, rank) VALUES('integrity-check', 1);
 
 Referencia del control solicitado: [integrity-check de FTS5](https://www.sqlite.org/fts5.html#the_integrity_check_command).
 Un `integrity_check` general no sustituye ese control de aceptación.
+
+El control posterior mantiene pendiente una garantía más amplia: tras publicar
+contenido nuevo, una cita compartida resuelta en el corte vigente abre, pero el
+alcance de una publicación histórica diferente se rechaza por el contrato actual
+en lugar de sustituirse. Cambiar el corte también bloquea la reversión anterior.
+No se promete continuidad de todos los enlaces históricos ni de figuras bajo
+otro corte. La poda técnica de una publicación posterior sigue igual; antes de
+ampliar retención deberá coordinarse con esa ruta y su contrato de citas.
+No es una política durable para publicaciones futuras.
+
+El control posterior usa publicación Core normal y lector fresco: la cita vigente
+compartida abre y una revocada sigue negada. No acredita figuras históricas tras
+cambiar el corte: ese control queda pendiente con la continuidad de alcance y
+la coordinación de `Prune`. Las regresiones visuales separadas comprueban PDF,
+figuras/citas y migración/reversión, sin afirmar que prueban esa continuidad.
+
+Los recuentos anteriores 76/97 y 28/30/12 correspondían a suites distintas que
+pasaron (legado/external y tres recorridos Edge); no eran fracciones de éxito ni
+fallos pendientes.
+
+El fixture de aplicación precarga vectores deterministas para dos espacios y
+retiene dos sellos mediante la barrera posterior al sello. No valida cambio de
+modelo real: el Sync actual no completa los vectores de un espacio nuevo si
+reutiliza checkpoints anteriores sin esa caché. Ese diagnóstico queda separado.
 H6 memoria sigue abierto: 15k verificados con fixture; no 20k ni 50k.

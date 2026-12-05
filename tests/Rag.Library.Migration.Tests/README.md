@@ -6,7 +6,10 @@ El modo `retention SALIDA_NUEVA` comprueba el inventario SQLite protegido,
 identidad por manifiesto, historial incompleto, pendiente, repetición, ACL,
 cancelación, concurrencia y dependencias de reversión. La suite de permisos
 incluye `/api/library-retention/preview`; Edge revisa el panel con teclado y
-conserva el PDF/figura/cita. No existe `/api/library-retention/apply`.
+conserva el PDF/figura/cita. La vista `/preview` sigue sin aplicación; el modo
+`retention-action` prueba el subconjunto separado de metadatos redundantes,
+respaldo/diario, confirmación, recuperación e idempotencia. Edge admite el último
+argumento `retention-action` para ese recorrido sin fuentes reales.
 Contrato y comandos: [retención de biblioteca](../../docs/F7_RETENCION_BIBLIOTECA.md).
 
 Requisitos: Windows, .NET 10 SDK, Node con WebSocket, Edge y Python Docling ya instalado. No instala ni descarga dependencias, no inicia modelos y no usa documentos de usuario. Ejecutar desde la raíz, con directorios de evidencia nuevos.
@@ -15,6 +18,10 @@ Requisitos: Windows, .NET 10 SDK, Node con WebSocket, Edge y Python Docling ya i
 dotnet build tests/Rag.Library.Migration.Tests/Rag.Library.Migration.Tests.csproj -c Release -m:1 /nodeReuse:false /p:UseSharedCompilation=false /p:IncludeBundledOmniIkRuntime=false
 dotnet artifacts/bin/Rag.Library.Migration.Tests/Release/net10.0/Rag.IntegrationTests.dll suite artifacts/migracion-nueva
 node tests/Rag.Library.Migration.Tests/edge.cjs artifacts/migracion-edge-nueva "$env:RAG_DOCLING_PYTHON"
+
+# Aplicación puntual de metadatos redundantes, no poda de versiones/archivos:
+dotnet artifacts/bin/Rag.Library.Migration.Tests/Release/net10.0/Rag.IntegrationTests.dll retention-action artifacts/retencion-aplicacion-nueva
+node tests/Rag.Library.Migration.Tests/edge.cjs artifacts/retencion-aplicacion-edge-nueva "$env:RAG_DOCLING_PYTHON" retention-action
 ```
 
 Core: vista previa sin mutación, confirmación, mismo manifiesto/cita, público/denegado/audiencias, cambio de versión, acceso ABA, revisión intermedia, cancelación, fallo de guardado, reintento, reversión, corrupción, dos bibliotecas, host de lectura y sesiones nuevas. Usa hijos propios con barreras de archivo/evento para mantener un productor, publicar por el flujo Web y terminar un proceso antes/después del sello. Los sondeos acotan esperas; no ordenan las operaciones mediante sleeps. Los hijos tienen plazos y cierre en finally.
@@ -24,6 +31,15 @@ Permisos: middleware Windows/Negotiate real en loopback; política de ensayo del
 Edge: perfil temporal propio a 1440×1000, Documentos → añadir/publicar PDF ficticio → Preguntar con imagen/cita → Administración → vista previa/confirmación. Inyecta un fallo Core antes del sello, verifica conservación, reintenta desde proceso fresco, rechaza vista previa obsoleta, migra, reinicia y revierte. Verifica que el punto local incluye el original y el expediente visual, bloquea si falta el expediente retenido, y conserva imagen/página al reparar exactamente el fixture. Una revocación posterior bloquea reversión y enlace directo; el rol de lector no ve ni puede usar la función.
 
 El host reducido de QA reutiliza ProductEndpoints, QuerySessionEndpoints, evidencias, figuras y archivos estáticos reales, con embeddings deterministas de dos dimensiones en memoria. El modo de fallo/rol pertenece sólo al ejecutable de ensayo, no a argumentos o rutas del producto. No mide calidad de inferencia ni es una prueba física de identidad desde otro equipo. La suite de autorización es independiente del modo local de Edge.
+
+`retention-action` interrumpe hijos propios antes/después del commit de aplicación
+y de reversión, usa barreras de archivo y observa liberación del lock del hijo con
+plazo acotado. Verifica FTS5 de contenido externo (rank=1), FK, MATCH, respaldo,
+replay, exclusión de publicación/migración, cancelación y revocación posterior.
+Sólo retira filas de publicación redundantes: no llama a Prune ni retira versiones.
+Una publicación posterior conserva la cita vigente compartida y la denegación,
+pero el alcance histórico distinto se rechaza explícitamente. No prueba continuidad
+de figuras históricas bajo ese nuevo corte; queda pendiente en el contrato.
 
 Los servidores/navegadores de ensayo se cierran. Los resultados, respaldos y capturas son locales y deben permanecer fuera de Git/instaladores. Se excluyen 5078, 5079 y 5197. Contrato, límites y diferencias respecto a recuperación integral: [documentación](../../docs/F7_MIGRACION_BIBLIOTECA.md).
 

@@ -96,6 +96,8 @@ internal static class ProductEndpoints
 {
     internal sealed record LibraryMigrationInput(string Library,string? PreviewId=null,bool Confirm=false);
     internal sealed record LibraryRetentionInput(string Library, int KeepHistoricalVersions = 1);
+    internal sealed record LibraryRetentionActionInput(string Library, int KeepHistoricalVersions = 1,
+        string? PlanId = null, bool Confirm = false, string? Operation = null);
     public static void Map(WebApplication app, ProductContext ctx)
     {
         var workbench = ctx.Workbench;
@@ -125,6 +127,30 @@ internal static class ProductEndpoints
         }
 
         // ---- H1: capacidades y consulta.
+        foreach (var retentionAction in new[] { "plan", "apply", "rollback" })
+        {
+            var action = retentionAction;
+            app.MapPost("/api/library-retention/" + action, async (HttpContext http) =>
+            {
+                if (!ctx.IsAdmin(http)) return Forbidden("Sólo administración opera la retención.");
+                var (input, problem) = await Read<LibraryRetentionActionInput>(http); if (problem is not null) return problem;
+                if (action != "plan" && (!input!.Confirm || input.PlanId is null || action == "rollback" && input.Operation is null))
+                    return Results.BadRequest(new { error = "Confirma por separado el plan y la operación revisados." });
+                return await Exclusive(http, token =>
+                {
+                    try
+                    {
+                        var value = action == "plan" ? workbench.LibraryRetentionPlan(input!.Library, input.KeepHistoricalVersions, token)
+                            : action == "apply" ? workbench.LibraryRetentionApply(input!.Library, input.PlanId!, input.KeepHistoricalVersions, input.Confirm, token)
+                            : workbench.LibraryRetentionRollback(input!.Library, input.Operation!, input.PlanId!, input.Confirm, token);
+                        return Task.FromResult(ctx.IsAdmin(http) ? Results.Ok(value) : Forbidden("Acceso no disponible."));
+                    }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException
+                        or KeyNotFoundException or Microsoft.Data.Sqlite.SqliteException)
+                    { return Task.FromResult<IResult>(Results.Conflict(new { error = "No se pudo confirmar este corte. Revisa de nuevo el estado y el respaldo; no se confirma éxito sin comprobante." })); }
+                });
+            });
+        }
         app.MapPost("/api/library-retention/preview", async (HttpContext http) =>
         {
             if (!ctx.IsAdmin(http)) return Forbidden("Sólo administración revisa la retención de bibliotecas.");

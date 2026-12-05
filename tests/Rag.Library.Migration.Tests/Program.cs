@@ -6,6 +6,9 @@ using Rag.Core;
 using Rag.Web;
 
 var mode=args[0];var root=Path.GetFullPath(args[1]);
+if(mode=="retention-action"){await RetentionActionSuite.Run(root);return;}
+if(mode=="retention-action-seed"){await RetentionActionSuite.Seed(root);return;}
+if(mode=="retention-action-child"){RetentionActionSuite.Child(root,args[2]);return;}
 if(mode=="retention"){await RetentionSuite.Run(root);return;}
 if(mode=="retention-seed"){await RetentionSuite.Seed(root);return;}
 if(mode is "suite" or "suite-external"){MigrationFixture.External=mode=="suite-external";await MigrationSuite.Run(root);return;}

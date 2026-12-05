@@ -10,6 +10,7 @@ async function renderLibraryRetentionAdmin(root) {
   status.setAttribute("role", "status"); status.setAttribute("aria-live", "polite");
   const detail = element("div");
   panel.append(heading, label, review, status, detail); root.append(panel);
+  renderLibraryRetentionIndexAction(root, keep);
   let busy = false;
   review.addEventListener("click", async () => {
     if (busy) return;
@@ -47,3 +48,48 @@ async function renderLibraryRetentionAdmin(root) {
   });
 }
 if (typeof window !== "undefined") window.renderLibraryRetentionAdmin = renderLibraryRetentionAdmin;
+
+function renderLibraryRetentionIndexAction(root, keep) {
+  const el = (tag, text) => { const n = document.createElement(tag); if (text !== undefined) n.textContent = text; return n; };
+  const panel = el("section"); panel.id = "library-retention-index-action";
+  panel.append(el("h3", "Aplicación recuperable al índice"), el("p", "Esta operación retira sólo registros de publicaciones redundantes y conserva todas las versiones, citas, fragmentos, vectores, originales y figuras. No compacta archivos ni guarda una política futura. Publicar cambios posteriores impide revertir este corte."));
+  const review = el("button", "Revisar aplicación al índice"); review.type = "button";
+  const detail = el("div"), outcome = el("p"); outcome.setAttribute("role", "status"); outcome.setAttribute("aria-live", "polite");
+  const label = el("label"), confirm = el("input"), text = el("span"); confirm.type = "checkbox"; label.append(confirm, text);
+  const apply = el("button", "Aplicar retención al índice"); apply.type = "button";
+  const undoLabel = el("label"), undoConfirm = el("input"), undoText = el("span"); undoConfirm.type = "checkbox"; undoLabel.append(undoConfirm, undoText);
+  const undo = el("button", "Revertir índice"); undo.type = "button";
+  panel.append(review, detail, label, apply, undoLabel, undo, outcome); root.append(panel);
+  let plan = null, busy = false;
+  const sync = () => { apply.disabled = busy || !plan?.canApply || !confirm.checked; undo.disabled = busy || !plan?.rollbackPlanId || !undoConfirm.checked; confirm.disabled = busy || !plan?.canApply; undoConfirm.disabled = busy || !plan?.rollbackPlanId; review.disabled = busy; };
+  const clear = () => { plan = null; confirm.checked = undoConfirm.checked = false; detail.replaceChildren(); text.textContent = "Primero revisa un plan."; undoText.textContent = "La reversión requiere un resultado y respaldo verificables."; sync(); };
+  const request = async (action, body) => {
+    const r = await fetch("/api/library-retention/" + action, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (!r.ok) throw new Error("No se confirmó la operación. Revisa de nuevo el estado y el respaldo."); return r.json();
+  };
+  async function load() {
+    clear();
+    const r = await fetch("/api/library-migration", { cache: "no-store" }); if (!r.ok) throw new Error("Acceso no disponible."); const configured = await r.json();
+    if (!configured.configured || !configured.writable) throw new Error("Mantenimiento no disponible en este host.");
+    plan = await request("plan", { library: configured.status.library, keepHistoricalVersions: Number(keep.value) });
+    detail.append(el("p", `Biblioteca ${plan.library}, revisión ${plan.stateRevision}. Registros redundantes a retirar: ${plan.redundantPublications.length}. Versiones a retirar: 0.`));
+    for (const id of plan.redundantPublications) detail.append(el("p", id));
+    for (const message of plan.blockers) detail.append(el("p", message));
+    text.textContent = `Confirmo retirar sólo ${plan.redundantPublications.length} registros redundantes de la biblioteca ${plan.library}, según este plan y con respaldo verificado.`;
+    if (plan.lastOperation) detail.append(el("p", `Operación ${plan.lastOperation.operation}: ${plan.lastOperation.state === "Applied" ? "aplicada" : "revertida"}. Respaldo SHA-256 ${plan.lastOperation.backupSha256}.`));
+    undoText.textContent = plan.rollbackPlanId ? `Confirmo revertir sólo los metadatos de la operación ${plan.lastOperation.operation}. Se conserva el acceso vigente.` : "No hay reversión verificable para este corte.";
+    sync();
+  }
+  review.addEventListener("click", async () => { if (busy) return; busy = true; sync(); outcome.textContent = "Verificando el plan."; try { await load(); outcome.textContent = "Plan revisado. La confirmación es independiente y no inicia la operación."; } catch (e) { clear(); outcome.textContent = e.message; } finally { busy = false; sync(); } });
+  async function run(rollback) {
+    if (busy || !plan || (rollback ? !plan.rollbackPlanId || !undoConfirm.checked : !plan.canApply || !confirm.checked)) return;
+    const selected = plan; busy = true; sync(); outcome.textContent = "Verificando respaldo y operación.";
+    try {
+      const value = await request(rollback ? "rollback" : "apply", { library: selected.library, keepHistoricalVersions: selected.keepHistoricalVersions, planId: rollback ? selected.rollbackPlanId : selected.planId, operation: rollback ? selected.lastOperation.operation : null, confirm: true });
+      await load(); outcome.textContent = `${value.state === "Applied" ? "Retención aplicada" : "Índice revertido"}. ${value.removedPublications} ${value.removedPublications === 1 ? "registro" : "registros"} ${value.state === "Applied" ? "retirados" : "restituidos"}; 0 versiones eliminadas. Respaldo verificado ${value.backupSha256}.`;
+    } catch (e) { clear(); outcome.textContent = e.message + " Si se perdió la respuesta, revisa el plan para conocer el resultado duradero antes de reintentar."; }
+    finally { busy = false; sync(); }
+  }
+  apply.addEventListener("click", () => void run(false)); undo.addEventListener("click", () => void run(true)); confirm.addEventListener("change", sync); undoConfirm.addEventListener("change", sync);
+  keep.addEventListener("input", clear); clear();
+}

@@ -43,14 +43,14 @@ internal sealed partial class LibraryIndexStore : IDisposable
     private readonly object _cacheGate = new();
     private VectorCache? _cache;
 
-    private LibraryIndexStore(string path, bool readOnly, bool pooling = true)
+    private LibraryIndexStore(string path, bool readOnly, bool pooling = true, bool existingOnly = false)
     {
         _path = path;
         IsReadOnly = readOnly;
         _pooled = pooling;
         _connectionString = new SqliteConnectionStringBuilder
         {
-            DataSource = path, Mode = readOnly ? SqliteOpenMode.ReadOnly : SqliteOpenMode.ReadWriteCreate,
+            DataSource = path, Mode = readOnly ? SqliteOpenMode.ReadOnly : existingOnly ? SqliteOpenMode.ReadWrite : SqliteOpenMode.ReadWriteCreate,
             Cache = SqliteCacheMode.Private, Pooling = pooling
         }.ToString();
     }

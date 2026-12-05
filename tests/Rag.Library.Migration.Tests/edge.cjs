@@ -11,14 +11,40 @@ const api=(p,b)=>ev(`(async()=>{const r=await fetch(${JSON.stringify(p)},${b===u
 const run=(exe,args)=>new Promise((r,j)=>{const p=cp.spawn(exe,args,{cwd:repo,windowsHide:true,stdio:'inherit'});p.on('error',j);p.on('exit',c=>c===0?r():j(Error('Fixture generator failed')))});
 async function stop(p){if(p&&p.exitCode===null){p.kill();await new Promise(r=>p.once('exit',r))}}
 (async()=>{try{
- if(storage!=='retention')await run(python,['-B',path.join(repo,'tests/Rag.Pdf.Citation.Tests/make-fixtures.py'),path.join(out,'pdf')]);fs.writeFileSync(path.join(out,'hidden.txt'),'FICTICIO documento oculto de ensayo.');
+ if(!['retention','retention-action'].includes(storage))await run(python,['-B',path.join(repo,'tests/Rag.Pdf.Citation.Tests/make-fixtures.py'),path.join(out,'pdf')]);fs.writeFileSync(path.join(out,'hidden.txt'),'FICTICIO documento oculto de ensayo.');
  const listener=net.createServer();await new Promise(r=>listener.listen(0,'127.0.0.1',r));const port=listener.address().port;await new Promise(r=>listener.close(r));if([5078,5079,5197].includes(port))throw Error('Reserved port');const origin='http://127.0.0.1:'+port,root=path.join(out,'host');
  if(storage==='retention')await run('dotnet',[path.join(repo,'artifacts/bin/Rag.Library.Migration.Tests/Release/net10.0/Rag.IntegrationTests.dll'),'retention-seed',root]);
+ if(storage==='retention-action')await run('dotnet',[path.join(repo,'artifacts/bin/Rag.Library.Migration.Tests/Release/net10.0/Rag.IntegrationTests.dll'),'retention-action-seed',root]);
  async function launch(role){const fd=fs.openSync(path.join(out,'host-'+role+'-'+owned.length+'.log'),'w');host=cp.spawn('dotnet',[path.join(repo,'artifacts/bin/Rag.Library.Migration.Tests/Release/net10.0/Rag.IntegrationTests.dll'),'host',root,String(port),role,python,path.join(repo,'workers/docling_pdf/extract.py'),...(external?['external']:[])],{cwd:repo,windowsHide:true,stdio:['ignore',fd,fd]});fs.closeSync(fd);owned.push(host.pid);for(let i=0;i<250;i++){if(host.exitCode!==null)throw Error('Host exited');try{if((await fetch(origin+'/api/product')).status===200)return}catch{}await wait(100)}throw Error('No HTTP 200 preflight')}
  await launch('admin-fault');check('loopback-host-HTTP200',true);
  const profile=path.join(out,'edge-profile'),edge=path.join(process.env['ProgramFiles(x86)'],'Microsoft/Edge/Application/msedge.exe');browser=cp.spawn(edge,['--headless=new','--no-first-run','--no-default-browser-check','--remote-debugging-port=0','--remote-debugging-address=127.0.0.1','--user-data-dir='+profile,'about:blank'],{windowsHide:true,stdio:'ignore'});owned.push(browser.pid);
  const active=path.join(profile,'DevToolsActivePort');for(let i=0;i<150&&!fs.existsSync(active);i++)await wait(100);const debug=fs.readFileSync(active,'utf8').split('\n')[0],tabs=await(await fetch('http://127.0.0.1:'+debug+'/json/list')).json();ws=new WebSocket(tabs.find(t=>t.type==='page').webSocketDebuggerUrl);await new Promise((r,j)=>{ws.onopen=r;ws.onerror=j});ws.onmessage=e=>{const m=JSON.parse(e.data),p=pending.get(m.id);if(p){pending.delete(m.id);m.error?p.reject(Error(m.error.message)):p.resolve(m.result)}};
  await cdp('Page.enable');await cdp('Runtime.enable');await cdp('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
+ if(storage==='retention-action'){
+  const panel="document.querySelector('#library-retention-index-action')";
+  async function adminAction(){await cdp('Page.navigate',{url:origin+'/admin.html#library-retention-index-action'});await until(`${panel}?.querySelector('button')`);}
+  async function reviewAction(){await press('Revisar aplicación al índice');await until(`${panel}.innerText.includes('Plan revisado.')`);}
+  async function tick(n){await ev(`${panel}.querySelectorAll('input[type=checkbox]')[${n}].focus();true`);await cdp('Input.dispatchKeyEvent',{type:'keyDown',key:' ',code:'Space',windowsVirtualKeyCode:32});await cdp('Input.dispatchKeyEvent',{type:'keyUp',key:' ',code:'Space',windowsVirtualKeyCode:32});await until(`${panel}.querySelectorAll('input[type=checkbox]')[${n}].checked`);}
+  await adminAction();await reviewAction();
+  check('action-plan-displays-exact-small-scope',await ev(`${panel}.innerText.includes('Registros redundantes a retirar: 1')&&${panel}.innerText.includes('Versiones a retirar: 0')`));
+  check('separate-confirmation-disables-apply',await ev(`[...${panel}.querySelectorAll('button')].find(b=>b.textContent==='Aplicar retención al índice').disabled`));
+  const docs=(await api('/api/documents')).value,stable=docs.published.find(x=>x.path==='stable.txt'),control=docs.published.find(x=>x.path==='control.txt');
+  await api('/api/documents/'+control.resourceId+'/visibility',{visible:false});await api('/api/documents/'+control.resourceId+'/visibility',{visible:true});await tick(0);await press('Aplicar retención al índice');await until(`${panel}.innerText.includes('No se confirmó la operación')`);
+  check('stale-plan-does-not-report-success-in-UI',await ev(`!${panel}.innerText.includes('Retención aplicada.')`));
+  await reviewAction();await tick(0);await press('Aplicar retención al índice');await until(`${panel}.innerText.includes('Retención aplicada.')`);
+  const applied=(await api('/api/library-retention/plan',{library:'one'})).value;check('applied-receipt-is-durable-and-version-count-zero',applied.lastOperation.state==='Applied'&&applied.lastOperation.removedVersions===0&&!!applied.rollbackPlanId&&applied.redundantPublications.length===0);
+  await ev(`${panel}.querySelector('h3').scrollIntoView({block:'start'});true`);fs.writeFileSync(path.join(out,'retention-applied.png'),Buffer.from((await cdp('Page.captureScreenshot',{format:'png'})).data,'base64'));
+  await stop(host);await launch('admin');await adminAction();await reviewAction();check('restart-shows-existing-applied-operation',await ev(`${panel}.innerText.includes(${JSON.stringify(applied.lastOperation.operation)})&&${panel}.innerText.includes('aplicada')`));
+  await api('/api/documents/'+stable.resourceId+'/visibility',{visible:false});
+  check('stale-rollback-after-revocation-rejected',(await api('/api/library-retention/rollback',{library:'one',operation:applied.lastOperation.operation,planId:applied.rollbackPlanId,confirm:true})).status===409);
+  await reviewAction();await tick(1);await press('Revertir índice');await until(`${panel}.innerText.includes('Índice revertido.')`);
+  const restored=(await api('/api/library-retention/plan',{library:'one'})).value;check('rollback-restores-metadata-without-new-visible-access',restored.lastOperation.state==='RolledBack'&&(await api('/api/documents')).value.published.find(x=>x.path==='stable.txt').visible===false);
+  await ev(`${panel}.querySelector('h3').scrollIntoView({block:'start'});true`);fs.writeFileSync(path.join(out,'retention-rolled-back.png'),Buffer.from((await cdp('Page.captureScreenshot',{format:'png'})).data,'base64'));
+  await stop(host);await launch('reader');await cdp('Page.navigate',{url:origin+'/admin.html'});await until('!!window.ragProduct');await ev('(async()=>!!(await window.ragProduct))()');
+  for(const action of ['plan','apply','rollback'])check('reader-denied-retention-'+action,(await api('/api/library-retention/'+action,{library:'one'})).status===403);
+  check('reader-does-not-see-index-action',await ev("!document.querySelector('#library-retention-index-action')"));
+  write('result.json',{passed:checks.length,browser:await cdp('Browser.getVersion'),origin,viewport:{width:1440,height:1000},synthetic:true,metadataOnly:true,productionRoutes:true,reducedHost:true,owned});return;
+ }
  if(storage==='retention'){
   const panel="document.querySelector('#library-version-retention')";
   async function reviewRetention(){await press('Revisar retención');await until(`${panel}.innerText.includes('se retirarían 0')`);}
@@ -38,7 +64,7 @@ async function stop(p){if(p&&p.exitCode===null){p.kill();await new Promise(r=>p.
   fs.writeFileSync(path.join(out,'retention-history.png'),Buffer.from((await cdp('Page.captureScreenshot',{format:'png'})).data,'base64'));
   const before=(await api('/api/library-retention/preview',{library:'one'})).value;const docs=(await api('/api/documents')).value;await api('/api/documents/'+docs.published.find(d=>d.path==='stable.txt').resourceId+'/visibility',{visible:false});
   const after=(await api('/api/library-retention/preview',{library:'one'})).value;check('revocation-changes-preview-without-dropping-protected-versions',before.previewId!==after.previewId&&after.versions.length===4&&after.wouldRemove===0);
-  check('no-retention-apply-endpoint',(await api('/api/library-retention/apply',{library:'one'})).status===404);
+  check('retention-apply-needs-separate-confirmation',(await api('/api/library-retention/apply',{library:'one'})).status===400);
   await stop(host);await launch('reader');await cdp('Page.navigate',{url:origin+'/admin.html'});await until('!!window.ragProduct');await ev('(async()=>!!(await window.ragProduct))()');
   check('reader-denied-after-restart',(await api('/api/library-retention/preview',{library:'one'})).status===403);check('reader-has-no-retention-controls',await ev("!document.querySelector('#library-version-retention')"));
   write('result.json',{passed:checks.length,browser:await cdp('Browser.getVersion'),origin,viewports:[{width:1440,height:1000},{width:390,height:844}],synthetic:true,retentionOnly:true,productionRoutes:true,reducedHost:true,owned});return;
