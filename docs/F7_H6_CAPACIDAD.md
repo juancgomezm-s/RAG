@@ -534,3 +534,80 @@ Evidencia local: `artifacts/manifest-retention-20261204/RECIBO.md`, con fuentes,
 hashes, volcados locales, raíces y cierre de los hijos propios. Se conserva un
 solo Main; no se reinició/modificó 5079 u Ollama. **Siguen verificados 15k con
 fixture; no 20k ni 50k.**
+
+### Observación por fases, sin GC inducido (5 de diciembre)
+
+La [sonda nueva](../tests/Rag.Manifest.Phases.Tests/README.md) parte de Main
+`a 44f 6b 7`. Usa el plan y el trabajo de publicación de `LocalWorkbench`, SQLite
+y un vectorizador determinista en memoria de 1.024 dimensiones. No usa HTTP,
+modelos, GPU, documentos del usuario ni otro worktree. Los observadores son
+internos, por instancia y desactivados por defecto: no persisten datos ni alteran
+el formato, la igualdad exacta de las dos serializaciones, las guardas o ACL.
+
+El fixture publica 128 TXT propios tres veces, con cambios en 32 entre versiones:
+128 documentos de mantenimiento,129 eventos y dos pruebas históricas de
+publicación. Antes de medir añade 32 y cambia 16; la primera transacción tiene
+160 documentos administrados,161 eventos, diario `Running` y 449.444 bytes de
+estado. Es más denso que la sonda anterior, pero no reproduce toda la densidad
+o distribución del ensayo de 20k ni demuestra su escala.
+
+Se registran comienzo y fin de lectura de envoltura, conversión/checksum,
+deserialización, validación, cada comparación completa y snapshot/escritura.
+La primera ventana cancela al productor después del flush y antes de reemplazar
+el estado. La segunda registra un reemplazo exitoso del preflight de un nuevo
+trabajo explícito. No son medidas antes/después de una optimización. Las dos
+ventanas terminan antes de los embeddings documentales nuevos.
+
+Asignación acumulada bruta de proceso en la transacción que compara bibliotecas
+(KiB=1.024 bytes, primera ventana; incluye observación y actividad concurrente):
+
+| Fase | KiB asignados | Observación |
+| --- | ---: | --- |
+| Lectura completa |2.451 | Agregado; contiene las cuatro subfases siguientes, no sumarlas otra vez. |
+| Envoltura |674 | Deserialización de la envoltura. |
+| Bytes/checksum |343 | Bytes UTF-8 y comprobación. |
+| Deserialización del estado |565 | Grafo del estado. |
+| Validación al leer |834 | Validación completa conservada. |
+| Comparación actual |616 | Primera serialización completa. |
+| Comparación registrada |618 | Segunda serialización completa. |
+| Validación antes de guardar |831 | No se omite ni se reutiliza una validación anterior. |
+| Snapshot UTF-8 |392 | Preparación del payload sellado. |
+| Envoltura y flush |1.434 | Escritura del temporal, antes del reemplazo. |
+
+En esa transacción los privados oscilan entre 88,77 y 89,38 MiB; en la del
+reintento entre 82,51 y 85,30 MiB. El reemplazo se observa por separado, pero su
+asignación a esta escala se confunde con el coste de la sonda. La lectura
+agregada del reintento asigna 2.440 KiB, cada comparación 614–615 KiB y la
+envoltura/flush 1.425 KiB. Estos totales describen
+asignaciones, **no tamaños de objetos retenidos ni dominio del pico privado**.
+No hay una fase que en esta muestra explique un salto privado comparable al de 20k.
+Por ello no se cambia el algoritmo de persistencia ni se declara una mejora.
+
+Máximos de los puntos observados en las ventanas y el cierre del proceso padre:
+96.116.736 bytes privados,158.920.704 residentes,53.740.688 de heap estimado sin
+colección forzada y 70.574.080 de compromiso informado por el último GC; mínimo
+físico libre 4.944 MiB. No son un máximo continuo de toda la ejecución ni incluyen
+el consumo de los lectores hijos. La observación asignó 1.320.336 bytes en total;
+se registra por separado y sus tiempos/costes están incluidos. No sumar fases
+agregadas con subfases ni interpretar tiempo instrumentado como latencia sin
+instrumentar. Hubo colecciones naturales; no se forzó GC ni se tomaron volcados.
+
+Guardas blandas: iniciar con 2.816 MiB libres, detener con menos de 2.304 MiB,
+privados propios superiores a 384 MiB o cinco minutos, revisión cada 500 ms.
+No se activaron. No se modificó otro proceso para obtener margen.
+
+Pasaron 27 controles del arnés,37 de persistencia y 75 de publicación durable.
+Se conserva la publicación previa durante la construcción, se cancela al
+productor, se reintenta sin duplicar ni volver a vectorizar lo intacto y se
+comprueban citas/ACL con dos lectores en procesos independientes. Estos lectores
+terminan sin cambiar los bytes del estado. La primera prueba del arnés había
+intentado abrir una cita cuyo archivo acababa de cambiar: el producto la rechazó
+correctamente; se corrigió la expectativa y se conservó ese negativo.
+
+La entrada ejercitada es el plan/trabajo de producto en memoria y sus APIs Core;
+**no se ejecutó Edge, HTTP ni un reinicio de host Web en este corte**. No hay
+cambios de UI o despliegue. El recibo local y los JSON por fase están en
+`artifacts/manifest-phases-20261205/RECIBO.md`; no se publican estados ni medidas
+con rutas locales en Main. El bloqueo restante es una muestra que demuestre
+retención dominante con margen operativo, no la falta de instrumentación.
+**Siguen 15k verificados;20k/50k pendientes y F7-H6 parcial.**

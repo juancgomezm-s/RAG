@@ -15,6 +15,9 @@ public sealed partial class WorkspaceStore
     private readonly bool _readOnly;
     // Runs after flush and before atomic replacement; no global hook or persistence bypass.
     internal Action<string>? BeforeStateReplace { get; set; }
+    // Instance-only engineering observation; no state data, persistence or public option.
+    internal Action<string>? ObservePhase { get; set; }
+    internal void Phase(string name) => ObservePhase?.Invoke(name);
 
     public WorkspaceStore(string directory) : this(directory, readOnly: false) { }
 
@@ -46,14 +49,20 @@ public sealed partial class WorkspaceStore
         if (!_readOnly && File.Exists(lockPath) && File.GetAttributes(lockPath).HasFlag(FileAttributes.ReparsePoint))
             throw new IOException("El archivo de bloqueo no puede ser un enlace.");
         using var held = Acquire(lockPath, _readOnly);
+        Phase("store.load.begin");
         var state = Load();
+        Phase("store.load.end");
         Wire.Require(!write || !File.Exists(Path.Combine(DirectoryPath, "portable-code-bindings.json")),
             "El análisis recuperado es de solo lectura; capture un nuevo espacio para volver a analizar.");
+        Phase("store.action.begin");
         var result = action(state);
+        Phase("store.action.end");
         if (write && (shouldSave is null || shouldSave(result)))
         {
             state.Revision = checked(state.Revision + 1);
+            Phase("store.validation.begin");
             Validate(state);
+            Phase("store.validation.end");
             Save(state);
         }
         return result;
@@ -99,6 +108,7 @@ public sealed partial class WorkspaceStore
             var legacyBom = count >= 2 && (prefix[0] == 0xff && prefix[1] == 0xfe
                 || prefix[0] == 0xfe && prefix[1] == 0xff)
                 || count == 4 && prefix.SequenceEqual(new byte[] { 0, 0, 0xfe, 0xff });
+            Phase("load.envelope.begin");
             Envelope envelope;
             if (legacyBom)
             {
@@ -107,15 +117,22 @@ public sealed partial class WorkspaceStore
             }
             else envelope = JsonSerializer.Deserialize<Envelope>(stream, Wire.Json)
                 ?? throw new InvalidDataException("El documento JSON está vacío.");
+            Phase("load.envelope.end");
             Wire.Require(envelope.FormatVersion == 1, "Versión de envoltura no soportada.");
             // Hash and parse the same exact UTF-8 payload. Parsing its UTF-16 string
             // instead rents another worst-case transcoding buffer for the whole manifest.
+            Phase("load.payload-utf8.begin");
             var payload = Encoding.UTF8.GetBytes(envelope.Payload);
             Wire.Require(Convert.ToHexString(SHA256.HashData(payload)).ToLowerInvariant() == envelope.Sha256,
                 "Checksum del estado incorrecto; no se reinicia ni se recupera silenciosamente.");
+            Phase("load.payload-utf8.end");
+            Phase("load.deserialize.begin");
             var state = JsonSerializer.Deserialize<WorkspaceState>(payload, Wire.Json)
                 ?? throw new InvalidDataException("El documento JSON está vacío.");
+            Phase("load.deserialize.end");
+            Phase("load.validation.begin");
             Validate(state);
+            Phase("load.validation.end");
             PortableCodeRecovery.Hydrate(DirectoryPath, state);
             return state;
         }
@@ -124,26 +141,32 @@ public sealed partial class WorkspaceStore
 
     private void Save(WorkspaceState state)
     {
+        Phase("save.payload.begin");
         using var payload = new StatePayload();
         JsonSerializer.Serialize(payload, state, Wire.Json);
         payload.Seal();
+        Phase("save.payload.end");
         var temporary = Path.Combine(DirectoryPath, $".workspace-{Guid.NewGuid():N}.tmp");
         Wire.Require(Paths.Within(temporary, DirectoryPath), "Destino temporal fuera del almacenamiento.");
         var preserveTemporary = false;
         try
         {
             string expected;
+            Phase("save.envelope.begin");
             using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None,
                        65536, FileOptions.WriteThrough))
             { expected = WriteEnvelope(payload, stream); stream.Flush(flushToDisk: true); }
+            Phase("save.envelope.end");
             var before = WorkspaceWriteObservation.Inspect(StatePath, false);
             BeforeStateReplace?.Invoke(temporary);
+            Phase("save.replace.begin");
             try { File.Move(temporary, StatePath, overwrite: true); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 preserveTemporary = true;
                 throw WorkspaceWriteObservation.Failure(temporary, StatePath, expected, before, ex);
             }
+            Phase("save.replace.end");
             if (!File.Exists(InitializedPath))
             {
                 using var marker = new FileStream(InitializedPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);

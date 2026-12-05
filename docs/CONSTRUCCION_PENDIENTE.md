@@ -17,10 +17,20 @@ implementar todo ABL ni convierte omisiones de un subconjunto en defectos.
 | 3 | F7-H6 retención/compactación | Cuotas e índices inmutables existen; no hay política administrada completa de retención/compactación y rescate físico del punto de migración si se perdieron sus dependencias retenidas. | Vista previa explícita de qué se conserva/retira, referencias y citas protegidas, operación idempotente y recuperable, pruebas de fallo/concurrencia y reversión. No borrar ni migrar al arrancar. |
 | 4 | F2 brechas del subconjunto | Includes/macros generales, handles/dispatch, nombres construidos y propagación de valores/reaching definitions no están resueltos globalmente. Excepciones/transacciones lexicales no prueban efectos runtime; descubrimiento de un concepto de negocio no se demuestra con estructura/citas. | Priorizar el primer caso representativo anotado que falle; implementar un subconjunto contrastable o mantener desconocido con frontera y evidencia. No usar una traza como regla general ni exigir compilar todo corpus. [Límites RUN](F2_RUN_INCLUDES.md). |
 
-El siguiente corte es F7-H6: identificar el dominador de memoria con una muestra
-pequeña comparable y sólo con margen suficiente. Se conservan15k verificados;
-no se repiten20k/50k ni se desplaza inferencia para obtener una cifra. La migración
-administrada del formato intermedio ya no es un pendiente de construcción.
+F7-H6 ya tiene una [sonda por fases](../tests/Rag.Manifest.Phases.Tests/README.md)
+que registra lectura, validación, las dos comparaciones y escritura/reemplazo,
+con mantenimiento, historial y diario reales del flujo sintético. Pasó 27 controles,
+más 37 de persistencia y 75 de publicación durable, sin GC inducido en la medición.
+La muestra 128→160 no demuestra el dominador del pico de20k: las asignaciones se
+reparten y los privados permanecen casi constantes durante la transacción.
+No hay una optimización nueva acreditada ni extrapolación de capacidad.
+
+El siguiente corte de memoria requiere una captura representativa con margen
+operativo que distinga objetos vivos, buffers del pool y fases acumuladas antes
+de elegir una corrección. La sonda queda preparada; no se repiten20k/50k mientras
+puedan desplazar inferencia. Se conservan15k verificados y pendientes20k/50k.
+La migración administrada del formato intermedio ya no es un pendiente de
+construcción. Medidas y límites: [capacidad SQLite](F7_H6_CAPACIDAD.md).
 
 
 ## Ya construido; no duplicar

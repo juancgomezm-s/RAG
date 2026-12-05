@@ -166,13 +166,26 @@ public sealed partial class Workspace
             if (registered.Maintenance is not null && registered.Published?.Manifest.Id != id && previewId != refreshId)
                 throw new LibrarySourceChangedException("La vista previa de publicación cambió o no está indicada. Revisa las diferencias antes de publicar.");
 
+            _store.Phase("library.preflight.before-transaction");
             // Do not mutate/register the library until source, preview ID, cache tokens, and reusable checkpoints are validated.
             _store.Update(state =>
             {
                 state.DocumentLibraries ??= new(StringComparer.Ordinal);
                 if (state.DocumentLibraries.TryGetValue(libraryId, out var current))
                 {
-                    Wire.Require(alreadyRegistered && current.Root == root && Wire.Encode(current) == Wire.Encode(registered),
+                    var unchanged = false;
+                    if (alreadyRegistered && current.Root == root)
+                    {
+                        _store.Phase("library.compare-current.begin");
+                        var currentJson = Wire.Encode(current);
+                        _store.Phase("library.compare-current.end");
+                        _store.Phase("library.compare-registered.begin");
+                        var registeredJson = Wire.Encode(registered);
+                        _store.Phase("library.compare-registered.end");
+                        unchanged = currentJson == registeredJson;
+                        _store.Phase("library.compare.end");
+                    }
+                    Wire.Require(unchanged,
                         "El estado de la biblioteca cambió durante el preflight; revisa un nuevo diff.");
                 }
                 else
