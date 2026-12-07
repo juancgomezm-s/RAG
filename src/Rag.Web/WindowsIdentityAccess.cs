@@ -193,7 +193,9 @@ internal static class AccessRouteClassifier
         "/api/space-setup/{id}/retire/preview", "/api/space-setup/{id}/retire", "/api/admin/pilot/status", "/api/admin/pilot/measurements",
         "/api/admin/pilot/gate", "/api/admin/pilot/objectives", "/api/admin/pilot/incidents", "/api/admin/pilot/incidents/{id}/close",
         "/api/admin/pilot/walkthroughs", "/api/admin/retention", "/api/admin/activity/export",
-        "/api/admin/points-source", "/api/admin/points-source/verify"
+        "/api/admin/points-source", "/api/admin/points-source/verify",
+        "/api/http-api/sources", "/api/http-api/sources/{id}/preview", "/api/http-api/sources/{id}/approve",
+        "/api/http-api/sources/{id}/revoke", "/api/http-api/sources/{id}/review", "/api/http-api/sources/{id}/read"
     ];
     // F5 UX-007: la cuenta invitada aún no tiene concesiones; solo estas rutas le dejan ver y aceptar sus propias invitaciones.
     private static readonly string[] AuthenticatedOnlyRoutes = ["GET /invitation", "GET /invitation/assets/{name}", "GET /api/invitations/mine", "POST /api/invitations/{id}/accept"];

@@ -206,7 +206,7 @@ function loadRouteModules(page, params) {
   if (page === "evaluaciones-documentales") void loadDocumentEvaluations(params);
   else clearDocumentEvaluations();
 
-  if (!(page === "mantenimientos" && maintenanceType(params) === "conectores")) clearConnectorsMaintenance();
+  if (!(page === "mantenimientos" && maintenanceType(params) === "conectores")) { clearConnectorsMaintenance(); clearHttpApiMaintenance(); }
   if (!(page === "mantenimientos" && maintenanceType(params) === "inferencia")) clearInferenceMaintenance();
   if (!(page === "mantenimientos" && maintenanceType(params) === "busqueda-web")) clearWebSearchMaintenance();
   if (page === "mantenimientos") {
@@ -243,6 +243,7 @@ function loadRouteModules(page, params) {
       clearSnapshotFixtures();
       clearRepositorySources();
       void loadConnectorsMaintenance(params);
+      void loadHttpApiMaintenance();
     } else if (type === "inferencia") {
       clearRemoteDatabaseMaintenance();
       clearManagedSources();

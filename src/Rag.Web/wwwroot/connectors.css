@@ -50,3 +50,6 @@
 .inference-probe { display: grid; gap: .3rem; }
 .inference-probe p { margin: 0; }
 
+#http-api-maintenance { min-width: 0; overflow-wrap: anywhere; }
+#http-api-maintenance input[type="file"] { max-width: 100%; }
+#http-api-result pre { white-space: pre-wrap; overflow-wrap: anywhere; }

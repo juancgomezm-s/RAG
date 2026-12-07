@@ -80,6 +80,7 @@
   <script defer src="/snapshot-fixtures.js"></script>
   <script defer src="/retrieval-trace.js"></script>
   <script defer src="/remote-database-maintenance.js"></script>
+  <script defer src="/http-api-maintenance.js"></script>
   <script defer src="/connectors-maintenance.js"></script>
   <script defer src="/inference-maintenance.js"></script>
   <script defer src="/web-search-maintenance-view.js"></script>
@@ -367,10 +368,12 @@
         data-maintenance-section="conectores" aria-labelledby="maintenance-connectors-title" hidden>
         <header class="maintenance-section-heading">
           <h2 id="maintenance-connectors-title">Conectores</h2>
-          <p>Configura, prueba y sincroniza fuentes externas (Confluence Cloud, sitios web) y administra los documentos que incorporan. Cada fuente publica su propia biblioteca; la consulta del inventario sigue en Fuentes.</p>
+          <p>Configura fuentes documentales (Confluence Cloud, sitios web) y servicios HTTP de lectura. Las fuentes documentales publican su biblioteca; los servicios HTTP sólo ejecutan lecturas revisadas y aprobadas. El inventario documental sigue en Fuentes.</p>
         </header>
         <section id="connectors-maintenance" class="maintenance-content"
           aria-label="Administración de conectores externos"></section>
+        <section id="http-api-maintenance" class="maintenance-content"
+          aria-label="Servicios HTTP de lectura aprobados"></section>
       </section>
       <section id="maintenance-inference-section" class="maintenance-section"
         data-maintenance-section="inferencia" aria-labelledby="maintenance-inference-title" hidden>
