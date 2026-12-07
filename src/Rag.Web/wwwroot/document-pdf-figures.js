@@ -1,6 +1,12 @@
 "use strict";
 window.renderSourcePageAnswer=function({area,answer,element,isCurrent,openEvidence,compact=false}){
   if(!answer||!isCurrent())return;
+  if(compact&&(!answer.origin||!answer.citation))return;
+  const base=answer.citation?`/api/evidence/${encodeURIComponent(answer.citation.resultId)}/${encodeURIComponent(answer.citation.id)}/`:null;
+  const figures=(answer.figures??[]).filter(f=>{
+    try{const url=new URL(f.imageUrl,location.origin);return base&&url.origin===location.origin&&url.pathname.startsWith(base);}catch{return false;}
+  });
+  if(compact&&!answer.fields?.length&&!answer.passages?.length&&!figures.length)return;
   const panel=element("section",null,"panel source-page-answer");area.append(panel);
   panel.append(element("h2",answer.label??"Ficha del documento"));
   if(!compact||!answer.origin||!answer.citation)panel.append(element("p",answer.message));
@@ -15,13 +21,10 @@ window.renderSourcePageAnswer=function({area,answer,element,isCurrent,openEviden
     const list=element("ul",null,"product-passages");
     for(const passage of answer.passages)list.append(element("li",passage.text));
     panel.append(list);
-  }else panel.append(element("p","No hay una ficha breve verificada. Puedes consultar la cita.","muted"));
+  }else if(!compact)panel.append(element("p","No hay una ficha breve verificada. Puedes consultar la cita.","muted"));
   const cite=element("button","Ver cita de la página "+origin.page,"secondary");cite.type="button";
-  cite.addEventListener("click",()=>{if(isCurrent())openEvidence(Number.isInteger(answer.citation.page)?answer.citation:{...answer.citation,sourcePage:origin.page});});panel.append(cite);
-  for(const f of answer.figures??[]){
-    const base=`/api/evidence/${encodeURIComponent(answer.citation.resultId)}/${encodeURIComponent(answer.citation.id)}/`;
-    let url;try{url=new URL(f.imageUrl,location.origin);}catch{continue;}
-    if(url.origin!==location.origin||!url.pathname.startsWith(base))continue;
+  cite.addEventListener("click",()=>{if(isCurrent())openEvidence(Number.isInteger(answer.citation.page)?answer.citation:{...answer.citation,sourcePage:origin.page});});if(!compact)panel.append(cite);
+  for(const f of figures){
     const figure=element("figure"),img=element("img");img.src=f.imageUrl;img.alt=f.caption+" - ilustración, página "+f.page;img.style.maxWidth="min(100%, 30rem)";img.style.height="auto";
     const note=element("p","Cargando ilustración de la ficha.","muted");
     img.addEventListener("load",()=>{if(isCurrent())note.textContent="";});
@@ -29,7 +32,8 @@ window.renderSourcePageAnswer=function({area,answer,element,isCurrent,openEviden
     const proof=element("details");proof.append(element("summary","Versión y procedencia"),element("p","PDF SHA256: "+f.sourceSha256),element("p","Figura SHA256: "+f.figureSha256),element("p","Región de la página: "+f.region.join(", ")));
     figure.append(img,element("figcaption",f.caption+" · página "+f.page),note,proof);panel.append(figure);
   }
-  if(compact&&!(answer.figures?.length))panel.append(element("p","Ilustración no disponible para esta ficha.","muted"));
+  if(compact)panel.append(cite);
+  if(compact&&!figures.length)panel.append(element("p","Ilustración no disponible para esta ficha.","muted"));
 };
 window.renderPdfFigures = function ({ area, citations, query, isCurrent, canIngest, api, element }) {
   const panel = element("section", null, "panel pdf-figures");

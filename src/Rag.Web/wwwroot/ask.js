@@ -167,11 +167,13 @@
     body.append(el("p", { class: view.answer ? "ask-title" : "ask-title muted", text: view.title }));
     if (view.answer) body.append(el("div", { class: "ask-answer", text: view.answer }));
     const card = turn.withheld || turn.state !== "Completed" ? null : turn.sourcePage;
+    let cardRendered = false;
     if (card?.state === "Ambiguous" && !card.citation) body.append(el("p", { class: "product-notice", text: card.message }));
+    if (card?.state === "NoVerifiedIllustration" && !card.fields?.length && !card.passages?.length)
+      body.append(el("p", { class: "product-notice", text: "Ilustración no disponible para esta ficha." }));
     if (card?.citation && card.origin && window.renderSourcePageAnswer) {
       const area = el("div", { class: "ask-product-card" }), epoch = rendering;
       let building = true;
-      body.append(area);
       window.renderSourcePageAnswer({ area, answer: card, compact: true,
         element: (tag, text, cls) => el(tag, { text, class: cls }),
         isCurrent: () => rendering === epoch && (building || thread.contains(area)),
@@ -182,9 +184,10 @@
           const citation = card.citation.page == null ? { ...card.citation, sourcePage: card.origin } : card.citation;
           void toggleEvidence(citation, detail, area.querySelector("button"));
         } });
+      if (area.childElementCount) { body.append(area); cardRendered = true; }
       building = false;
     }
-    const sources = citationList({ ...view, question: turn.question, sourcePage: card });
+    const sources = citationList({ ...view, question: turn.question, sourcePage: cardRendered ? card : null });
     if (sources) body.append(sources);
     if(view.citations.some(c=>!c.withheld)&&window.renderVisualWalkthrough){
       const visual=el("div",{class:"ask-walkthroughs"}),epoch=rendering;body.append(visual);
