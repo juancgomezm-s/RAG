@@ -47,6 +47,9 @@ internal static class NativeDefinitionCases
                 && !answer.Contains("99", StringComparison.Ordinal) && !answer.Contains("Nubelia", StringComparison.OrdinalIgnoreCase)
                 && again.Claims is {Count: >=2 and <=4});
         }
+        Check("second-entity-natural-paragraph-with-atomic-evidence", beverage.Answer is { } paragraph
+            && !paragraph.Contains('\n') && System.Text.RegularExpressions.Regex.Matches(paragraph, "Luminara", System.Text.RegularExpressions.RegexOptions.IgnoreCase).Count == 1
+            && beverage.Claims is { Count: >= 2 } && beverage.Claims.All(c => !string.IsNullOrWhiteSpace(c.Quote)));
         var mechanism = await work.ProductSearchAsync("¿Qué es el engranaje?", default);
         File.WriteAllText(Path.Combine(root, "mechanism.json"), Wire.Encode(mechanism));
         Check("another-category-and-entity", mechanism.Answer is { } other

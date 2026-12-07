@@ -48,6 +48,7 @@ var core=new Workspace(state);core.SetDocumentLibraryAccess("water","one.md",fal
 var denied=await water.ProductSearchAsync("evaporación",default);Check("revoked-sources-not-recovered",denied.Citations.Count==0&&denied.SourcePage?.Citation is null);
 Check("other-library-not-changed-by-revocation",(await machines.ProductSearchAsync("Engranaje",default)).Citations.Count>0);
 PolicyCases.Run(Check);
+DefinitionPresentationCases.Run(Check);
 File.WriteAllText(Path.Combine(root,"result.json"),Wire.Encode(new{passed=rows.Count-failures,total=rows.Count,failures,synthetic=true,noNetwork=true}));
 if(failures>0)Environment.ExitCode=1;
 

@@ -52,7 +52,7 @@ public sealed partial class Workspace
         }
         cancellation.ThrowIfCancellationRequested();
         var answer = citations.Count == 0 ? "La evidencia disponible es insuficiente para responder."
-            : claims is not null ? string.Join("\n\n", claims.Select(claim => claim.Text))
+            : claims is not null ? generator.PresentClaims(context.Search.Query, claims)
             : string.Join("\n\n", citations.Select(c => $"[{c.Fragment.CitationId}] {c.Fragment.Segment.Text}"));
         return new(synthesizes ? generator.UsesMultiEvidence ? "document-synthesis-answer/2" : "document-synthesis-answer/1" : "document-extractive-answer/2", context.Search.Query,
             context.Search.IndexSha256, context.RequestSha256, status, reason, contextLimited, answer, generation, citations)

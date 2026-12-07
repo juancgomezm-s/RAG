@@ -179,6 +179,8 @@ public partial class DocumentGeneration : IDisposable
     private readonly IDocumentChatTransport _transport;
     private readonly DocumentGenerationProfile _profile;
     internal DocumentAnswerStyle Style { get; }
+    internal string PresentClaims(string question, IReadOnlyList<DocumentAnswerClaim> claims) => Synthesizes && !UsesMultiEvidence
+        ? DocumentDefinitionPresentation.Format(question, claims) : string.Join("\n\n", claims.Select(c => c.Text));
     internal bool UsesMultiEvidence => Synthesizes && _profile.MultiEvidenceClaims;
     private bool Synthesizes => Style == DocumentAnswerStyle.Synthesis;
     private const string CoverageInstructions = """
