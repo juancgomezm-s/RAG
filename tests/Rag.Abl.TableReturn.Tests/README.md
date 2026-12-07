@@ -18,3 +18,10 @@ referencias y el hueco de tabla entre módulos sin afirmarlo resuelto. `--baseli
 captura el resultado previo sin exigir éxito. Un tercer argumento con la carpeta
 de ese caso permite comprobar que su mapa /9 no fue reinterpretado al actualizar.
 La evidencia nativa y las pruebas del producto son controles distintos.
+
+
+El modo `identity SALIDA_NUEVA REFERENCIA_NATIVA [BASELINE]` usa
+`Invoke-IdentityNative.ps1` sin BD para el [contrato /12-/5](../../docs/F2_IDENTIDAD_TABLA_LOCAL.md).
+Contrasta handles durante la llamada y filas finales separadamente; no infiere
+identidad de filas ni localidad por repositorio. Ambos modos formales pasan por
+Scan, RunData y el linaje real; el baseline anterior conserva Pending.

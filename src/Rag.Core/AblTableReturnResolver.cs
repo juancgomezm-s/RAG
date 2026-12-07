@@ -27,7 +27,7 @@ internal sealed class AblTableReturnResolver
         var unit = _units[path]; var structure = _state.StructureUnits[unit.StructureResultId];
         var tables = new List<Table>(); var reasons = new List<string>();
         var syntax = unit.Analysis.TableInterface;
-        if (unit.AdapterVersion != AblDataAnalyzer.TableReturnVersion || !unit.Analysis.Complete || syntax is null
+        if (unit.AdapterVersion is not (AblDataAnalyzer.TableReturnVersion or AblDataAnalyzer.TableIdentityVersion) || !unit.Analysis.Complete || syntax is null
             || _profile.Unknowns().Count > 0 || _profile.Defines?.Count > 0
             || !(_profile.LanguageVersion == "11.7" || _profile.LanguageVersion?.StartsWith("11.7.", StringComparison.Ordinal) == true)) reasons.Add("TABLE_PROFILE_OR_SYNTAX_UNCONFIRMED");
         var diagnostics = structure.Analysis.Diagnostics;
@@ -54,7 +54,7 @@ internal sealed class AblTableReturnResolver
         {
             if (edge.Kind != AblReferenceKind.Include || edge.Binding != AblBinding.CandidateInInventory || edge.ContextDependent
                 || edge.To is null || !_units.TryGetValue(edge.To, out var include) || !include.Analysis.Complete
-                || include.AdapterVersion != AblDataAnalyzer.TableReturnVersion || include.Analysis.TableInterface?.DeclarationOnly != true
+                || include.AdapterVersion is not (AblDataAnalyzer.TableReturnVersion or AblDataAnalyzer.TableIdentityVersion) || include.Analysis.TableInterface?.DeclarationOnly != true
                 || _lexical.Edges.Any(e => e.From == edge.To && e.Kind is AblReferenceKind.Include or AblReferenceKind.Preprocessor))
             { reasons.Add("TABLE_INCLUDE_NOT_PHYSICAL_DECLARATION_ONLY"); continue; }
             var owner = _state.StructureUnits[include.StructureResultId];

@@ -20,6 +20,10 @@ Quedan fuera declaraciones independientes de igual apariencia (orden/atributos n
 probados), includes generales/macros y otros modos de tabla. El siguiente corte
 debe justificar un subconjunto con corpus y contraste, sin ampliar esas garantías
 por coincidencia de nombres o tipos. El modelo escalar anterior sigue siendo distinto.
+El [corte nominal local /12 y Linaje /5](F2_IDENTIDAD_TABLA_LOCAL.md) distingue
+INPUT-OUTPUT TABLE BY-REFERENCE de la copia impuesta por BY-VALUE en el formal,
+con contraste AVM 11.7 sin BD. No resuelve BIND, TABLE-HANDLE, RUN dinámico,
+remoto ni identidad por igualdad de filas; no cierra F2 empresarial.
 
 | Orden | Hito | Delta o límite real frente a Main | Criterio de cierre del siguiente corte |
 | --- | --- | --- | --- |

@@ -82,5 +82,12 @@ var incompatible=Variant("incompatible-catalog",true,wrongPin:true);Check("incom
 var dynamic=Variant("dynamic-boundary",true,body:"IF Customer.CustNum > 0 THEN DO:\n ASSIGN Customer.Balance = 10.\n RUN VALUE(SESSION:PARAMETER).\nEND.\n");Check("unknown-target-not-invented",dynamic.D.State=="Partial"&&(dynamic.D.EffectPropagation is null||dynamic.D.EffectPropagation.Arrivals.All(a=>a.UnitPath!="C.p")));
 var tampered=p with{ProfileId="wrong-profile"};tampered=RuleEffectPropagationBuilder.Seal(tampered);Reject("tampered-profile-rejected-even-resealed",()=>RuleIngestionContract.Validate(ws,dossier with{EffectPropagation=tampered}));
 negative.W.Scan(negative.Source,"own",negative.Snapshot.Profile with{Name="changed-profile"},[".p",".df"]);Reject("old-profile-dossier-not-current",()=>negative.W.ReadRuleIngestion(negative.D.Id));
-if(args.Length>2){var legacyRoot=Path.GetFullPath(args[2]);var legacy=Wire.Decode<RuleIngestionDossier>(File.ReadAllText(Path.Combine(legacyRoot,"dossier-before-query.json")));var old=new Workspace(Path.Combine(legacyRoot,"state"));Check("legacy-v1-not-reinterpreted",legacy.Version=="rule-candidate-ingestion/1"&&Wire.Encode(old.ReadRuleIngestion(legacy.Id))==Wire.Encode(legacy)&&old.ReadRuleIngestion(legacy.Id).EffectPropagation is null);var v2=old.AnalyzeRuleIngestion(legacy.SnapshotId,recipe);Check("v2-has-separate-id-preserves-v1",v2.Id!=legacy.Id&&v2.EffectPropagation is not null&&Wire.Encode(old.ReadRuleIngestion(legacy.Id))==Wire.Encode(legacy));}
+if(args.Length>2){
+ var legacyRoot=Path.GetFullPath(args[2]);var legacy=Wire.Decode<RuleIngestionDossier>(File.ReadAllText(Path.Combine(legacyRoot,"dossier-before-query.json")));var old=new Workspace(Path.Combine(legacyRoot,"state"));
+ RuleIngestionDossier Historical()=>old.RuleIngestionDossiers(legacy.SnapshotId).Single(d=>d.Id==legacy.Id);
+ Check("legacy-v1-not-reinterpreted",legacy.Version=="rule-candidate-ingestion/1"&&Wire.Encode(Historical())==Wire.Encode(legacy)&&Historical().EffectPropagation is null);
+ Reject("legacy-analysis-contract-is-not-current",()=>old.ReadRuleIngestion(legacy.Id));
+ var v2=old.AnalyzeRuleIngestion(legacy.SnapshotId,recipe with{Key=recipe.Key+"-current-contract"});
+ Check("v2-has-separate-id-preserves-v1",v2.Id!=legacy.Id&&v2.EffectPropagation is not null&&Wire.Encode(Historical())==Wire.Encode(legacy));
+}
 File.WriteAllText(Path.Combine(root,"result.json"),Wire.Encode(new{passed=checks.Count,acceptsF2=false,oracle="Own static source controls, not business acceptance or AVM execution",p.Steps,p.Transfers,p.Revisits,facts=p.Facts.Count,arrivals=p.Arrivals.Count}));

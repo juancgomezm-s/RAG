@@ -3,7 +3,8 @@ namespace Rag.Core;
 internal sealed class DataLineageBudgetException(string message) : Exception(message);
 internal static partial class DataLineageProjection
 {
-    internal const string Version = "data-lineage/4", Kind = "local.data-lineage.v4";
+    internal const string Version = "data-lineage/5", Kind = "local.data-lineage.v5";
+    internal const string TableCopyVersion = "data-lineage/4", TableCopyKind = "local.data-lineage.v4";
     internal const string BeforeTablesVersion = "data-lineage/3", BeforeTablesKind = "local.data-lineage.v3";
     internal const string PreviousVersion = "data-lineage/2", PreviousKind = "local.data-lineage.v2";
     internal const string LegacyVersion = "data-lineage/1", LegacyKind = "local.data-lineage.v1";
@@ -27,7 +28,7 @@ internal static partial class DataLineageProjection
         var tr = s.SchemaTypeResults[p.TypesResultId]; var tp = s.SchemaTypePlans[tr.PlanId]; var data = s.DataMaps[tp.DataMapId]; var values = s.ValueMaps[tp.ValueMapId];
         var schema = s.SchemaMaps[data.SchemaMapId]; var modules = s.ModuleMaps[p.ModuleMapId];
         var schemaObjects = schema.Objects.ToDictionary(o => o.Id, StringComparer.Ordinal);
-        var copyContract = data.AdapterVersion is AblDataAnalyzer.BufferCopyVersion or AblDataAnalyzer.FieldCopyVersion or AblDataAnalyzer.BufferAliasVersion or AblDataAnalyzer.ExplicitTempBufferVersion or AblDataAnalyzer.CopyAssignVersion or AblDataAnalyzer.TableReturnVersion;
+        var copyContract = data.AdapterVersion is AblDataAnalyzer.BufferCopyVersion or AblDataAnalyzer.FieldCopyVersion or AblDataAnalyzer.BufferAliasVersion or AblDataAnalyzer.ExplicitTempBufferVersion or AblDataAnalyzer.CopyAssignVersion or AblDataAnalyzer.TableReturnVersion or AblDataAnalyzer.TableIdentityVersion;
         var nodes = new Dictionary<string, DataLineageNode>(StringComparer.Ordinal); var edges = new Dictionary<string, DataLineageEdge>(StringComparer.Ordinal);
         var usedEvidence = new HashSet<string>(StringComparer.Ordinal);
         // The original-source viewer deliberately rejects derived evidence.
@@ -69,15 +70,15 @@ internal static partial class DataLineageProjection
             var label = (definition.Database is { } db ? db + "." : "") + table + "." + definition.Name; var unit = s.Schemas[field.UnitResultId];
             Node(new(SchemaNode(field.Id), "SelectedSchema", field.Id, "SchemaField", unit.UnitPath, label, unit.SourceSha256, definition.TypeName?.ToUpperInvariant(), [field.EvidenceId], ["SELECTED_SCHEMA_CANDIDATE_ONLY"]));
         }
-        if (p.Version is Version or BeforeTablesVersion or PreviousVersion)
-            foreach (var (declaration, candidate) in LikeDeclarations(s, data, schema, cancellation, p.Version is Version or BeforeTablesVersion))
+        if (p.Version is Version or TableCopyVersion or BeforeTablesVersion or PreviousVersion)
+            foreach (var (declaration, candidate) in LikeDeclarations(s, data, schema, cancellation, p.Version is Version or TableCopyVersion or BeforeTablesVersion))
             {
                 Node(declaration);
                 if (candidate is not null)
                     Edge(SchemaNode(candidate.Id), declaration.Id, "SchemaShapeDependencyCandidate", declaration.ReferenceId,
                         declaration.EvidenceIds.Append(candidate.EvidenceId), declaration.Uncertainties);
             }
-        if (p.Version is Version or BeforeTablesVersion or PreviousVersion)
+        if (p.Version is Version or TableCopyVersion or BeforeTablesVersion or PreviousVersion)
             foreach (var (declaration, candidate) in FieldLikeDeclarations(s, data, schema, cancellation))
             {
                 Node(declaration);
@@ -85,7 +86,7 @@ internal static partial class DataLineageProjection
                     Edge(SchemaNode(candidate.Id), declaration.Id, "FieldSchemaDependencyCandidate", declaration.ReferenceId,
                         declaration.EvidenceIds, declaration.Uncertainties);
             }
-        if (p.Version is Version or BeforeTablesVersion)
+        if (p.Version is Version or TableCopyVersion or BeforeTablesVersion)
             foreach (var field in InheritedFields(s, data, schema, cancellation))
             {
                 Node(field.Node);
@@ -139,7 +140,7 @@ internal static partial class DataLineageProjection
                     [fields.Count == 0 ? "RECORD_COPY_ONLY_NO_FIELD_EXPANSION" : "EXPLICIT_TEMP_SCALAR_FIELDS_ONLY",
                         "NO_EXECUTION_OR_PERSISTENT_WRITE_PROOF"]);
             }
-        if (data.AdapterVersion is AblDataAnalyzer.CopyAssignVersion or AblDataAnalyzer.TableReturnVersion)
+        if (data.AdapterVersion is AblDataAnalyzer.CopyAssignVersion or AblDataAnalyzer.TableReturnVersion or AblDataAnalyzer.TableIdentityVersion)
             foreach (var dependency in data.Graph.Dependencies.Where(d => d.Kind == "ExpressionDependency"))
             {
                 var from = rawBindings[dependency.FromBindingId]; var to = rawBindings[dependency.ToBindingId];
@@ -150,7 +151,8 @@ internal static partial class DataLineageProjection
                     nodes[AccessNode(from.Id)].Uncertainties.Concat(nodes[AccessNode(to.Id)].Uncertainties)
                         .Append("EXPRESSION_NOT_EVALUATED").Append("NO_EXECUTION_OR_PERSISTENT_WRITE_PROOF"));
             }
-        if (p.Version == Version && data.AdapterVersion == AblDataAnalyzer.TableReturnVersion)
+        if (p.Version == Version && data.AdapterVersion == AblDataAnalyzer.TableIdentityVersion
+            || p.Version == TableCopyVersion && data.AdapterVersion == AblDataAnalyzer.TableReturnVersion)
             TableReturnOverlay(s, data, schema, Node, Edge, cancellation);
         var valueNodes = values.Nodes.ToDictionary(n => (n.UnitResultId, n.LocalId));
         var associated = new HashSet<string>(StringComparer.Ordinal);

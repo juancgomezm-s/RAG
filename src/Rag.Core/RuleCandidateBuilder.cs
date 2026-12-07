@@ -384,7 +384,7 @@ internal static class RuleCandidateBuilder
     {
         // Capability versions are pinned: advancing the current analyzer must not
         // silently change the reconstruction/hash of an already persisted report.
-        var supportedDataVersion = data.AdapterVersion is "abl-data-access/3" or "abl-data-access/4" or "abl-data-access/5" or "abl-data-access/6" or "abl-data-access/7" or "abl-data-access/8" or "abl-data-access/9" or "abl-data-access/10" or "abl-data-access/11";
+        var supportedDataVersion = data.AdapterVersion is "abl-data-access/3" or "abl-data-access/4" or "abl-data-access/5" or "abl-data-access/6" or "abl-data-access/7" or "abl-data-access/8" or "abl-data-access/9" or "abl-data-access/10" or "abl-data-access/11" or "abl-data-access/12";
         if (!supportedDataVersion || binding.Status is not ("NominalCandidate" or "ContextUnknown") || binding.Role != "DeleteRecord"
             || binding.Name is null || binding.CandidateIds.Count != 1) return null;
         var statement = unit.Analysis.Statements.Single(s => s.Id == binding.StatementId);

@@ -3,6 +3,8 @@ using System.Text.Json;
 using System.Security.Cryptography;
 using Rag.Core;
 
+if(args[0]=="identity"){IdentityTests.Run(args[1..]);return;}
+
 var root=Path.GetFullPath(args[0]);if(Directory.Exists(root))throw new Exception("Fresh output required");Directory.CreateDirectory(root);
 var native=Path.GetFullPath(args[1]);var baseline=args.Contains("--baseline");
 var checks=new List<object>();void Check(string name,bool pass){checks.Add(new{name,pass});File.WriteAllText(Path.Combine(root,"checks.json"),Wire.Encode(checks));Console.WriteLine((pass?"PASS ":"FAIL ")+name);if(!pass)throw new Exception(name);}
