@@ -74,8 +74,8 @@ precisión/recall general ni permiten llamar a un embedding constante «semánti
 
 ## Soporte de entidad y presentación (2026-12-07)
 
-Preguntar añade una preferencia explícita antes de TopK y de la generación,
-compartida por legado y SQLite: si la pregunta tiene un solo término de contenido
+Para presentar pasajes recuperados, Preguntar añade una preferencia explícita antes
+de TopK, compartida por legado y SQLite: si la pregunta tiene un solo término de contenido
 (mismo tokenizer, tildes y negación significativas), y hay soporte literal en la
 ventana léxica autorizada, conserva esos candidatos en vez de vecinos que sólo
 coinciden con artículos o son cercanos por vector. Conserva varios soportes dentro
@@ -83,8 +83,14 @@ de la ventana, no elige arbitrariamente el primero. No usa un umbral de coseno,
 un nombre de producto o una expresión regular sobre la pregunta. Si no hay ese
 soporte, mantiene los candidatos semánticos; tampoco restringe consultas de varios
 términos. TopK/ventanas siguen siendo límites, no cobertura de toda la biblioteca.
-Los modos avanzados no activan la preferencia. No demuestra suficiencia de una
-respuesta: se mantienen la generación, selección literal y ambas revisiones.
+Los modos avanzados no activan la preferencia. Tampoco la activa la selección de
+contexto para síntesis/selección generada: conserva los candidatos autorizados con
+los mismos límites anteriores. Las citas de una respuesta sólo proceden de la
+selección literal y las revisiones vigentes, nunca de una coincidencia nominal.
+La preferencia no demuestra suficiencia de una respuesta. Si el modelo se abstiene
+o falla, la recuperación de respaldo puede usarla al presentar pasajes, sin fingir
+generación. Esto conserva contexto que el modelo real necesita y evita convertir
+un filtro de presentación en un límite de inferencia.
 
 Las vistas previas son extractos literales separados del texto fuente y pueden
 centrarse en un párrafo, encabezado Markdown o rótulo nominal explícito. Se marcan

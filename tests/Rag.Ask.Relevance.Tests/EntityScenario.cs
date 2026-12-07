@@ -20,7 +20,9 @@ static class EntityScenario
         var result=await work.ProductSearchAsync("¿Qué es Luminara?",default);
         File.WriteAllText(Path.Combine(root,"answer.json"),Wire.Encode(result));File.WriteAllText(Path.Combine(root,"model-inputs.json"),Wire.Encode(mode.Inputs));
         Check("one-supported-generated-answer-not-three-passages",result.Answer==Fact&&result.Citations.Count==1&&result.Citations[0].UnitPath=="guide.md");
-        Check("model-context-excludes-unrelated-documents",mode.Inputs.Any(i=>i.Contains("passages"))&&mode.Inputs.All(i=>!i.Contains("engranaje")&&!i.Contains("Neblina")));
+        Check("synthesis-keeps-authorized-candidates-for-review",mode.Inputs.Any(i=>i.Contains("passages")&&i.Contains("engranaje")&&i.Contains("Neblina")));
+        Check("mixed-first-passage-and-other-results-not-promoted-to-support",!result.Answer!.Contains("Nubelia")&&!result.Answer.Contains("99")&&result.Claims is {Count:1}&&result.Claims[0].Quote.Contains(Fact,StringComparison.Ordinal)&&!result.Claims[0].Quote.Contains("Nubelia")&&!result.Claims[0].Quote.Contains("engranaje"));
+        mode.Value="mixed";var mixed=await work.ProductSearchAsync("¿Qué es Luminara?",default);Check("review-excludes-claims-from-mixed-passage-and-other-results",mixed.Answer==Fact&&mixed.Citations.Count==1&&mixed.Claims is {Count:1});mode.Value="working";
         Check("raw-source-and-full-evidence-unchanged",work.Evidence(result.Citations[0].ResultId,result.Citations[0].Id,default).View.Text==Source);
         var store=new QuerySessionStore(state){EvidenceVisibility=work.QueryCitationVisibility};var session=store.Create("reader","Own synthetic query");store.BeginTurn(session.Id,"reader",false,new("entity-request-0001","¿Qué es Luminara?",null));var turn=store.FinishTurn(session.Id,"entity-request-0001","Completed",result,null);var preview=turn.Citations[0].Preview!;
         Check("focused-preview-keeps-name-not-previous-or-next-product",preview.Text.StartsWith("LUMINARA®",StringComparison.Ordinal)&&!preview.Text.Contains("NUBELIA")&&!preview.Text.Contains("Cola de otro"));
@@ -77,7 +79,15 @@ if(Directory.Exists(root))throw new Exception("Fresh fixture required");
             using var d=JsonDocument.Parse(input);var x=d.RootElement;
             if(x.TryGetProperty("passages",out var passages)){
                 var p=passages.EnumerateObject().FirstOrDefault(p=>p.Value.GetString()?.Contains(Fact)==true);
-                return Task.FromResult(mode.Value=="refusal"||p.Name is null||!x.GetProperty("question").GetString()!.Contains("Luminara",StringComparison.OrdinalIgnoreCase)?"{\"state\":\"insufficient\",\"claims\":[]}":Wire.Encode(new{state="answered",claims=new[]{new{text=Fact,citation=p.Name}}}));
+                if(mode.Value=="refusal"||p.Name is null||!x.GetProperty("question").GetString()!.Contains("Luminara",StringComparison.OrdinalIgnoreCase))return Task.FromResult("{\"state\":\"insufficient\",\"claims\":[]}");
+                var proposed=new List<object>{new{text=Fact,citation=p.Name}};
+                if(mode.Value=="mixed"){
+                    var within=passages.EnumerateObject().First(i=>i.Value.GetString()!.Contains("Nubelia es otro"));
+                    var outside=passages.EnumerateObject().First(i=>i.Value.GetString()!.Contains("engranaje"));
+                    proposed.Add(new{text="Nubelia es otro producto ficticio y contiene 99 tabletas.",citation=within.Name});
+                    proposed.Add(new{text="El engranaje es un mecanismo ficticio.",citation=outside.Name});
+                }
+                return Task.FromResult(Wire.Encode(new{state="answered",claims=proposed}));
             }
             if(x.TryGetProperty("claims",out var claims)){
                 var list=claims.EnumerateArray().Where(i=>i.GetProperty("text").GetString()==Fact).ToList();

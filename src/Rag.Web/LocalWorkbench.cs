@@ -401,7 +401,9 @@ internal sealed partial class LocalWorkbench
 
         Wire.Require(_embeddings is not null, "La consulta híbrida necesita un perfil local de embeddings.");
         using var embeddings = _embeddings.Create();
-        var context = Context(query, DocumentHybridMode.Hybrid, input.ProductSupport);
+        // Preserve the bounded authorized candidate context for generation and its reviews.
+        // Literal preference is only for presenting retrieved passages, never a proof of sufficiency.
+        var context = Context(query, DocumentHybridMode.Hybrid, input.ProductSupport && input.Mode == "hybrid");
         if (input.Mode == "hybrid")
         {
             var found = await _workspace.BuildDocumentEmbeddingContextAsync(_index, context, embeddings, cancellation);
@@ -443,7 +445,8 @@ internal sealed partial class LocalWorkbench
         if (_snapshotFixtures is not null && _workspace.GetDocumentLibraryAdministration(library)?.Library.PublishedId is null)
             return Ranked(mode, null, []);
         using var embeddings = _snapshotFixtures is null ? _embeddings!.Create() : _snapshotFixtures.CreateEmbeddings();
-        var context = Context(query, mode == "lexical" ? DocumentHybridMode.Lexical : DocumentHybridMode.Hybrid, options?.ProductSupport == true)
+        var context = Context(query, mode == "lexical" ? DocumentHybridMode.Lexical : DocumentHybridMode.Hybrid,
+            options?.ProductSupport == true && mode is ("lexical" or "hybrid"))
             with { ExpandDocxTableRows = expandDocxTableRows, MaxSegments = docxRowMaxSegments, MaxUtf8Bytes = docxRowMaxUtf8Bytes };
         context = context with { Search = context.Search with { MaxQueryTerms = maxQueryTerms == 16 ? null : maxQueryTerms } };
         DocumentLibraryQuery result;
