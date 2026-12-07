@@ -37,6 +37,7 @@ if (args.Contains("--help", StringComparer.Ordinal))
     Console.WriteLine("Ensayo de lectura de bases: --remote-database-fixture schema|data|both --state DIR --port PUERTO (estado ficticio separado)");
     Console.WriteLine("Registro local de proveedores: --remote-database-fixture providers --state DIR --port PUERTO (SQLite + memoria controlada)");
     Console.WriteLine("Servicios HTTP de lectura: --http-api-host JSON (orígenes del host; importar y aprobar OpenAPI desde Administración → Conectores)");
+    Console.WriteLine("Puntos por periodo ficticios en Preguntar: --loyalty-http-demo JSON (requiere HTTP aprobado e identidad Windows con concesiones explícitas)");
     Console.WriteLine("OpenEdge real: --openedge-odbc-host JSON (catalogo SELECT del host, ODBC x86 instalado, TLS validado y credenciales por referencia)");
     Console.WriteLine("Puntos ficticios con apoyo visual opt-in: --library ID --provider JSON --points-example-visual-links JSON (solo vínculos explícitos; sin datos reales)");
     Console.WriteLine("Ensayo editorial F3: --editorial-fixture editor|audience-a|audience-b --state DIR --port PUERTO");
@@ -78,6 +79,7 @@ NetworkExposure? exposure = null;
 ActivityJournal? activityJournal = null;
 IRemoteDatabaseExecutionService? remoteDatabaseExecution = null;
 HttpApiReadService? httpApiReadService = null;
+LoyaltyPeriodQuery? loyaltyPeriodQuery = null;
 RemoteDatabaseFixture.RemoteDatabaseCancellationFixture? remoteDatabaseCancellationFixture = null;
 var omniIkLifetime = new OmniIkRuntimeLifetime();
 ProductSettings? productSettings = null;
@@ -93,7 +95,7 @@ try
                 or "--manage-library" or "--source" or "--python" or "--worker" or "--code-root" or "--managed-code-root" or "--code-workspace-root" or "--library-storage"
                 or "--snapshot-fixture" or "--snapshot-fixture-provider-port"
                 or "--repository-catalog" or "--enable-repository-sync" or "--repository-fixture"
-                or "--code-analysis-source" or "--code-analysis-state-copy" or "--remote-database-fixture" or "--openedge-odbc-host" or "--http-api-host" or "--editorial-fixture"
+                or "--code-analysis-source" or "--code-analysis-state-copy" or "--remote-database-fixture" or "--openedge-odbc-host" or "--http-api-host" or "--loyalty-http-demo" or "--editorial-fixture"
                 or "--connector-fixture" or "--enable-code-jobs" or "--points-example-visual-links" or "--code-runtime-observations" or "--code-query-observations" or "--code-analysis-mounts" or "--document-page-evidence" or "--identity" or "--access-policy" or "--business-operations-fixture" or "--business-scope" or "--business-source-age-minutes" or "--bind" or "--bind-port" or "--public-name" or "--allowed-clients" or "--https-certificate" or "--https-certificate-password-env" or "--activity-journal" or "--activity-retention-days" or "--business-package" or "--business-package-root" or "--ui" or "--mcp"
                 or "--web-search" or "--web-search-endpoint" or "--web-search-key-env" or "--web-search-engine-env" or "--web-search-allowed-domains" or "--web-search-excluded-domains" or "--web-search-freshness" or "--web-search-max-results" or "--web-search-libraries"
             && !args[i + 1].StartsWith("--", StringComparison.Ordinal) && options.TryAdd(args[i], args[i + 1]),
@@ -192,6 +194,11 @@ try
     {
         Wire.Require(!federatedMode && !options.ContainsKey("--remote-database-fixture"), "HTTP de lectura no se combina con modo federado o fixtures de bases.");
         httpApiReadService = HttpApiReadService.Open(httpApiConfiguration, profileStateDirectory!);
+    }
+    if (options.TryGetValue("--loyalty-http-demo", out var loyaltyConfiguration))
+    {
+        Wire.Require(httpApiReadService is not null && accessPolicy is not null, "La demostración de periodo requiere --http-api-host e identidad Windows; no hay identidad ni permiso de lectura por defecto.");
+        loyaltyPeriodQuery = LoyaltyPeriodQuery.Open(httpApiReadService, loyaltyConfiguration);
     }
     if (options.TryGetValue("--remote-database-fixture", out var databaseFixture))
     {
@@ -533,6 +540,8 @@ if (editorialMode == "editor")
     EditorialPublicationEndpoints.Map(app, knowledgeWorkspace, profileStateDirectory!, editorialMode, workbench);
 app.MapRemoteDatabaseAdministration(profileStateDirectory!, remoteDatabaseExecution);
 HttpApiReadEndpoints.Map(app, httpApiReadService);
+LoyaltyPeriodEndpoints.Map(app, loyaltyPeriodQuery, http => OperatingSystem.IsWindows() && accessPolicy is not null
+    && RequestIdentity.Principal(http) is { ServiceGrants: null } person && accessPolicy.RoleFor(person, identityLibrarySpace ?? "*") >= AccessRole.Reader ? person.Sid : null);
 if (httpApiReadService is not null) app.Lifetime.ApplicationStopped.Register(httpApiReadService.Dispose);
 var pointsReadiness = PointsExampleEndpoints.MapWithVisual(app, pointsExampleEnabled, pointsVisualEvidence);
 ConnectorEndpoints.Map(app, profileStateDirectory!, workbench, args);

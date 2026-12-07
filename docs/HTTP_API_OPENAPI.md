@@ -2,6 +2,8 @@
 
 Este corte permite descubrir un contrato local, aprobar lecturas concretas y ejecutarlas con parámetros desde **Administración → Conectores → Servicios HTTP de lectura**. Reutiliza el catálogo versionado y `RemoteDataDispatcher`. No necesita inferencia ni entrega herramientas libres al modelo. No habilita ejecución desde Preguntar o MCP.
 
+La [demostración estructurada de puntos por periodo](HTTP_API_PUNTOS_PERIODO.md) es una opción adicional de Preguntar, apagada por defecto, con mapeo del operador y concesiones propias de persona/red/sujeto. No expone las rutas administrativas al lector ni habilita herramientas HTTP generales en Preguntar o MCP.
+
 Es un primer adaptador para servicios HTTP, incluidos los que pudieran estar respaldados por Memgraph. Sin la API real no acredita compatibilidad con su contrato, autenticación o reglas empresariales. Bolt directo requiere otro adaptador. No implica aceptación de F2.
 
 ## Configuración del operador

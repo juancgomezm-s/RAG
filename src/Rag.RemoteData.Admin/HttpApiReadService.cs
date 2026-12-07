@@ -103,6 +103,9 @@ public sealed class HttpApiReadService : IDisposable
         return new { sourceId = id, revision = c.Revision, catalogVersion = c.CatalogVersion, operationId = op.Id, reviewToken = ReviewToken(c, input), method = "GET", path = op.Path, notice = "Revisión sin conexión; confirme Leer para ejecutar esta petición parametrizada." };
     }
     public async Task<HttpApiReadResult> ReadAsync(string id, HttpApiReadInput input, CancellationToken cancellation)
+        => await ReadAuthorizedAsync(id, input, new HashSet<RemoteOperation> { RemoteOperation.DataRead }, cancellation);
+    // Reader-facing adapters must supply the capability obtained from a fresh, server-side scope grant.
+    public async Task<HttpApiReadResult> ReadAuthorizedAsync(string id, HttpApiReadInput input, IReadOnlySet<RemoteOperation> grantedOperations, CancellationToken cancellation)
     {
         var c = Current(id, input);
         OpenApiReadContract.Require(input.ReviewToken is not null && input.ReviewToken == ReviewToken(c, input), "Revise los parámetros antes de ejecutar.");
@@ -110,7 +113,7 @@ public sealed class HttpApiReadService : IDisposable
         var source = Source(id); var key = id + ":" + c.CatalogVersion;
         if (_dispatchers.Count >= 256 && !_dispatchers.ContainsKey(key)) throw new IOException("Límite de catálogos de proceso; reinicie el host en una ventana autorizada.");
         var bundle = _dispatchers.GetOrAdd(key, _ => new(() => CreateBundle(source, c))).Value;
-        var result = await bundle.Dispatcher.ExecuteAsync(bundle.Profile, new HashSet<RemoteOperation> { RemoteOperation.DataRead }, new(op.Id, parameters), cancellation);
+        var result = await bundle.Dispatcher.ExecuteAsync(bundle.Profile, grantedOperations, new(op.Id, parameters), cancellation);
         // Authorization is re-read after transport; an in-flight revoked response is not returned.
         _ = Current(id, input);
         var proof = result.Provenance ?? throw new RemoteDataException(RemoteErrorCode.ProviderFailure, "Falta procedencia.");

@@ -67,3 +67,7 @@
 .ask-web-results { padding-left: 1.4rem; margin: .4rem 0 0; display: grid; gap: .7rem; }
 .ask-web-results a { overflow-wrap: anywhere; }
 .ask-web-results blockquote { margin: .2rem 0; padding: .3rem .6rem; border-left: .2rem solid var(--accent-border); color: var(--muted); overflow-wrap: anywhere; }
+.loyalty-period { margin-top: 1rem; overflow-wrap: anywhere; }
+.loyalty-period summary { cursor: pointer; font-weight: 700; }
+.loyalty-period form { display: grid; gap: .5rem; }
+.loyalty-period input, .loyalty-period select { max-width: 100%; }
