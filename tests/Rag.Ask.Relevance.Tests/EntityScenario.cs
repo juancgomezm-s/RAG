@@ -22,7 +22,7 @@ static class EntityScenario
         Check("one-supported-generated-answer-not-three-passages",result.Answer==Fact&&result.Citations.Count==1&&result.Citations[0].UnitPath=="guide.md");
         Check("synthesis-keeps-authorized-candidates-for-review",mode.Inputs.Any(i=>i.Contains("passages")&&i.Contains("engranaje")&&i.Contains("Neblina")));
         Check("mixed-first-passage-and-other-results-not-promoted-to-support",!result.Answer!.Contains("Nubelia")&&!result.Answer.Contains("99")&&result.Claims is {Count:1}&&result.Claims[0].Quote.Contains(Fact,StringComparison.Ordinal)&&!result.Claims[0].Quote.Contains("Nubelia")&&!result.Claims[0].Quote.Contains("engranaje"));
-        mode.Value="mixed";var mixed=await work.ProductSearchAsync("¿Qué es Luminara?",default);Check("review-excludes-claims-from-mixed-passage-and-other-results",mixed.Answer==Fact&&mixed.Citations.Count==1&&mixed.Claims is {Count:1});mode.Value="working";
+        mode.Value="mixed";var mixed=await work.ProductSearchAsync("Describe Luminara",default);Check("review-excludes-claims-from-mixed-passage-and-other-results",mixed.Answer==Fact&&mixed.Citations.Count==1&&mixed.Claims is {Count:1});var overfull=await work.ProductSearchAsync("¿Qué es Luminara?",default);Check("definition-rejects-overfull-provider-draft",overfull.Answer is null);mode.Value="misbound";var misbound=await work.ProductSearchAsync("¿Qué es Luminara?",default);Check("definition-rejects-wrong-entity-passage",misbound.Answer is null);mode.Value="working";
         Check("raw-source-and-full-evidence-unchanged",work.Evidence(result.Citations[0].ResultId,result.Citations[0].Id,default).View.Text==Source);
         var store=new QuerySessionStore(state){EvidenceVisibility=work.QueryCitationVisibility};var session=store.Create("reader","Own synthetic query");store.BeginTurn(session.Id,"reader",false,new("entity-request-0001","¿Qué es Luminara?",null));var turn=store.FinishTurn(session.Id,"entity-request-0001","Completed",result,null);var preview=turn.Citations[0].Preview!;
         Check("focused-preview-keeps-name-not-previous-or-next-product",preview.Text.StartsWith("LUMINARA®",StringComparison.Ordinal)&&!preview.Text.Contains("NUBELIA")&&!preview.Text.Contains("Cola de otro"));
@@ -51,7 +51,7 @@ static class EntityScenario
         Check("revoked-saved-preview-and-answer-withheld",store.Get(session.Id,"reader",false)!.Turns[0].Withheld);
         File.WriteAllText(Path.Combine(root,"result.json"),Wire.Encode(new{passed=checks.Count,synthetic=true,realModel=false,calls=mode.Calls}));
     }
-    static async Task<(Workspace,LocalWorkbench,Mode,string)> Seed(string root,bool indexed=false)
+    internal static async Task<(Workspace,LocalWorkbench,Mode,string)> Seed(string root,bool indexed=false)
     {
 if(Directory.Exists(root))throw new Exception("Fresh fixture required");
         var source=Path.Combine(root,"input");Directory.CreateDirectory(source);
@@ -70,7 +70,7 @@ if(Directory.Exists(root))throw new Exception("Fresh fixture required");
         var old=await work.ProductSearchAsync("¿Qué es Luminara?",default);File.WriteAllText(Path.Combine(root,"baseline.json"),Wire.Encode(old));
         if(old.Citations.Count!=1)throw new Exception("RED: irrelevant passages are presented beside the sole entity support");
     }
-    sealed class Vectors:IDocumentEmbeddings { public DocumentVectorSpace Space=>EntityScenario.Space;public Task<List<double[]>> EmbedDocumentsAsync(IReadOnlyList<string> t,CancellationToken c)=>Task.FromResult(t.Select(_=>new double[]{1,0}).ToList());public Task<List<double[]>> EmbedQueriesAsync(IReadOnlyList<string> t,CancellationToken c)=>EmbedDocumentsAsync(t,c);public void Dispose(){} }
+    internal sealed class Vectors:IDocumentEmbeddings { public DocumentVectorSpace Space=>EntityScenario.Space;public Task<List<double[]>> EmbedDocumentsAsync(IReadOnlyList<string> t,CancellationToken c)=>Task.FromResult(t.Select(_=>new double[]{1,0}).ToList());public Task<List<double[]>> EmbedQueriesAsync(IReadOnlyList<string> t,CancellationToken c)=>EmbedDocumentsAsync(t,c);public void Dispose(){} }
     sealed class Chat(Mode mode):IDocumentChatTransport
     {
         public Task<T> RunAsync<T>(Func<DocumentChat,CancellationToken,Task<T>> op,CancellationToken c)=>op((instructions,input,schema,ct)=>{
@@ -80,7 +80,7 @@ if(Directory.Exists(root))throw new Exception("Fresh fixture required");
             if(x.TryGetProperty("passages",out var passages)){
                 var p=passages.EnumerateObject().FirstOrDefault(p=>p.Value.GetString()?.Contains(Fact)==true);
                 if(mode.Value=="refusal"||p.Name is null||!x.GetProperty("question").GetString()!.Contains("Luminara",StringComparison.OrdinalIgnoreCase))return Task.FromResult("{\"state\":\"insufficient\",\"claims\":[]}");
-                var proposed=new List<object>{new{text=Fact,citation=p.Name}};
+                var proposed=new List<object>{new{text=Fact,citation=mode.Value=="misbound"?passages.EnumerateObject().First(i=>i.Value.GetString()!.Contains("engranaje")).Name:p.Name}};
                 if(mode.Value=="mixed"){
                     var within=passages.EnumerateObject().First(i=>i.Value.GetString()!.Contains("Nubelia es otro"));
                     var outside=passages.EnumerateObject().First(i=>i.Value.GetString()!.Contains("engranaje"));

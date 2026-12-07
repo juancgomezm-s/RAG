@@ -121,3 +121,34 @@ vectores constantes y síntesis/revisiones controladas, con fallos del protocolo
 Ollama por HttpMessageHandler sin red. Eso acredita integración y render, no calidad
 de un modelo real. `entity-baseline` permite reproducir el problema anterior con
 binarios verificables de la base. Capturas, estados y recibos no entran a Main.
+
+## Definiciones breves con evidencia
+
+El subconjunto nuevo de síntesis reconoce preguntas `Qué es` / `What is` con un
+único término de contenido y su identidad literal dentro de los pasajes autorizados
+enviados al modelo. Produce como máximo una afirmación de 200 caracteres sobre su
+categoría, naturaleza o función. No mezcla ingredientes, cantidades, variantes o
+avisos en una definición. Un aviso por sí solo no demuestra qué es una entidad.
+El pasaje propuesto también debe contener esa identidad antes de las revisiones.
+Sin ese vínculo se conserva la ruta semántica ordinaria; no se afirma ausencia
+global ni se inventan alias. Las consultas compuestas y el modo multi-evidencia
+conservan su contrato anterior. No se promete cubrir todos los idiomas o formas.
+
+Se mantienen presupuesto, contexto, huellas, selección literal y ambas revisiones.
+Las instrucciones tienen una huella nueva; los turnos anteriores no se regeneran
+ni reinterpretan. La definición no recibe ampliaciones posteriores que vuelvan a
+añadir detalles no pedidos. Un borrador fuera del contrato se rechaza, sin truncarlo.
+
+Control opcional con **generación real local ya instalada**, sin iniciar ni bajar
+modelos. Requiere perfil Ollama explícito del operador y un destino nuevo:
+
+```powershell
+dotnet artifacts/bin/Rag.Ask.Relevance.Tests/Release/net10.0/Rag.IntegrationTests.dll native-definitions artifacts/definition-native profiles/generation-local.json
+```
+
+Usa fuente ficticia propia: bebida, mecanismo y documento con sólo aviso.
+Los vectores son constantes para aislar generación; no mide recuperación semántica
+ni acredita una conexión empresarial. La promoción requiere además probar la Web y
+recuperador/proveedor reales en estado aislado. Una respuesta no vacía no basta:
+se comprueban categoría de la fuente, cita, ausencia de datos del producto contiguo
+y abstención sin descripción.
