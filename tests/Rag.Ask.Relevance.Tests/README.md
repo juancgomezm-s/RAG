@@ -126,7 +126,7 @@ binarios verificables de la base. Capturas, estados y recibos no entran a Main.
 
 El subconjunto nuevo de síntesis reconoce preguntas `Qué es` / `What is` con un
 único término de contenido y su identidad literal dentro de los pasajes autorizados
-enviados al modelo. Produce como máximo una afirmación de 200 caracteres sobre su
+enviados al modelo. La selección inicial produce como máximo una afirmación de 200 caracteres sobre su
 categoría, naturaleza o función. No mezcla ingredientes, cantidades, variantes o
 avisos en una definición. Un aviso por sí solo no demuestra qué es una entidad.
 El pasaje propuesto también debe contener esa identidad antes de las revisiones.
@@ -136,8 +136,8 @@ conservan su contrato anterior. No se promete cubrir todos los idiomas o formas.
 
 Se mantienen presupuesto, contexto, huellas, selección literal y ambas revisiones.
 Las instrucciones tienen una huella nueva; los turnos anteriores no se regeneran
-ni reinterpretan. La definición no recibe ampliaciones posteriores que vuelvan a
-añadir detalles no pedidos. Un borrador fuera del contrato se rechaza, sin truncarlo.
+ni reinterpretan. Los detalles adicionales usan la etapa acotada descrita abajo,
+con evidencia y validación propias; no se aplica el refinamiento genérico. Un borrador fuera del contrato se rechaza, sin truncarlo.
 
 Control opcional con **generación real local ya instalada**, sin iniciar ni bajar
 modelos. Requiere perfil Ollama explícito del operador y un destino nuevo:
@@ -152,3 +152,12 @@ ni acredita una conexión empresarial. La promoción requiere además probar la 
 recuperador/proveedor reales en estado aislado. Una respuesta no vacía no basta:
 se comprueban categoría de la fuente, cita, ausencia de datos del producto contiguo
 y abstención sin descripción.
+
+
+## Definición y detalles respaldados
+
+La definición breve conserva su selección/revisión inicial. Una segunda selección acotada puede aportar hasta tres detalles descriptivos distintos desde pasajes autorizados que nombran literalmente la entidad. Cada detalle pasa la revisión literal y el conjunto pasa grounding; si la definición inicial no supera grounding no se publican sólo los detalles. Sin detalles válidos se conserva la definición, sin rellenar una cuota. No se amplía el modo a preguntas múltiples, RUN o datos de negocio. No se modifican fuentes ni historial.
+
+`native-definitions NUEVA_SALIDA PERFIL_LOCAL` contrasta una entidad propia de ensayo tres veces con el modelo local previamente autorizado (no lo arranca ni descarga), componentes/rasgos propios, entidad vecina y fuente sólo con aviso. Sus vectores deterministas aíslan generación; no prueban búsqueda semántica ni aceptación F2. La prueba de guía real se conserva sólo localmente, fuera de Git. El modo añade dos llamadas al modelo para selección/revisión de detalles y, si éstos desplazan la definición, una revalidación aislada adicional con los mismos controles de respaldo y pertinencia, bajo los mismos límites de perfil y cancelación. No acredita exhaustividad de cualquier catálogo o variantes ambiguas.
+
+La selección de definición rechaza determinísticamente la construcción genérica «X es un producto [que…]» (y equivalentes genéricos documentados en inglés/español); no la transforma en una naturaleza específica a partir de ingredientes o avisos. Este filtro es conservador y no prueba entailment; el revisor original sigue sin cambios.

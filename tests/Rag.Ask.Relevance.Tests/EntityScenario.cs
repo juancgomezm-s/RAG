@@ -8,6 +8,7 @@ using Rag.Web;
 static class EntityScenario
 {
     internal sealed class Mode { public string Value="working"; public int Calls; public List<string> Inputs=[]; }
+    const string Detail="Su presentación contiene 20 sobres de ensayo.";
     const string Fact="Luminara es una bebida ficticia de cacao.";
     const string Source="Cola de otro apartado de ensayo.\nNo es una ficha del producto consultado.\nLUMINARA®\nLuminara es una bebida ficticia de cacao.\nSu\npresentación\ncontiene\n20 sobres\nde ensayo.\n- Uso: demostración\n- Origen: laboratorio\n\nNUBELIA®\nNubelia es otro producto ficticio y contiene 99 tabletas.\n";
     static readonly DocumentVectorSpace Space=new("synthetic-entity-support","fixture-1",2);
@@ -22,7 +23,8 @@ static class EntityScenario
         Check("one-supported-generated-answer-not-three-passages",result.Answer==Fact&&result.Citations.Count==1&&result.Citations[0].UnitPath=="guide.md");
         Check("synthesis-keeps-authorized-candidates-for-review",mode.Inputs.Any(i=>i.Contains("passages")&&i.Contains("engranaje")&&i.Contains("Neblina")));
         Check("mixed-first-passage-and-other-results-not-promoted-to-support",!result.Answer!.Contains("Nubelia")&&!result.Answer.Contains("99")&&result.Claims is {Count:1}&&result.Claims[0].Quote.Contains(Fact,StringComparison.Ordinal)&&!result.Claims[0].Quote.Contains("Nubelia")&&!result.Claims[0].Quote.Contains("engranaje"));
-        mode.Value="mixed";var mixed=await work.ProductSearchAsync("Describe Luminara",default);Check("review-excludes-claims-from-mixed-passage-and-other-results",mixed.Answer==Fact&&mixed.Citations.Count==1&&mixed.Claims is {Count:1});var overfull=await work.ProductSearchAsync("¿Qué es Luminara?",default);Check("definition-rejects-overfull-provider-draft",overfull.Answer is null);mode.Value="misbound";var misbound=await work.ProductSearchAsync("¿Qué es Luminara?",default);Check("definition-rejects-wrong-entity-passage",misbound.Answer is null);mode.Value="working";
+        mode.Value="mixed";var mixed=await work.ProductSearchAsync("Describe Luminara",default);Check("review-excludes-claims-from-mixed-passage-and-other-results",mixed.Answer==Fact&&mixed.Citations.Count==1&&mixed.Claims is {Count:1});mode.Value="overfull";var overfull=await work.ProductSearchAsync("¿Qué es Luminara?",default);Check("definition-rejects-overfull-provider-draft",overfull.Answer is null);mode.Value="misbound";var misbound=await work.ProductSearchAsync("¿Qué es Luminara?",default);Check("definition-rejects-wrong-entity-passage",misbound.Answer is null);mode.Value="generic";var beforeGeneric=mode.Calls;var generic=await work.ProductSearchAsync("¿Qué es Luminara?",default);Check("generic-notice-is-rejected-before-detail-selection",generic.Answer is null&&mode.Calls==beforeGeneric+1);mode.Value="details";var detailed=await work.ProductSearchAsync("¿Qué es Luminara?",default);Check("definition-keeps-independent-detail-with-own-literal-quote",detailed.Claims is {Count:2}&&detailed.Answer!.Contains(Detail)&&detailed.Claims.Any(c=>c.Quote.Contains(Detail)));
+        mode.Value="dropcategory";var restored=await work.ProductSearchAsync("¿Qué es Luminara?",default);Check("details-cannot-displace-independently-grounded-definition",restored.Answer==Fact&&restored.Claims is {Count:1});mode.Value="badquote";var corrupt=await work.ProductSearchAsync("¿Qué es Luminara?",default);Check("invalid-details-review-preserves-only-verified-definition",corrupt.Claims is {Count:1}&&!corrupt.Answer!.Contains("20"));mode.Value="working";
         Check("raw-source-and-full-evidence-unchanged",work.Evidence(result.Citations[0].ResultId,result.Citations[0].Id,default).View.Text==Source);
         var store=new QuerySessionStore(state){EvidenceVisibility=work.QueryCitationVisibility};var session=store.Create("reader","Own synthetic query");store.BeginTurn(session.Id,"reader",false,new("entity-request-0001","¿Qué es Luminara?",null));var turn=store.FinishTurn(session.Id,"entity-request-0001","Completed",result,null);var preview=turn.Citations[0].Preview!;
         Check("focused-preview-keeps-name-not-previous-or-next-product",preview.Text.StartsWith("LUMINARA®",StringComparison.Ordinal)&&!preview.Text.Contains("NUBELIA")&&!preview.Text.Contains("Cola de otro"));
@@ -80,20 +82,24 @@ if(Directory.Exists(root))throw new Exception("Fresh fixture required");
             if(x.TryGetProperty("passages",out var passages)){
                 var p=passages.EnumerateObject().FirstOrDefault(p=>p.Value.GetString()?.Contains(Fact)==true);
                 if(mode.Value=="refusal"||p.Name is null||!x.GetProperty("question").GetString()!.Contains("Luminara",StringComparison.OrdinalIgnoreCase))return Task.FromResult("{\"state\":\"insufficient\",\"claims\":[]}");
-                var proposed=new List<object>{new{text=Fact,citation=mode.Value=="misbound"?passages.EnumerateObject().First(i=>i.Value.GetString()!.Contains("engranaje")).Name:p.Name}};
-                if(mode.Value=="mixed"){
+                var proposed=new List<object>{new{text=mode.Value=="generic"?"Luminara es un producto que no es un medicamento.":Fact,citation=mode.Value=="misbound"?passages.EnumerateObject().First(i=>i.Value.GetString()!.Contains("engranaje")).Name:p.Name}};
+                if(x.TryGetProperty("definition",out _)){proposed.Clear();if(mode.Value is "details" or "badquote" or "dropcategory")proposed.Add(new{text=Detail,citation=p.Name});return Task.FromResult(Wire.Encode(new{state=proposed.Count>0?"partial":"insufficient",claims=proposed}));}
+                if(mode.Value is "mixed" or "overfull"){
                     var within=passages.EnumerateObject().First(i=>i.Value.GetString()!.Contains("Nubelia es otro"));
                     var outside=passages.EnumerateObject().First(i=>i.Value.GetString()!.Contains("engranaje"));
                     proposed.Add(new{text="Nubelia es otro producto ficticio y contiene 99 tabletas.",citation=within.Name});
                     proposed.Add(new{text="El engranaje es un mecanismo ficticio.",citation=outside.Name});
                 }
+                if(mode.Value=="overfull"){proposed.Add(new{text=Fact,citation=p.Name});proposed.Add(new{text=Fact,citation=p.Name});}
                 return Task.FromResult(Wire.Encode(new{state="answered",claims=proposed}));
             }
             if(x.TryGetProperty("claims",out var claims)){
-                var list=claims.EnumerateArray().Where(i=>i.GetProperty("text").GetString()==Fact).ToList();
+                var list=claims.EnumerateArray().Where(i=>(i.GetProperty("text").GetString()==Fact || i.GetProperty("text").GetString()==Detail)).ToList();
+                if(mode.Value=="dropcategory"&&list.Count>1&&schema.GetProperty("properties").TryGetProperty("relevant",out _))return Task.FromResult(Wire.Encode(new{supported=new[]{2},relevant=new[]{2},complete=false}));
                 if(schema.GetProperty("properties").TryGetProperty("relevant",out _))return Task.FromResult(Wire.Encode(new{supported=list.Select(i=>i.GetProperty("id").GetInt32()),relevant=list.Select(i=>i.GetProperty("id").GetInt32()),complete=list.Count>0}));
+                if(mode.Value=="badquote"&&list.Any(i=>i.GetProperty("text").GetString()==Detail))return Task.FromResult("{\"supported\":[{\"id\":1,\"evidence\":\"Presentación de veinte sobres.\"}],\"coverage\":\"complete\"}");
                 var objects=schema.GetProperty("properties").GetProperty("supported").GetProperty("items").GetProperty("type").GetString()=="object";
-                return Task.FromResult(objects?Wire.Encode(new{supported=list.Select(i=>new{id=i.GetProperty("id").GetInt32(),evidence=i.GetProperty("whole").GetBoolean()?"":Fact}),coverage=list.Count>0?"complete":"none"}):Wire.Encode(new{supported=list.Select(i=>i.GetProperty("id").GetInt32()),coverage=list.Count>0?"complete":"none"}));
+                return Task.FromResult(objects?Wire.Encode(new{supported=list.Select(i=>new{id=i.GetProperty("id").GetInt32(),evidence=i.GetProperty("whole").GetBoolean()?"":i.GetProperty("text").GetString()==Detail?(mode.Value=="badquote"?"Presentación de veinte sobres.":Detail):Fact}),coverage=list.Count>0?"complete":"none"}):Wire.Encode(new{supported=list.Select(i=>i.GetProperty("id").GetInt32()),coverage=list.Count>0?"complete":"none"}));
             }
             return Task.FromResult("{\"state\":\"insufficient\",\"claims\":[]}");
         },c);

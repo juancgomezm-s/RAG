@@ -15,7 +15,7 @@ internal static class NativeDefinitionCases
         var root = Path.GetFullPath(args[1]);
         var (workspace, work, _, _) = await EntityScenario.Seed(root);
         typeof(LocalWorkbench).GetField("_generator", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(work,
-            new DocumentGenerationConfiguration(style => new OllamaDocumentGeneration(profile, style: style),
+            new DocumentGenerationConfiguration(style => new OllamaDocumentGeneration(profile, new Capture(root), style: style),
                 () => new("ollama", profile.Model, profile.Digest, "Explicit local test profile")));
         var checks = new List<object>();
         void Check(string name, bool pass)
@@ -30,9 +30,23 @@ internal static class NativeDefinitionCases
         Check("definition-not-merely-a-warning", beverage.Answer is { } text
             && text.Contains("bebida", StringComparison.OrdinalIgnoreCase) && text.Contains("cacao", StringComparison.OrdinalIgnoreCase));
         Check("mixed-product-details-not-imported", beverage.Answer is { } simple
-            && !simple.Any(char.IsDigit) && !simple.Contains("Nubelia", StringComparison.OrdinalIgnoreCase));
-        Check("definition-has-reviewed-source", beverage.Claims is { Count: 1 } && beverage.Citations.Count == 1
+            && !simple.Contains("99", StringComparison.Ordinal) && !simple.Contains("Nubelia", StringComparison.OrdinalIgnoreCase));
+        Check("definition-has-reviewed-source", beverage.Claims is { Count: >= 2 and <= 4 } && beverage.Citations.Count == 1
             && beverage.Citations[0].UnitPath == "guide.md");
+        Check("distinct-source-detail-not-truncated-to-category", beverage.Answer is { } description
+            && (description.Contains("20 sobres", StringComparison.OrdinalIgnoreCase)
+                || description.Contains("demostración", StringComparison.OrdinalIgnoreCase)
+                || description.Contains("laboratorio", StringComparison.OrdinalIgnoreCase)));
+        for (var repeat = 0; repeat < 2; repeat++)
+        {
+            var again = await work.ProductSearchAsync("¿Qué es Luminara?", default);
+            File.WriteAllText(Path.Combine(root, $"repeat-{repeat}.json"), Wire.Encode(again));
+            Check($"repeat-{repeat}-category-plus-distinct-own-detail", again.Answer is { } answer
+                && answer.Contains("bebida", StringComparison.OrdinalIgnoreCase)
+                && (answer.Contains("20 sobres", StringComparison.OrdinalIgnoreCase) || answer.Contains("demostración", StringComparison.OrdinalIgnoreCase) || answer.Contains("laboratorio", StringComparison.OrdinalIgnoreCase))
+                && !answer.Contains("99", StringComparison.Ordinal) && !answer.Contains("Nubelia", StringComparison.OrdinalIgnoreCase)
+                && again.Claims is {Count: >=2 and <=4});
+        }
         var mechanism = await work.ProductSearchAsync("¿Qué es el engranaje?", default);
         File.WriteAllText(Path.Combine(root, "mechanism.json"), Wire.Encode(mechanism));
         Check("another-category-and-entity", mechanism.Answer is { } other
@@ -50,5 +64,25 @@ internal static class NativeDefinitionCases
             deterministicFixtureEmbeddings = true, model = profile.Model, digest = profile.Digest,
             maxOutputTokens = profile.MaxOutputTokens, productionOrSemanticRetrievalProof = false
         }));
+    }
+
+    private sealed class Capture(string root) : DelegatingHandler(new HttpClientHandler {AllowAutoRedirect=false})
+    {
+        private int _call;
+        private readonly string _session=Guid.NewGuid().ToString("N");
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancellation)
+        {
+            if(request.RequestUri is not {IsLoopback:true})throw new Exception("Explicit local fixture provider required");
+            var call=Interlocked.Increment(ref _call);
+            if(request.RequestUri.AbsolutePath=="/api/chat"&&request.Content is not null)
+                File.WriteAllText(Path.Combine(root,$"chat-{_session}-{call}-request.json"),await request.Content.ReadAsStringAsync(cancellation));
+            var response=await base.SendAsync(request,cancellation);
+            if(request.RequestUri.AbsolutePath=="/api/chat")
+            {
+                await response.Content.LoadIntoBufferAsync(cancellation);
+                File.WriteAllText(Path.Combine(root,$"chat-{_session}-{call}-response.json"),await response.Content.ReadAsStringAsync(cancellation));
+            }
+            return response;
+        }
     }
 }
