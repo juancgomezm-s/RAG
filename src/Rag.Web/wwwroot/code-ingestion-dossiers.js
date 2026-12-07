@@ -10,13 +10,45 @@ async function showCodeIngestionDossiers(host,params,revision,signal){
   status.textContent=catalog.total?`${catalog.items.length}/${catalog.total} expedientes conservados.${catalog.truncated?" Catálogo limitado a 100; no representa cobertura completa.":""}`:"No generado: no hay expediente conservado para esta revisión. No significa que no existan reglas.";
   for(const item of catalog.items){const row=element("article",null,"code-card");row.append(element("p",`${labels[item.state]??"Estado no reconocido"} · ${item.id}`),codeButton("Abrir expediente",async()=>{
    const request=++serial;detail.replaceChildren();try{const d=await api(url("/"+encodeURIComponent(item.id),{profileId:catalog.profileId}),{signal});if(signal.aborted||request!==serial)return;
-    if(d.id!==item.id||d.snapshotId!==revision.id||d.profileId!==catalog.profileId||d.generation!==revision.generation||d.version!=="rule-candidate-ingestion/1"||!labels[d.state])throw Error("Expediente ajeno, obsoleto o incompatible.");
+    if(d.id!==item.id||d.snapshotId!==revision.id||d.profileId!==catalog.profileId||d.generation!==revision.generation||!["rule-candidate-ingestion/1","rule-candidate-ingestion/2"].includes(d.version)||!labels[d.state])throw Error("Expediente ajeno, obsoleto o incompatible.");
     detail.append(element("h4",labels[d.state]),element("p",`Contrato ${d.version}; revisión ${d.snapshotId}; perfil ${d.profileId}.`),element("p",(d.reasons??[]).join(", ")));
     if(!d.report){detail.append(element("p","Sin reporte de candidatos conservado; no interpretar como vacío válido."));return;}
     detail.append(element("p",d.report.scopeStatement),element("p",`Reporte ${d.report.version}; candidatos ${d.report.candidates.length}.`));
+    if(d.version==="rule-candidate-ingestion/2")renderRuleEffectPropagation(detail,d,cite);
+    else detail.append(element("p","Expediente histórico v1: no acredita propagación por cambios ni punto fijo."));
     for(const c of d.report.candidates){const card=element("article",null,"code-card");card.append(element("h4",c.unitPath),element("p",`Estado candidato: ${c.state}; guardas textuales: ${c.guards.length}.`));
      for(const [name,fact] of [["Condición",c.condition],["Acción",c.action]]){card.append(element("p",`${name} · ${fact.state}: ${fact.summary??"Desconocido"}`));for(const citation of fact.citations){card.append(element("pre",citation.text??"Texto no conservado"));cite(citation,card);}}detail.append(card);}
    }catch(e){if(!signal.aborted&&request===serial){detail.replaceChildren();detail.append(element("p",e.message));}}
   },false));list.append(row);}
  }catch(e){if(!signal.aborted)status.textContent=e.message;}
+}
+
+function renderRuleEffectPropagation(host,d,cite){
+ const p=d.effectPropagation;
+ if(!p||p.version!=="rule-guarded-effects/1"||p.snapshotId!==d.snapshotId||p.profileId!==d.profileId||p.generation!==d.generation||p.candidateReportId!==d.report.id)throw Error("Propagación de otro contrato/revisión/perfil.");
+ const panel=element("section",null,"code-effect-propagation"),states={ConvergedInScope:"Punto fijo del dominio acotado",Partial:"Propagación parcial",Cancelled:"Propagación cancelada"};
+ if(!states[p.state]||p.converged!==(p.state==="ConvergedInScope"))throw Error("Estado de propagación incompatible.");
+ panel.append(element("h4",states[p.state]),element("p",p.scopeStatement),element("p",`Pasos ${p.steps}; transferencias examinadas ${p.transfers}; reprocesamientos ${p.revisits}; hechos ${p.facts.length}; contextos ${p.arrivals.length}.`),element("p",p.stopReasons.join(", ")));
+ const arrivals=new Map(p.arrivals.map(a=>[a.id,a])),facts=new Map(p.facts.map(f=>[f.id,f])),hops=new Map(p.hops.map(h=>[h.edgeId,h]));
+ let shownContexts=0,shownCitations=0;
+ for(const u of p.units.slice(0,50)){
+  const box=element("details",null,"code-effect-unit");box.dataset.unit=u.unitPath;
+  box.append(element("summary",`${u.unitPath} · ${u.arrivalIds.length} contextos potenciales; procesado ${u.processed} veces`));
+  for(const id of u.arrivalIds.slice(0,50)){
+   if(shownContexts>=100)break;shownContexts++;
+   const arrival=arrivals.get(id),fact=facts.get(arrival?.factId);if(!arrival||!fact||arrival.unitPath!==u.unitPath)throw Error("Contexto sin procedencia.");
+   const row=element("article",null,"code-card");row.append(element("h5",`Asignación con guarda en ${fact.unitPath}: ${fact.target}`),element("p","Posible contexto de llamada; no es una escritura atribuida a esta unidad ni prueba de ejecución o del valor."));
+   const chain=[];let current=arrival;const seen=new Set();
+   while(current&&chain.length<64){if(seen.has(current.id))throw Error("Ciclo en comprobantes de propagación.");seen.add(current.id);const hop=hops.get(current.viaEdgeId),parent=current.parentArrivalId?arrivals.get(current.parentArrivalId):null;
+    if(!hop||hop.to!==current.unitPath||hop.from!==(parent?.unitPath??fact.unitPath)||current.parentArrivalId&&!parent)throw Error("Salto de procedencia inconsistente.");chain.unshift(hop);current=parent;}
+   row.append(element("p",`Camino candidato: ${chain.length?chain[0].from:fact.unitPath} → ${chain.map(h=>h.to).join(" → ")}`));
+   if(current)row.append(element("p","Camino limitado a 64 saltos en esta vista; el expediente conserva los comprobantes completos."));
+   const citations=[...fact.condition.citations,...fact.action.citations,fact.schemaCitation,...chain.map(h=>h.citation)],unique=new Map(citations.map(c=>[c.evidenceId,c]));
+   for(const c of unique.values()){if(shownCitations>=200)break;shownCitations++;row.append(element("p",c.unitPath),element("pre",c.text??"Texto original no conservado: contexto parcial, no confirmado."));cite(c,row);}box.append(row);
+  }
+  if(u.arrivalIds.length>50)box.append(element("p",`Vista limitada a 50 de ${u.arrivalIds.length} contextos; no representa ausencia de los demás.`));
+  panel.append(box);
+ }
+ if(p.units.length>50)panel.append(element("p",`Vista limitada a 50 de ${p.units.length} unidades.`));
+ if(shownContexts>=100||shownCitations>=200)panel.append(element("p","Vista limitada a 100 contextos y 200 citas en total; el expediente conserva el resto. No significa ausencia ni modifica la convergencia."));host.append(panel);
 }
