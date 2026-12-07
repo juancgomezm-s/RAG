@@ -58,14 +58,14 @@ internal sealed partial class LocalWorkbench
             throw new InvalidOperationException("La consulta de fidelización usa su fuente de datos en Preguntar; no se envía a inferencia documental.");
         var mode = AutoMode();
         if (mode == "lexical") return SelectQuestionWalkthrough(question,
-            await SearchWithSourcePagesAsync(new SearchInput(question, mode, null), token), token);
+            await SearchWithSourcePagesAsync(new SearchInput(question, mode, null) { ProductSupport = true }, token), token);
         SearchResult result;
         try
         {
-            result = await SearchWithSourcePagesAsync(new SearchInput(question, mode, null), token);
+            result = await SearchWithSourcePagesAsync(new SearchInput(question, mode, null) { ProductSupport = true }, token);
             if (mode != "synthesis" || !string.IsNullOrWhiteSpace(result.Answer)) return SelectQuestionWalkthrough(question,result,token);
-            var passages = await SearchWithSourcePagesAsync(new SearchInput(question, "hybrid", null), token);
-            result = passages with { Status = passages.Citations.Count > 0 ? ProductAnswer.NoAnswerStatus : passages.Status, Message = result.Message };
+            var passages = await SearchWithSourcePagesAsync(new SearchInput(question, "hybrid", null) { ProductSupport = true }, token);
+            result = passages with { Status = passages.Citations.Count > 0 ? ProductAnswer.NoAnswerStatus : passages.Status, Message = result.Message, Reason = result.Reason };
         }
         catch (Exception error) when (error is InvalidOperationException or HttpRequestException
             || error is OperationCanceledException && !token.IsCancellationRequested)
@@ -73,11 +73,20 @@ internal sealed partial class LocalWorkbench
             token.ThrowIfCancellationRequested();
             // A fresh lexical retrieval still checks the current publication, ACL, bytes and page bindings.
             // Its errors propagate. Never turn an unverified model response into an answer.
-            var passages = await SearchWithSourcePagesAsync(new SearchInput(question, "lexical", null), token);
+            var passages = await SearchWithSourcePagesAsync(new SearchInput(question, "lexical", null) { ProductSupport = true }, token);
+            var diagnostic = error is DocumentInferenceException failure ? failure.Code switch
+            {
+                "ProviderUnavailable" => "El proveedor local no responde; el administrador debe comprobar el motor configurado. ",
+                "ProviderTimeout" => "El proveedor agotó su tiempo de respuesta; intenta de nuevo o pide al administrador revisar su disponibilidad. ",
+                "ModelIdentityRejected" => "No se verificó el modelo y la huella configurados; el administrador debe revisar el perfil. ",
+                "ProviderAccessRejected" => "El proveedor rechazó el acceso; el administrador debe revisar su autorización. ",
+                "GenerationRejected" => "El modelo devolvió una respuesta incompleta o no admitida; no se presenta como respuesta. ",
+                _ => "El proveedor devolvió una respuesta no válida; el administrador debe revisar su diagnóstico. "
+            } : "El administrador debe revisar el diagnóstico de recuperación, contexto y proveedor. ";
             result = passages with { Status = "EvidenceOnly", Answer = null, Claims = null, Reason = "InferenceUnavailable",
                 Message = passages.Citations.Count > 0 || passages.SourcePage?.Citation is not null
-                    ? "No se pudo redactar una respuesta. Se muestran los pasajes verificados, sin respuesta generada."
-                    : "No se pudo redactar una respuesta y no se recuperaron pasajes verificables. Intenta de nuevo cuando el motor esté disponible." };
+                    ? "No se pudo redactar una respuesta. " + diagnostic + "Se muestran los pasajes verificados, sin respuesta generada."
+                    : "No se pudo redactar una respuesta y no se recuperaron pasajes verificables. " + diagnostic };
         }
         return SelectQuestionWalkthrough(question,result,token);
     }

@@ -4,7 +4,7 @@
 function describeTurn(turn, options) {
   const generation = Boolean(options && options.generation);
   const citations = (turn.citations || []).map((c, i) => ({
-    n: i + 1, document: c.unitPath, unitPath: c.unitPath, page: c.page ?? null, sourcePage: c.sourcePage, quote: c.text || "", resultId: c.resultId, id: c.id, withheld: Boolean(c.withheld),sourceSha256:c.sourceSha256,contentVersionId:c.contentVersionId,walkthrough:Boolean(c.walkthrough),queryWordMatch:c.queryWordMatch
+    n: i + 1, document: c.unitPath, unitPath: c.unitPath, page: c.page ?? null, sourcePage: c.sourcePage, quote: previewPassage(c), resultId: c.resultId, id: c.id, withheld: Boolean(c.withheld),sourceSha256:c.sourceSha256,contentVersionId:c.contentVersionId,walkthrough:Boolean(c.walkthrough),queryWordMatch:c.queryWordMatch
   }));
   const done = describeDocuments(turn, generation, citations);
   done.web = describeWeb(turn.web);
@@ -13,6 +13,28 @@ function describeTurn(turn, options) {
     done.title = "No encontré esto en tus documentos. Esto es lo que encontré en la web:";
   }
   return done;
+}
+
+// Display only. The evidence expander always fetches the complete, unchanged source.
+function previewPassage(c) {
+  if (c.withheld) return "";
+  const raw = c.preview?.text ?? c.text ?? "";
+  if (!/\.(?:pdf|md|markdown)$/i.test(c.unitPath || c.document || "")) return raw;
+  const blocks = []; let paragraph = "", fenced = false;
+  const flush = () => { if (paragraph) { blocks.push(paragraph); paragraph = ""; } };
+  for (const line of raw.replace(/\r\n?/g, "\n").split("\n")) {
+    const s = line.trim();
+    if (s.startsWith("```")) { flush(); fenced = !fenced; blocks.push(line); continue; }
+    if (fenced) { blocks.push(line); continue; }
+    if (!s) { flush(); if (blocks.at(-1) !== "") blocks.push(""); continue; }
+    const structural = /^(?:#{1,6}\s|[-*+•]\s|\d+[.)]\s|>|\|)/u.test(s)
+      || /^[\p{Lu}\p{N}][\p{Lu}\p{N}\s®™()/-]{2,80}$/u.test(s);
+    if (structural) { flush(); blocks.push(s); }
+    else paragraph += (paragraph ? " " : "") + s;
+  }
+  flush();
+  const text = blocks.join("\n").trim();
+  return (c.preview?.prefixOmitted ? "… " : "") + text + (c.preview?.suffixOmitted || !c.preview && raw.length >= 600 ? " …" : "");
 }
 
 /** F8-W: resultados web del turno, siempre aparte de las fuentes documentales. Nunca se presentan como respuesta. */
@@ -45,7 +67,7 @@ function describeDocuments(turn, generation, citations) {
   if (citations.length > 0) {
     if(citations.every(c=>c.walkthrough))return {state:"passages",title:"Recorrido",answer:null,citations};
     const title = turn.status === "EvidenceOnly" || turn.status === "PartialMatches" ? turn.message || "Pasajes verificados, sin respuesta generada." : turn.status === "NoAnswer"
-      ? "No hay evidencia suficiente para redactar una respuesta segura. Estos son los pasajes más cercanos."
+      ? turn.message || "No hay evidencia suficiente para redactar una respuesta segura. Estos son los pasajes más cercanos."
       : generation ? "Estos son los pasajes más relevantes." : "Pasajes encontrados en los documentos.";
     return { state: "passages", title, answer: null, citations };
   }
@@ -59,4 +81,4 @@ function citationPlace(citation) {
   return citation.page ? `${name}, página ${citation.page}` : name;
 }
 
-if (typeof module !== "undefined") module.exports = { describeTurn, describeWeb, safeUrl, citationPlace };
+if (typeof module !== "undefined") module.exports = { describeTurn, describeWeb, safeUrl, citationPlace, previewPassage };

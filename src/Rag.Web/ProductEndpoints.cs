@@ -40,6 +40,7 @@ internal static class ProductAnswer
         var citations = result.Citations.Select((c, i) => new
         {
             n = i + 1, document = c.UnitPath, page = c.Page,
+            preview = PassagePreviews.Create(c.Text, string.Join(' ', result.RetrievalTrace?.Hybrid?.Terms ?? result.RetrievalTrace?.Lexical?.Terms ?? []), c.UnitPath),
             quote = c.Text.Length > 600 ? c.Text[..600] + "…" : c.Text,
             resultId = c.ResultId, citationId = c.Id, queryWordMatch = c.QueryWordMatch
         }).ToList();
@@ -56,7 +57,7 @@ internal static class ProductAnswer
             "answer" => "Respuesta",
             "partial" => "Respuesta parcial: los documentos solo cubren parte de la pregunta.",
             "passages" when result.Status is "PartialMatches" or "EvidenceOnly" => result.Message,
-            "passages" when result.Status == NoAnswerStatus => "No hay evidencia suficiente para redactar una respuesta segura. Estos son los pasajes más cercanos.",
+            "passages" when result.Status == NoAnswerStatus => result.Message,
             "passages" when generation => "Estos son los pasajes más relevantes.",
             "passages" => "Pasajes encontrados en los documentos.",
             _ => "No encontré información sobre esto en los documentos que puedes consultar."

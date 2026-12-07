@@ -55,13 +55,13 @@ internal sealed class OllamaLocalClient : IDisposable
             return result;
         }
         catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
-        { throw new InvalidOperationException($"Se agotó el tiempo de la operación de {_operation}."); }
+        { throw new DocumentInferenceException("ProviderTimeout",_operation,$"Se agotó el tiempo de la operación de {_operation}."); }
         catch (HttpRequestException)
-        { throw new InvalidOperationException($"No se pudo completar la solicitud al proveedor local de {_operation}."); }
+        { throw new DocumentInferenceException("ProviderUnavailable",_operation,$"No se pudo completar la solicitud al proveedor local de {_operation}."); }
         catch (IOException ex) when (ex is not WorkspaceWriteException)
         { throw new InvalidOperationException($"No se pudo leer la respuesta del proveedor de {_operation}."); }
         catch (JsonException)
-        { throw new InvalidOperationException($"Respuesta JSON inválida del proveedor de {_operation}."); }
+        { throw new DocumentInferenceException("InvalidProviderResponse",_operation,$"Respuesta JSON inválida del proveedor de {_operation}."); }
     }
 
     private async Task RequireModelAsync(CancellationToken token)
@@ -69,15 +69,17 @@ internal sealed class OllamaLocalClient : IDisposable
         using var request = new HttpRequestMessage(HttpMethod.Get, "api/tags");
         var reply = await SendAsync<ModelList>(request, token).ConfigureAwait(false);
         var matches = reply.Models?.Where(m => m?.Model == _model).ToList();
-        Wire.Require(matches is { Count: 1 } && matches[0].Digest == _digest
-            && string.IsNullOrEmpty(matches[0].RemoteModel) && string.IsNullOrEmpty(matches[0].RemoteHost),
-            "El proveedor no declara un modelo local único con la huella fijada.");
+        if (!(matches is { Count: 1 } && matches[0].Digest == _digest
+            && string.IsNullOrEmpty(matches[0].RemoteModel) && string.IsNullOrEmpty(matches[0].RemoteHost)))
+            throw new DocumentInferenceException("ModelIdentityRejected",_operation,"El proveedor no declara un modelo local único con la huella fijada.");
     }
 
     internal async Task<T> SendAsync<T>(HttpRequestMessage request, CancellationToken token) where T : class
     {
         using var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
-        Wire.Require(response.IsSuccessStatusCode, $"El proveedor de {_operation} devolvió HTTP {(int)response.StatusCode}.");
+        if (!response.IsSuccessStatusCode)
+            throw new DocumentInferenceException(response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden ? "ProviderAccessRejected" : "ProviderHttpError",
+                _operation,$"El proveedor de {_operation} devolvió HTTP {(int)response.StatusCode}.");
         Wire.Require(response.Content.Headers.ContentLength is null or <= MaxResponseBytes, $"Respuesta de {_operation} fuera de presupuesto.");
         using var stream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
         using var body = new MemoryStream();

@@ -364,6 +364,11 @@ public sealed partial class Workspace
                 Score: RankContribution(lexicalRank) + RankContribution(vectorRank));
         }).OrderByDescending(x => x.Score).ThenBy(x => x.Hit.VersionId, StringComparer.Ordinal)
             .ThenBy(x => x.Hit.UnitPath, StringComparer.Ordinal).ThenBy(x => x.Hit.Number).ToList();
+        if (spec.PreferredLexicalTerm is { } preferred)
+        {
+            var ids=lexicalWindow.Where(h=>h.MatchedTerms.Contains(preferred,StringComparer.OrdinalIgnoreCase)).Select(h=>h.SegmentId).ToHashSet(StringComparer.Ordinal);
+            if(ids.Count>0)ranked=ranked.Where(x=>ids.Contains(x.Hit.SegmentId)).ToList();
+        }
         var top = ranked.Take(spec.TopK).ToList();
         var bundles = store.ReadVersions(top.Select(x => x.Hit.VersionId), cancellation);
         var state = LibraryIndexState(bundles.Values);

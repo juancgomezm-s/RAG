@@ -51,6 +51,12 @@ public sealed partial class Workspace
         DocumentHybridReport search, DocumentHybridContextSpec spec, CancellationToken cancellation)
     {
         var lexicalTerms = search.Lexical.ToDictionary(h => h.SegmentId, h => h.MatchedTerms, StringComparer.Ordinal);
+        if (spec.Search.PreferredLexicalTerm is { } term)
+        {
+            Wire.Require(spec.NeighborRadius == 0 && !spec.ExpandDocxTableRows
+                && DocumentQuerySupport.SingleContentTerm(search.Query) is { } single
+                && single.Equals(term, StringComparison.OrdinalIgnoreCase), "Preferencia de soporte incompatible con la pregunta o el contexto.");
+        }
         var anchors = search.Hits.Select(h => new DocumentContextAnchor(h.Rank, h.CorpusResultId, h.ResourceId, h.Segment.Id,
             lexicalTerms.GetValueOrDefault(h.Segment.Id) ?? [])).ToList();
         var context = DocumentContextProjection.Assemble(state, scope, search.Corpora, search.Terms, search.TotalCandidates,
@@ -149,6 +155,8 @@ public sealed partial class Workspace
     private static void ValidateHybridOptions(DocumentHybridSearchSpec spec)
     {
         Wire.Require(spec is not null && Enum.IsDefined(spec.Mode), "Modo de recuperación híbrida inválido.");
+        Wire.Require(spec.PreferredLexicalTerm is null || DocumentQuerySupport.SingleContentTerm(spec.Query) is { } term
+            && term.Equals(spec.PreferredLexicalTerm,StringComparison.OrdinalIgnoreCase), "Preferencia de soporte ajena a la pregunta.");
         Wire.Require(spec.LexicalWindow is >= 1 and <= 50 && spec.VectorWindow is >= 1 and <= 50
             && double.IsFinite(spec.MinCosine) && spec.MinCosine is >= -1 and <= 1, "Ventana o umbral de similitud fuera de rango.");
     }
@@ -236,6 +244,11 @@ public sealed partial class Workspace
                 Score: RankContribution(lexicalRank) + RankContribution(vectorRank));
         }).OrderByDescending(x => x.Score).ThenBy(x => x.Item.SourceId, StringComparer.Ordinal)
             .ThenBy(x => x.Item.UnitPath, StringComparer.Ordinal).ThenBy(x => x.Item.Segment.Number).ToList();
+        if (spec.PreferredLexicalTerm is { } preferred)
+        {
+            var ids=lexicalWindow.Where(h=>h.MatchedTerms.Contains(preferred,StringComparer.OrdinalIgnoreCase)).Select(h=>h.SegmentId).ToHashSet(StringComparer.Ordinal);
+            if(ids.Count>0)ranked=ranked.Where(x=>ids.Contains(x.Item.Segment.Id)).ToList();
+        }
         var hits = ranked.Take(spec.TopK).Select((x, i) => new DocumentHybridHit(i + 1, x.Item.CorpusResultId,
             x.Item.ResourceId, x.Item.UnitPath, x.Item.Segment, state.Evidence[x.Item.Segment.EvidenceId],
             x.LexicalRank, x.VectorRank, spec.Mode == DocumentHybridMode.Hybrid ? x.Score : null)).ToList();

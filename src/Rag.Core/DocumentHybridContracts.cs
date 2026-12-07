@@ -12,6 +12,8 @@ public sealed record DocumentHybridSearchSpec(string Query, DocumentHybridMode M
     double MinCosine = 0)
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? PreferredLexicalTerm { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public int? MaxQueryTerms { get; init; }
 }
 public sealed record DocumentHybridContextSpec(DocumentHybridSearchSpec Search, int NeighborRadius = 1,

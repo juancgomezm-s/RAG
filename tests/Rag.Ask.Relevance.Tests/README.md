@@ -70,3 +70,48 @@ recuperación tras fallo y móvil emulado. Las regresiones PDF y recorridos est�
 
 Las métricas del recibo de ejecución son conteos del conjunto observado. No estiman
 precisión/recall general ni permiten llamar a un embedding constante «semántico».
+
+
+## Soporte de entidad y presentación (2026-12-07)
+
+Preguntar añade una preferencia explícita antes de TopK y de la generación,
+compartida por legado y SQLite: si la pregunta tiene un solo término de contenido
+(mismo tokenizer, tildes y negación significativas), y hay soporte literal en la
+ventana léxica autorizada, conserva esos candidatos en vez de vecinos que sólo
+coinciden con artículos o son cercanos por vector. Conserva varios soportes dentro
+de la ventana, no elige arbitrariamente el primero. No usa un umbral de coseno,
+un nombre de producto o una expresión regular sobre la pregunta. Si no hay ese
+soporte, mantiene los candidatos semánticos; tampoco restringe consultas de varios
+términos. TopK/ventanas siguen siendo límites, no cobertura de toda la biblioteca.
+Los modos avanzados no activan la preferencia. No demuestra suficiencia de una
+respuesta: se mantienen la generación, selección literal y ambas revisiones.
+
+Las vistas previas son extractos literales separados del texto fuente y pueden
+centrarse en un párrafo, encabezado Markdown o rótulo nominal explícito. Se marcan
+omisiones; la presentación une líneas blandas de PDF/Markdown conservando párrafos,
+listas, títulos y bloques de código. No cambia la extracción, hashes, citas, texto
+completo ni el contexto textual del documento seleccionado. En fuentes sin una
+estructura acreditada no se promete aislar automáticamente todos los productos.
+La cita completa sigue abriendo el pasaje original, incluidos sus saltos de línea.
+Una ficha sin origen/cita no dibuja un panel vacío; fichas e imágenes verificadas
+conservan su ruta y autorización.
+
+Ollama conserva sus guardas de huella, modelo, fin, acciones, JSON y presupuesto.
+Se añade un código de diagnóstico acotado, sin body/URL/credenciales. Preguntar
+separa proveedor ausente, plazo, identidad de modelo, acceso y respuesta rechazada
+con un respaldo rotulado, sin convertirlo en respuesta. Una abstención válida del
+modelo conserva su mensaje y no se presenta como caída. No arranca modelos ni
+servicios ni activa un proveedor externo.
+
+```powershell
+dotnet artifacts/bin/Rag.Ask.Relevance.Tests/Release/net10.0/Rag.IntegrationTests.dll entity artifacts/ask-entity-core
+dotnet artifacts/bin/Rag.Ask.Relevance.Tests/Release/net10.0/Rag.IntegrationTests.dll entity-indexed artifacts/ask-entity-sqlite
+node --test tests/Rag.Ask.Relevance.Tests/preview.test.cjs
+node tests/Rag.Ask.Relevance.Tests/entity-edge.cjs artifacts/ask-entity-edge
+```
+
+El fixture Luminara es propio y ficticio; no contiene la guía del usuario. Usa
+vectores constantes y síntesis/revisiones controladas, con fallos del protocolo
+Ollama por HttpMessageHandler sin red. Eso acredita integración y render, no calidad
+de un modelo real. `entity-baseline` permite reproducir el problema anterior con
+binarios verificables de la base. Capturas, estados y recibos no entran a Main.

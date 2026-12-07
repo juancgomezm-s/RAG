@@ -37,11 +37,11 @@ public sealed class OllamaDocumentGeneration : DocumentGeneration
             };
             var response = await _client.SendAsync<ChatReply>(request, token).ConfigureAwait(false);
             var message = response.Message;
-            Wire.Require(response.Model == profile.Model && response.Done && response.DoneReason == "stop"
+            if (!(response.Model == profile.Model && response.Done && response.DoneReason == "stop"
                 && message is { Role: "assistant", Content.Length: >= 1 and <= 4096 }
                 && (message.ToolCalls.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null
-                    || message.ToolCalls.ValueKind == JsonValueKind.Array && message.ToolCalls.GetArrayLength() == 0),
-                "La generación devolvió una respuesta incompleta, de otro modelo o con una acción no admitida.");
+                    || message.ToolCalls.ValueKind == JsonValueKind.Array && message.ToolCalls.GetArrayLength() == 0)))
+                throw new DocumentInferenceException("GenerationRejected","respuesta documental","La generación devolvió una respuesta incompleta, de otro modelo o con una acción no admitida.");
             return message.Content;
         }
 

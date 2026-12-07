@@ -1,4 +1,5 @@
 using System.Text;
+using Rag.Core;
 
 namespace Rag.Web;
 
@@ -7,16 +8,7 @@ internal sealed partial class LocalWorkbench
     // Presentation policy for unanswered product queries, not a semantic classifier or an index change.
     // Closed-class Spanish/English words cannot, alone, verify a passage's relation to a question.
     // Negation, numbers, accents, short names and all other content words remain significant.
-    private static readonly HashSet<string> PassageFunctionWords = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "a", "al", "de", "del", "el", "la", "los", "las", "un", "una", "unos", "unas",
-        "y", "o", "en", "por", "para", "con", "es", "son", "se", "su", "sus", "lo", "le", "les",
-        "que", "qué", "cual", "cuál", "cuales", "cuáles", "quien", "quién", "como", "cómo",
-        "donde", "dónde", "cuando", "cuándo", "cuanto", "cuánto", "cuantos", "cuántos",
-        "me", "mi", "mis", "te", "tu", "tus", "usted", "ustedes", "este", "esta", "estos", "estas", "esto", "eso",
-        "the", "an", "of", "to", "for", "and", "or", "in", "on", "at", "by", "is", "are", "be",
-        "it", "its", "this", "that", "these", "those", "what", "which", "who", "how", "where", "when", "your", "you", "my"
-    };
+
 
     internal static SearchResult QualifyUnansweredPassages(SearchResult result)
     {
@@ -30,7 +22,7 @@ internal sealed partial class LocalWorkbench
         // Trace word lists are capped at 16. An incomplete/missing trace cannot justify hiding evidence.
         if (terms is null || terms.Count >= 16) return result;
         static string Word(string value) => value.Normalize(NormalizationForm.FormC);
-        var content = terms.Select(Word).Where(t => !PassageFunctionWords.Contains(t)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var content = DocumentQuerySupport.ContentTerms(terms);
         if (content.Count == 0) return result;
         var hits = trace?.Hybrid is { } hybrid
             ? hybrid.Hits.Select(h => (h.ResultId, Id: h.EvidenceId, h.MatchedTerms)).ToList()

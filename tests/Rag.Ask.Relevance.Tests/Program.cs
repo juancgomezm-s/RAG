@@ -2,6 +2,9 @@ using System.Reflection;
 using Rag.Core;
 using Rag.Web;
 
+if(args[0]=="entity-baseline"){await EntityScenario.Baseline(args);return;}
+if(args[0] is "entity" or "entity-indexed" or "entity-host"){await EntityScenario.Run(args);return;}
+
 if(args[0]=="host"){await SyntheticHost.Run(Path.GetFullPath(args[1]),int.Parse(args[2]));return;}
 var root=Path.GetFullPath(args[0]);
 if(Directory.Exists(root))throw new Exception("Use a new synthetic evidence directory");

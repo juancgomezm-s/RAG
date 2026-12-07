@@ -5,7 +5,11 @@ namespace Rag.Web;
 
 internal sealed record SearchInput(string? Query, string? Mode, string? ResultId, Guid? ReviewId = null, bool ExpandDocxTableRows = false, int DocxRowMaxSegments = 3, int DocxRowMaxUtf8Bytes = 6500, int MaxQueryTerms = 16,
     int? TopK = null, int? LexicalWindow = null, int? VectorWindow = null, double? MinCosine = null, int? NeighborRadius = null, int? MaxResources = null,
-    ResourceEligibilityRule? Prefilter = null, bool IncludeResourceFields = false);
+    ResourceEligibilityRule? Prefilter = null, bool IncludeResourceFields = false)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool ProductSupport { get; init; }
+}
 internal sealed record LibraryPdfPreviewTokenInput(string? ResourceId, string? Token);
 internal sealed record LibrarySyncInput(int? MaxDocuments, string? PreviewId = null, bool StructuredPdf = false,
     List<LibraryPdfPreviewTokenInput>? PdfPreviewTokens = null, bool PrepareProductCards = false);
@@ -397,7 +401,7 @@ internal sealed partial class LocalWorkbench
 
         Wire.Require(_embeddings is not null, "La consulta híbrida necesita un perfil local de embeddings.");
         using var embeddings = _embeddings.Create();
-        var context = Context(query, DocumentHybridMode.Hybrid);
+        var context = Context(query, DocumentHybridMode.Hybrid, input.ProductSupport);
         if (input.Mode == "hybrid")
         {
             var found = await _workspace.BuildDocumentEmbeddingContextAsync(_index, context, embeddings, cancellation);
@@ -439,7 +443,7 @@ internal sealed partial class LocalWorkbench
         if (_snapshotFixtures is not null && _workspace.GetDocumentLibraryAdministration(library)?.Library.PublishedId is null)
             return Ranked(mode, null, []);
         using var embeddings = _snapshotFixtures is null ? _embeddings!.Create() : _snapshotFixtures.CreateEmbeddings();
-        var context = Context(query, mode == "lexical" ? DocumentHybridMode.Lexical : DocumentHybridMode.Hybrid)
+        var context = Context(query, mode == "lexical" ? DocumentHybridMode.Lexical : DocumentHybridMode.Hybrid, options?.ProductSupport == true)
             with { ExpandDocxTableRows = expandDocxTableRows, MaxSegments = docxRowMaxSegments, MaxUtf8Bytes = docxRowMaxUtf8Bytes };
         context = context with { Search = context.Search with { MaxQueryTerms = maxQueryTerms == 16 ? null : maxQueryTerms } };
         DocumentLibraryQuery result;
@@ -476,8 +480,8 @@ internal sealed partial class LocalWorkbench
         return Ranked(mode, result.Context?.Search.IndexSha256, citations, retrievalTrace);
     }
 
-    private static DocumentHybridContextSpec Context(string query, DocumentHybridMode mode) =>
-        new(new(query, mode, Match: "any", TopK: 3), NeighborRadius: 0, MaxResources: 3, MaxSegments: 3, MaxUtf8Bytes: 6500);
+    private static DocumentHybridContextSpec Context(string query, DocumentHybridMode mode, bool productSupport = false) =>
+        new(new(query, mode, Match: "any", TopK: 3) { PreferredLexicalTerm = productSupport ? DocumentQuerySupport.SingleContentTerm(query) : null }, NeighborRadius: 0, MaxResources: 3, MaxSegments: 3, MaxUtf8Bytes: 6500);
 
     private DocumentGeneration CreateGenerator(string mode) =>
         _generator!.Create(mode == "synthesis" ? DocumentAnswerStyle.Synthesis : DocumentAnswerStyle.Extractive);

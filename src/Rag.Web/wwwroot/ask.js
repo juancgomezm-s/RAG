@@ -78,7 +78,7 @@
       const detail = el("div", { class: "ask-source-detail", hidden: true });
       more.addEventListener("click", () => void toggleEvidence(c, detail, more));
       if (c.queryWordMatch === false) li.append(el("p", {class:"muted",text:"Coincidencia sin confirmar para esta pregunta."}));
-      li.append(el("p", { class: "ask-source-place" }, el("strong", { text: citationPlace(c) })), el("blockquote", { text: c.quote }), more, detail);
+      li.append(el("p", { class: "ask-source-place" }, el("strong", { text: citationPlace(c) })), el("p", { class: "compact muted", text: "Extracto del pasaje" }), el("blockquote", { text: c.quote }), more, detail);
       ol.append(li);
       if (!card?.citation && c.queryWordMatch !== false) void showFigures(c, li, view.question);
     }
@@ -167,7 +167,8 @@
     body.append(el("p", { class: view.answer ? "ask-title" : "ask-title muted", text: view.title }));
     if (view.answer) body.append(el("div", { class: "ask-answer", text: view.answer }));
     const card = turn.withheld || turn.state !== "Completed" ? null : turn.sourcePage;
-    if (card && window.renderSourcePageAnswer) {
+    if (card?.state === "Ambiguous" && !card.citation) body.append(el("p", { class: "product-notice", text: card.message }));
+    if (card?.citation && card.origin && window.renderSourcePageAnswer) {
       const area = el("div", { class: "ask-product-card" }), epoch = rendering;
       let building = true;
       body.append(area);
