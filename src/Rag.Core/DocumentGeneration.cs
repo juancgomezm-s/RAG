@@ -170,7 +170,7 @@ public partial class DocumentGeneration : IDisposable
     private static readonly Regex FieldComparison = new(
         @"\bpasajes de (?<first>[a-z][a-z_0-9]*) y los de (?<second>[a-z][a-z_0-9]*)\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
-    private static readonly string SynthesisPromptSha256 = Wire.Id("document-synthesis-prompt/34", SynthesisInstructions, SynthesisSchema, DefinitionInstructions, DefinitionSchema, DefinitionDetailsInstructions, DefinitionDetailsFormat.GetRawText(), DefinitionQuestion.ToString(), "definition-single-content-term-literal-binding-generic-nature/3", ConsolidationSchema, ConditionalRepairInstructions, ConditionalPartsInstructions, ConditionalPartsSchema,
+    private static readonly string SynthesisPromptSha256 = Wire.Id("document-synthesis-prompt/35", SynthesisInstructions, SynthesisSchema, DefinitionInstructions, DefinitionSchema, DefinitionDetailsInstructions, DefinitionDetailsFormat.GetRawText(), DefinitionQuestion.ToString(), "definition-single-content-term-literal-binding-generic-nature/3", ConsolidationSchema, ConditionalRepairInstructions, ConditionalPartsInstructions, ConditionalPartsSchema,
         VerificationInstructions, VerificationSchema, WholePassageInstructions, WholePassageSchema, RefineInstructions,
         ConsolidateInstructions, SupplementInstructions, PreserveCoverage, ProcedureInstructions, ProcedureCoverage,
         ProcedureQuestion.ToString(), DecisionQuestion.ToString(), DecisionEvidence.ToString(), FieldComparison.ToString(),
@@ -509,7 +509,7 @@ public partial class DocumentGeneration : IDisposable
                 return first;
             var reviewed = await ReviewAsync(chat, extra, details, token).ConfigureAwait(false);
             if (reviewed.Claims is not {Count: > 0} accepted) return first;
-            var merged = first.Claims!.Concat(accepted).DistinctBy(c => NormalizeClaim(c.Text)).ToList();
+            var merged = first.Claims!.Concat(accepted).DistinctBy(c => NormalizeClaim(c.Text.TrimEnd('.', '!', '?'))).ToList();
             return new Selection(first.State, merged.Select(c => c.Citation).Distinct(StringComparer.Ordinal).ToList(),
                 merged, first.EvidenceRejected || reviewed.EvidenceRejected);
         }
