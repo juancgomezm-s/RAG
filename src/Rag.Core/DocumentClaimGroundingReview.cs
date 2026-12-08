@@ -35,10 +35,11 @@ internal static class DocumentClaimGroundingReview
     internal static async Task<GroundingReviewResult> ReviewAsync(DocumentChat chat, string question,
         IReadOnlyList<DocumentAnswerClaim> claims, int maxPromptUtf8Bytes, CancellationToken cancellation)
     {
+        cancellation.ThrowIfCancellationRequested();
         if (claims.Count == 0 || claims.Count > 6 || maxPromptUtf8Bytes <= 0
             || claims.Any(claim => claim is null || string.IsNullOrWhiteSpace(claim.Text)
                 || string.IsNullOrWhiteSpace(claim.Quote)))
-            return Unverified();
+            return Unverified(GroundingReviewFailure.InvalidInput);
 
         var input = JsonSerializer.Serialize(new
         {
@@ -50,12 +51,15 @@ internal static class DocumentClaimGroundingReview
                 quote = claim.Quote
             })
         }, InputJson);
-        if (Encoding.UTF8.GetByteCount(Instructions) + Encoding.UTF8.GetByteCount(input) > maxPromptUtf8Bytes)
-            return Unverified();
+        var requestBytes = Encoding.UTF8.GetByteCount(Instructions) + Encoding.UTF8.GetByteCount(input);
+        if (requestBytes > maxPromptUtf8Bytes)
+            return Unverified(GroundingReviewFailure.PromptBudgetExceeded) with
+            { RequestUtf8Bytes = requestBytes, MaxPromptUtf8Bytes = maxPromptUtf8Bytes };
 
         var response = await chat(Instructions, input, Format, cancellation).ConfigureAwait(false);
         cancellation.ThrowIfCancellationRequested();
-        return Parse(response, claims.Count);
+        return Parse(response, claims.Count) with
+        { RequestUtf8Bytes = requestBytes, MaxPromptUtf8Bytes = maxPromptUtf8Bytes };
     }
 
     private static GroundingReviewResult Parse(string response, int claimCount)
@@ -88,8 +92,21 @@ internal static class DocumentClaimGroundingReview
         return true;
     }
 
-    private static GroundingReviewResult Unverified() => new(false, new HashSet<int>(), new HashSet<int>(), false);
+    private static GroundingReviewResult Unverified(GroundingReviewFailure failure = GroundingReviewFailure.MalformedVerdict) =>
+        new(false, new HashSet<int>(), new HashSet<int>(), false) { Failure = failure };
 
     internal sealed record GroundingReviewResult(bool Verified, IReadOnlySet<int> SupportedIds,
-        IReadOnlySet<int> RelevantIds, bool Complete);
+        IReadOnlySet<int> RelevantIds, bool Complete)
+    {
+        internal GroundingReviewFailure Failure { get; init; }
+        internal int RequestUtf8Bytes { get; init; }
+        internal int MaxPromptUtf8Bytes { get; init; }
+    }
 }
+
+internal enum GroundingReviewFailure { None, InvalidInput, PromptBudgetExceeded, MalformedVerdict }
+
+// Metadata only. Never contains a prompt, question, claim, quote, path or model response.
+internal sealed record DocumentGroundingBudgetRecovery(GroundingReviewFailure Failure, int RequestUtf8Bytes,
+    int MaxPromptUtf8Bytes, int ClaimCount, int FallbackRequestUtf8Bytes,
+    GroundingReviewFailure FallbackFailure, bool FallbackProtocolVerified, bool FallbackSupported);

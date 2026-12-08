@@ -358,6 +358,7 @@ public partial class DocumentGeneration : IDisposable
         }
         trace?.Add(DocumentSynthesisStageKind.Prepared, prepared.Input, prepared.Citations.Count, prepared.Citations.Count,
             "ready", prepared.Citations.Select(c => c.Evidence.Id), prepared.Citations.Select(c => c.Evidence.Id));
+        DocumentGroundingBudgetRecovery? budgetRecovery = null;
         var choice = await _transport.RunAsync(async (chat, token) =>
         {
             if (Synthesizes && DefinitionQuestion.IsMatch(question)
@@ -400,6 +401,26 @@ public partial class DocumentGeneration : IDisposable
             var groundingInput = inputs.Count;
             var grounding = await DocumentClaimGroundingReview.ReviewAsync(trackedChat, question, claims,
                 _profile.MaxPromptUtf8Bytes, token).ConfigureAwait(false);
+            if (grounding.Failure == GroundingReviewFailure.PromptBudgetExceeded
+                && definition && claims.Count > 1)
+            {
+                // Added details can exceed the review budget even though the category fits.
+                // Re-review only that category once; none of the unreviewed details may escape.
+                Observe(DocumentSynthesisStageKind.GroundingReview, null, claims.Count,
+                    claims.Select(c => c.Citation), new Selection("unverified", [], []));
+                var beforeFallback = inputs.Count;
+                var category = claims[0];
+                var fallback = await DocumentClaimGroundingReview.ReviewAsync(trackedChat, question, [category],
+                    _profile.MaxPromptUtf8Bytes, token).ConfigureAwait(false);
+                var supported = fallback.Verified && fallback.SupportedIds.Contains(1) && fallback.RelevantIds.Contains(1);
+                budgetRecovery = new(grounding.Failure, grounding.RequestUtf8Bytes, grounding.MaxPromptUtf8Bytes,
+                    claims.Count, fallback.RequestUtf8Bytes, fallback.Failure, fallback.Verified, supported);
+                var reduced = supported ? new Selection("partial", [category.Citation], [category])
+                    : new Selection("unverified", [], []);
+                Observe(DocumentSynthesisStageKind.GroundingReview, inputs.Count > beforeFallback ? inputs[^1] : null,
+                    1, [category.Citation], reduced);
+                return reduced;
+            }
             if (!grounding.Verified || grounding.SupportedIds.Count == 0
                 || grounding.SupportedIds.Any(id => id < 1 || id > claims.Count))
             {
@@ -454,7 +475,7 @@ public partial class DocumentGeneration : IDisposable
         var basePrompt = Synthesizes ? SynthesisPromptSha256 : PromptSha256;
         var effectivePrompt = prepared.HasCoverage ? Wire.Id("document-prompt-coverage/1", basePrompt, CoverageInstructions) : basePrompt;
         Observe(DocumentSynthesisStageKind.FinalSelection, null, prepared.Citations.Count, evidenceByCitation.Keys, choice);
-        return (choice, new(_profile.Model, _profile.Digest, effectivePrompt, inputSha256) { SynthesisTrace = trace?.Build() });
+        return (choice, new(_profile.Model, _profile.Digest, effectivePrompt, inputSha256) { SynthesisTrace = trace?.Build(), GroundingBudgetRecovery = budgetRecovery });
 
         async Task<Selection> AnswerAsync(DocumentChat chat, string input, CancellationToken token)
         {

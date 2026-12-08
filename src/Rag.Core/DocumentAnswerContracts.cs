@@ -32,6 +32,8 @@ public sealed record DocumentAnswerGeneration(string Model, string Digest, strin
 {
     [JsonIgnore]
     internal DocumentSynthesisTrace? SynthesisTrace { get; init; }
+    [JsonIgnore]
+    internal DocumentGroundingBudgetRecovery? GroundingBudgetRecovery { get; init; }
 }
 public sealed record DocumentAnswerGeneratorIdentity(string Model, string Digest, string PromptSha256,
     int TimeoutSeconds, int MaxOutputTokens, int MaxPromptUtf8Bytes);

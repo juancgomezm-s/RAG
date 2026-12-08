@@ -14,13 +14,21 @@ No se añadió una segunda búsqueda ni un planificador de herramientas. Un dato
 
 ## Comprobación reproducible
 
+Si los detalles añadidos hacen que la revisión conjunta exceda el presupuesto UTF-8, se distingue ese motivo de un rechazo semántico o un veredicto malformado. Se exige una única revisión nueva de la categoría sola con el mismo presupuesto. Sólo si queda respaldada y pertinente se devuelve esa categoría, su cita y extracto intactos, como respuesta parcial aunque el revisor indique cobertura completa. Los detalles no revisados no se publican. Si la revisión falla, se abstiene; cancelaciones y errores de transporte conservan su comportamiento. No se aplica a preguntas que no sean definiciones ni a definiciones sin detalles añadidos.
+
+El diagnóstico interno registra motivo, bytes, límite, número de afirmaciones y resultado de esa revisión; no contiene pregunta, texto, rutas ni respuesta del modelo y no se serializa en la API o el historial. El caso sintético usa una cita compartida de 1.020 caracteres: revisión de detalles de 4.241 bytes, revisión conjunta de 6.618 frente a un límite de 6.500, y categoría sola de 3.384. No modifica los límites del perfil.
+
 Con el SDK ya instalado:
 
 ```powershell
 dotnet build tests/Rag.Ask.Relevance.Tests -c Release -m:1 /nodeReuse:false /p:UseSharedCompilation=false /p:IncludeBundledOmniIkRuntime=false
 dotnet artifacts/bin/Rag.Ask.Relevance.Tests/Release/net10.0/Rag.IntegrationTests.dll narrative NUEVA_CARPETA
 dotnet artifacts/bin/Rag.Ask.Relevance.Tests/Release/net10.0/Rag.IntegrationTests.dll entity OTRA_CARPETA
+dotnet artifacts/bin/Rag.Ask.Relevance.Tests/Release/net10.0/Rag.IntegrationTests.dll definition-budget NUEVA_EVIDENCIA_PRESUPUESTO
+node tests/Rag.Ask.Relevance.Tests/definition-budget-edge.cjs NUEVA_EVIDENCIA_EDGE
 ```
+
+El último comando arranca y detiene su propio host loopback y Edge con un perfil temporal. Recorre Preguntar, la respuesta parcial, el original completo de la cita, el rechazo de la revisión y una consulta posterior en móvil emulado. Utiliza exclusivamente texto propio ficticio, vectores deterministas y respuestas de generación simuladas; no acredita generación con el motor real. Requiere Edge y Node con WebSocket.
 
 Los controles cubren conservación de átomos/citas, partes incompletas, identificadores inválidos, cantidades nuevas, negación, rechazo semántico, truncamiento, presupuesto, cancelación y conservación de extractos literales. Las suites generales de relevancia y PDF siguen siendo necesarias.
 
