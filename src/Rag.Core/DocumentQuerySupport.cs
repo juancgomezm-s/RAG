@@ -24,4 +24,24 @@ public static class DocumentQuerySupport
         var content = ContentTerms(terms);
         return content.Count == 1 ? content.Single() : null;
     }
+    // Opaque uppercase identifiers are literal references, not semantic aliases invented
+    // by a model. Ordinary concepts/translations keep the existing semantic route.
+    internal static bool HasUnboundOpaqueIdentifier(string question, IEnumerable<string> authorizedPassages)
+    {
+        var tokens = question.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+            .Select(t => t.Trim('¿', '?', '¡', '!', '.', ',', ':', ';', '(', ')', '"'))
+            .Where(t => t.Length >= 5 && t.All(c => char.IsAsciiLetterUpper(c) || char.IsAsciiDigit(c) || c == '_')
+                && (t.Any(char.IsAsciiDigit) || !t.Any(c => "AEIOU".Contains(c, StringComparison.Ordinal)))).ToArray();
+        if (tokens.Length == 0) return false;
+        var passages = authorizedPassages.ToArray();
+        static bool IsIdentifierChar(char c) => char.IsLetterOrDigit(c) || c == '_' || char.IsSurrogate(c);
+        static bool Contains(string text, string token)
+        {
+            for (var i = text.IndexOf(token, StringComparison.OrdinalIgnoreCase); i >= 0;
+                 i = text.IndexOf(token, i + 1, StringComparison.OrdinalIgnoreCase))
+                if ((i == 0 || !IsIdentifierChar(text[i - 1])) && (i + token.Length == text.Length || !IsIdentifierChar(text[i + token.Length]))) return true;
+            return false;
+        }
+        return tokens.Any(t => !passages.Any(p => Contains(p, t)));
+    }
 }

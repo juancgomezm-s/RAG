@@ -61,6 +61,12 @@ internal static class NativeDefinitionCases
         var absent = await work.ProductSearchAsync("¿Qué es Luminara?", default);
         File.WriteAllText(Path.Combine(root, "warning-only.json"), Wire.Encode(absent));
         Check("warning-only-is-not-a-definition", absent.Answer is null && absent.Reason != "InferenceUnavailable");
+        foreach(var name in new[]{"guide.md","other.md","third.md"})File.Delete(Path.Combine(root,"input",name));
+        File.WriteAllText(Path.Combine(root,"input/water.md"),"# Water\nWater is a liquid at room temperature.\n");
+        await workspace.SyncDocumentLibraryAsync("catalog",Path.Combine(root,"input"),new EntityScenario.Vectors());
+        var translated=await work.ProductSearchAsync("¿Qué es el agua?",default);
+        File.WriteAllText(Path.Combine(root,"translation.json"),Wire.Encode(translated));
+        Check("ordinary-cross-language-definition-still-grounded",translated.Answer is { } spanish&&spanish.Contains("agua",StringComparison.OrdinalIgnoreCase)&&spanish.Contains("temperatura",StringComparison.OrdinalIgnoreCase)&&translated.Citations.Count==1&&translated.Citations[0].UnitPath=="water.md");
         File.WriteAllText(Path.Combine(root, "result.json"), Wire.Encode(new
         {
             passed = checks.Count, ownSyntheticSource = true, realLocalGeneration = true,

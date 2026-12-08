@@ -1,10 +1,16 @@
-# Definiciones breves en Preguntar
+# Definiciones con síntesis revisada en Preguntar
 
-La síntesis valida por separado cada afirmación y su cita literal. Después, sólo para una pregunta simple en español «¿Qué es X?» sobre una entidad de un término, la presentación puede reunir dos a cuatro afirmaciones de una misma evidencia en un párrafo. No cambia las afirmaciones, citas, originales, permisos ni el revisor de soporte; tampoco hace otra llamada al modelo.
+La generación identifica una categoría y propone hasta cuatro detalles distintos de una entidad de un término, sin usar información externa ni sustituir datos transaccionales por documentos. Las afirmaciones se revisan por separado, con sus fuentes, entidades, condiciones y variantes. Se eliminan las repeticiones literales de la categoría antes de revisar los detalles. Una tanda inválida conserva la categoría ya verificada.
 
-El realizador conserva la definición copulativa y los predicados afirmativos `contiene`, `incluye`, `tiene`, `presenta` o `está formulada/formulado con` con sujeto nominal exactamente coincidente. Puede omitir ese sujeto repetido y coordinar los predicados; mantiene explícito el sujeto «Su presentación» cuando corresponde. Si una segunda afirmación repite literalmente la categoría y añade «en forma de», presenta esa frase más específica sin borrar ninguna afirmación ni su soporte. No sustituye prefijos en texto libre. Mantiene las palabras del predicado, la evidencia atómica y el orden. La puntuación de presentación no modifica el texto fuente.
+Para párrafos fuente de hasta 1.024 caracteres, la definición y sus detalles pueden usar la revisión estándar del párrafo original completo, dentro del presupuesto de la solicitud. No se pide al modelo copiar un extracto de un dato muy corto. Se conserva texto literal completo y la segunda revisión de soporte por afirmación; no se relajan los controles de extractos de 8–300 caracteres cuando se usa esa otra modalidad. Una comprobación independiente de la categoría no descarta los demás hechos que ya pasaron su propia revisión. No convierte una cobertura parcial en completa.
 
-Las negaciones, condiciones, atribuciones, citas textuales, otras entidades, formas no reconocidas y las preguntas que piden listas, procedimientos o comparaciones conservan su estructura. El modo multi-evidencia también la conserva. No se reescriben respuestas históricas. Esta cobertura limitada evita presentar una inferencia lingüística como un hecho nuevo.
+Con dos o más afirmaciones aprobadas, un pase generativo optativo redacta un párrafo como partes ordenadas, cada una vinculada a exactamente una afirmación. Otro pase revisa la equivalencia de cada parte contra su propio hecho y fuente, incluida la gramática del sujeto, negaciones y alcance. La aplicación exige todos los identificadores, sin duplicados, formato acotado, puntuación y ninguna cantidad nueva. No valida una frase compuesta como si fuera una sola afirmación. Los textos de las afirmaciones y citas originales permanecen intactos.
+
+Si la redacción o revisión no es válida, conserva el resultado factual verificado y su presentación anterior. El verificador de identidad del modelo y la cancelación no se omiten. La revisión semántica es un juicio adicional del modelo, no una prueba lógica de equivalencia. La autorización se vuelve a comprobar por el flujo existente al devolver evidencia e historial.
+
+La pregunta no establece que un nombre nuevo sea el de otra entidad recuperada. Los identificadores opacos en mayúsculas (con cifras o sin vocales, al menos cinco caracteres) requieren una aparición literal completa en los pasajes autorizados antes de sintetizar; se conservan los candidatos de recuperación sin convertirlos en respuesta. No es un resolvedor general de nombres. Una identidad o etiqueta distinta necesita respaldo de la fuente; esto no impide una traducción o paráfrasis fiel de un concepto común. Las consultas de listas, procedimientos, comparación, varias entidades y modo multi-evidencia conservan su flujo actual. No se reescribe el historial anterior.
+
+No se añadió una segunda búsqueda ni un planificador de herramientas. Un dato que ya entró en el contexto pero fue descartado por selección o validación se corrige en esa etapa. La capacidad de búsqueda adicional debe evaluarse aparte cuando exista un fallo real de recuperación, sin activarla por la etiqueta parcial o para rellenar una cuota.
 
 ## Comprobación reproducible
 
@@ -12,8 +18,17 @@ Con el SDK ya instalado:
 
 ```powershell
 dotnet build tests/Rag.Ask.Relevance.Tests -c Release -m:1 /nodeReuse:false /p:UseSharedCompilation=false /p:IncludeBundledOmniIkRuntime=false
-dotnet artifacts/bin/Rag.Ask.Relevance.Tests/Release/net10.0/Rag.IntegrationTests.dll NUEVA_CARPETA
+dotnet artifacts/bin/Rag.Ask.Relevance.Tests/Release/net10.0/Rag.IntegrationTests.dll narrative NUEVA_CARPETA
 dotnet artifacts/bin/Rag.Ask.Relevance.Tests/Release/net10.0/Rag.IntegrationTests.dll entity OTRA_CARPETA
 ```
 
-La suite incluye casos de sujeto, negación, atribución, condición, lista, comparación, producto vecino y conservación de afirmaciones/citas. `native-definitions NUEVA_CARPETA PERFIL_GENERACION_LOCAL` es un control optativo con el proveedor local previamente configurado y fuente propia ficticia; no inicia ni descarga modelos. Sus vectores deterministas no prueban calidad semántica ni datos empresariales.
+Los controles cubren conservación de átomos/citas, partes incompletas, identificadores inválidos, cantidades nuevas, negación, rechazo semántico, truncamiento, presupuesto, cancelación y conservación de extractos literales. Las suites generales de relevancia y PDF siguen siendo necesarias.
+
+El control optativo de dos fuentes ficticias usa el proveedor local ya configurado, sin iniciar ni descargar modelos:
+
+```powershell
+dotnet artifacts/bin/Rag.Ask.Relevance.Tests/Release/net10.0/Rag.IntegrationTests.dll native-narrative-host NUEVO_ESTADO PERFIL_LOCAL PUERTO_LOOPBACK
+node tests/Rag.Ask.Relevance.Tests/narrative-edge.cjs http://127.0.0.1:PUERTO_LOOPBACK NUEVA_EVIDENCIA
+```
+
+El host de pruebas usa únicamente archivos propios ficticios y vectores deterministas; no acredita calidad semántica de embeddings, acceso empresarial ni validación desde otro dispositivo. Requiere Edge y Node con WebSocket; detener sólo ese host al concluir. No usar los puertos reservados ni un estado de trabajo real.

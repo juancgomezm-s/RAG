@@ -2,6 +2,8 @@ using System.Reflection;
 using Rag.Core;
 using Rag.Web;
 
+if(args[0]=="native-narrative-host"){await NarrativeNativeScenario.Run(args);return;}
+if(args[0]=="narrative"){await NarrativeCases.Run(args[1]);return;}
 if(args[0]=="native-definitions"){await NativeDefinitionCases.Run(args);return;}
 if(args[0]=="entity-baseline"){await EntityScenario.Baseline(args);return;}
 if(args[0] is "entity" or "entity-indexed" or "entity-host"){await EntityScenario.Run(args);return;}
