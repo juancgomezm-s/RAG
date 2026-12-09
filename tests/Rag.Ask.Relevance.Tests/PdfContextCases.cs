@@ -40,6 +40,16 @@ internal static class PdfContextCases
         Check("neighbor-not-in-focused-page",passages.Values.All(x=>!x.Contains("Nubelia")&&!x.Contains("vainilla")&&!x.Contains("frío")));
         Check("stable-passage-to-page-identities",passages.Keys.SequenceEqual(["C1.1","C2.1"])&&prepared.Citations.SequenceEqual(context.Citations));
         Check("original-page-bytes-unmodified",context.Citations[0].Fragment.Segment.Text==PageOne&&context.Citations[0].Fragment.Segment.Sha256==Hash(PageOne));
+        foreach(var title in new[]{"nubelia","- nubelia"})
+        {
+            var page="Aurora\n• Bebida de cacao.\n• En polvo\ncon envase azul de demostración.\n"+title+"\n• Contiene vainilla.\n• Se sirve fría.";
+            var boundary=g.PrepareSelection(Context(first:page),default);File.WriteAllText(Path.Combine(root,"boundary-"+(title.StartsWith("-")?"dash":"lower")+".json"),Wire.Encode(new{boundary.Input}));
+            Check("lower-or-dash-heading-does-not-borrow-neighbor-"+title,Passages(boundary)["C1.1"].Contains("con envase azul de demostración.")&&!Passages(boundary)["C1.1"].Contains("vainilla")&&!Passages(boundary)["C1.1"].Contains("nubelia"));
+        }
+        var punctuated=g.PrepareSelection(Context(first:PageOne.Replace("Nubelia","Nubelia.",StringComparison.Ordinal)),default);
+        Check("existing-uppercase-boundary-with-punctuation-preserved",!Passages(punctuated)["C1.1"].Contains("vainilla"));
+        var continuation=g.PrepareSelection(Context(first:"Aurora\n• Bebida de cacao.\n• En polvo\ncon envase azul de demostración.\n• Contiene avena.",second:null),default);
+        Check("terminated-continuation-before-next-bullet-remains-in-own-block",Passages(continuation)["C1.1"].Contains("con envase azul de demostración.")&&Passages(continuation)["C1.1"].Contains("Contiene avena."));
         var single=g.PrepareSelection(Context(second:null),default);Check("page-one-alone-keeps-literal-title-and-own-bullets",Passages(single).Values.Single()=="Aurora • Bebida de cacao. • En polvo."&&single.Citations.Count==1);
         var two=g.PrepareSelection(Context(second:"Aurora\n• Contiene avena.\n• Envase de ensayo.\nNubelia\n• Contiene cobre.\n• En tabletas."),default);
         Check("two-matching-pages-both-focused-not-arbitrary-first",Passages(two).Count==2&&Passages(two).Values.All(x=>x.StartsWith("Aurora ")&&!x.Contains("Nubelia")&&!x.Contains("cobre")));

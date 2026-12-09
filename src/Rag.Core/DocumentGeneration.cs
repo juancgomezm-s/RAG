@@ -170,7 +170,7 @@ public partial class DocumentGeneration : IDisposable
     private static readonly Regex FieldComparison = new(
         @"\bpasajes de (?<first>[a-z][a-z_0-9]*) y los de (?<second>[a-z][a-z_0-9]*)\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
-    private static readonly string SynthesisPromptSha256 = Wire.Id("document-synthesis-prompt/37", SynthesisInstructions, SynthesisSchema, DefinitionInstructions, DefinitionSchema, DefinitionDetailsInstructions, DefinitionDetailsFormat.GetRawText(), DefinitionQuestion.ToString(), DocumentNarrative.PromptSha256, "definition-single-content-term-literal-binding-generic-nature/3", "named-pdf-blocks-with-retrieved-context/1", ConsolidationSchema, ConditionalRepairInstructions, ConditionalPartsInstructions, ConditionalPartsSchema,
+    private static readonly string SynthesisPromptSha256 = Wire.Id("document-synthesis-prompt/38", SynthesisInstructions, SynthesisSchema, DefinitionInstructions, DefinitionSchema, DefinitionDetailsInstructions, DefinitionDetailsFormat.GetRawText(), DefinitionQuestion.ToString(), DocumentNarrative.PromptSha256, "definition-single-content-term-literal-binding-generic-nature/3", "named-pdf-blocks-with-retrieved-context/2", ConsolidationSchema, ConditionalRepairInstructions, ConditionalPartsInstructions, ConditionalPartsSchema,
         VerificationInstructions, VerificationSchema, WholePassageInstructions, WholePassageSchema, RefineInstructions,
         ConsolidateInstructions, SupplementInstructions, PreserveCoverage, ProcedureInstructions, ProcedureCoverage,
         ProcedureQuestion.ToString(), DecisionQuestion.ToString(), DecisionEvidence.ToString(), FieldComparison.ToString(),
@@ -844,7 +844,9 @@ public partial class DocumentGeneration : IDisposable
             {
                 if (!lines[end].StartsWith("• ", StringComparison.Ordinal)
                     && end + 1 < lines.Length && lines[end + 1].StartsWith("• ", StringComparison.Ordinal)
-                    && char.IsUpper(lines[end][0])) break;
+                    // A standalone next label may be lowercase or start with a dash. A
+                    // terminated lowercase continuation remains part of the preceding bullet.
+                    && (char.IsUpper(lines[end][0]) || lines[end][^1] is not ('.' or '!' or '?'))) break;
                 end++;
             }
             if (lines[(i + 1)..end].Count(line => line.StartsWith("• ", StringComparison.Ordinal)) > 1)
