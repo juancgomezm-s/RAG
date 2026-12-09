@@ -2,6 +2,8 @@ using System.Reflection;
 using Rag.Core;
 using Rag.Web;
 
+if(args[0]=="pdf-context"){await PdfContextCases.Run(args[1]);return;}
+if(args[0]=="pdf-context-host"){await PdfContextCases.Host(args[1],int.Parse(args[2]));return;}
 if(args[0]=="definition-budget-host"){await DefinitionBudgetCases.Host(args[1],int.Parse(args[2]));return;}
 if(args[0]=="definition-budget"){await DefinitionBudgetCases.Run(args[1]);return;}
 if(args[0]=="native-narrative-host"){await NarrativeNativeScenario.Run(args);return;}

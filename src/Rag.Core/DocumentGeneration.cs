@@ -170,7 +170,7 @@ public partial class DocumentGeneration : IDisposable
     private static readonly Regex FieldComparison = new(
         @"\bpasajes de (?<first>[a-z][a-z_0-9]*) y los de (?<second>[a-z][a-z_0-9]*)\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
-    private static readonly string SynthesisPromptSha256 = Wire.Id("document-synthesis-prompt/36", SynthesisInstructions, SynthesisSchema, DefinitionInstructions, DefinitionSchema, DefinitionDetailsInstructions, DefinitionDetailsFormat.GetRawText(), DefinitionQuestion.ToString(), DocumentNarrative.PromptSha256, "definition-single-content-term-literal-binding-generic-nature/3", ConsolidationSchema, ConditionalRepairInstructions, ConditionalPartsInstructions, ConditionalPartsSchema,
+    private static readonly string SynthesisPromptSha256 = Wire.Id("document-synthesis-prompt/37", SynthesisInstructions, SynthesisSchema, DefinitionInstructions, DefinitionSchema, DefinitionDetailsInstructions, DefinitionDetailsFormat.GetRawText(), DefinitionQuestion.ToString(), DocumentNarrative.PromptSha256, "definition-single-content-term-literal-binding-generic-nature/3", "named-pdf-blocks-with-retrieved-context/1", ConsolidationSchema, ConditionalRepairInstructions, ConditionalPartsInstructions, ConditionalPartsSchema,
         VerificationInstructions, VerificationSchema, WholePassageInstructions, WholePassageSchema, RefineInstructions,
         ConsolidateInstructions, SupplementInstructions, PreserveCoverage, ProcedureInstructions, ProcedureCoverage,
         ProcedureQuestion.ToString(), DecisionQuestion.ToString(), DecisionEvidence.ToString(), FieldComparison.ToString(),
@@ -318,15 +318,23 @@ public partial class DocumentGeneration : IDisposable
     {
         var selected = citations.ToList();
         var pdf = selected.Where(citation => citation.Evidence.Location.PdfPage.HasValue).ToList();
-        var named = selected.Where(citation => citation.Evidence.Location.PdfPage.HasValue)
-            .Select(citation => (citation, bullets: NamedPdfBullets(citation.Fragment.Segment.Text, question)))
-            .Where(item => item.bullets.Count > 1).ToList();
-        if (named is [{ citation: var source, bullets: var bullets }] && !ProcedureQuestion.IsMatch(question))
-            return bullets.Select(NormalizePassageText).Select((bullet, index) => new SynthesisPassage(
-                FormattableString.Invariant($"{source.Fragment.CitationId}.{index + 1}"), source.Fragment.CitationId, bullet));
+        var eligible = pdf.Count > 0 && question.Contains("del PDF", StringComparison.OrdinalIgnoreCase) ? pdf : selected;
+        var named = eligible.Where(citation => citation.Evidence.Location.PdfPage.HasValue)
+            .Select(citation => (citation, blocks: NamedPdfBlocks(citation.Fragment.Segment.Text, question)))
+            .Where(item => item.blocks.Count > 0).ToList();
+        if (!ProcedureQuestion.IsMatch(question) && named.Count > 0
+            && named.SelectMany(item => item.blocks).Select(block => block.Title).Distinct(StringComparer.OrdinalIgnoreCase).Count() == 1)
+        {
+            // Focus each unambiguous titled block, not the entire selection. Other retrieved
+            // pages retain their own citations; never borrow the next product's bullets.
+            var focused = named.ToDictionary(item => item.citation.Fragment.CitationId, item => item.blocks);
+            return eligible.SelectMany(citation => focused.TryGetValue(citation.Fragment.CitationId, out var blocks)
+                ? blocks.Select((block, index) => new SynthesisPassage(
+                    FormattableString.Invariant($"{citation.Fragment.CitationId}.{index + 1}"), citation.Fragment.CitationId,
+                    NormalizePassageText(block.Text))) : Passages(citation));
+        }
 
-        var passages = (pdf.Count > 0 && question.Contains("del PDF", StringComparison.OrdinalIgnoreCase) ? pdf : selected)
-            .SelectMany(Passages);
+        var passages = eligible.SelectMany(Passages);
         var comparison = FieldComparison.Match(question);
         if (!comparison.Success) return passages;
         var available = passages.ToList();
@@ -822,13 +830,14 @@ public partial class DocumentGeneration : IDisposable
             .Select((text, i) => new SynthesisPassage(FormattableString.Invariant($"{fragmentId}.{i + 1}"), fragmentId, text));
     }
 
-    private static List<string> NamedPdfBullets(string source, string question)
+    private static List<(string Title, string Text)> NamedPdfBlocks(string source, string question)
     {
         var lines = source.Split('\n').Select(line => line.Trim()).ToArray();
+        var blocks = new List<(string Title, string Text)>();
         for (var i = 0; i + 1 < lines.Length; i++)
         {
             var title = lines[i];
-            if (title.Length is < 5 or > 60 || !char.IsLetter(title[0]) || !question.Contains(title, StringComparison.OrdinalIgnoreCase)
+            if (title.Length is < 5 or > 60 || !char.IsLetter(title[0]) || !ContainsDefinitionEntity(question, title)
                 || !lines[i + 1].StartsWith("• ", StringComparison.Ordinal)) continue;
             var end = i + 2;
             while (end < lines.Length && lines[end].Length > 0)
@@ -838,10 +847,11 @@ public partial class DocumentGeneration : IDisposable
                     && char.IsUpper(lines[end][0])) break;
                 end++;
             }
-            return Regex.Split(string.Join(' ', lines[(i + 1)..end]), @"\s*•\s*").Skip(1)
-                .Where(bullet => !string.IsNullOrWhiteSpace(bullet)).ToList();
+            if (lines[(i + 1)..end].Count(line => line.StartsWith("• ", StringComparison.Ordinal)) > 1)
+                blocks.Add((title, string.Join(' ', lines[i..end])));
+            i = end - 1;
         }
-        return [];
+        return blocks;
     }
 
     private static IEnumerable<string> StructuredPdfPassages(string source, DocumentPdfSegmentStructure structure)

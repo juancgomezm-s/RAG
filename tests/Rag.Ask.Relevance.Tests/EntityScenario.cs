@@ -106,7 +106,7 @@ if(Directory.Exists(root))throw new Exception("Fresh fixture required");
         },c);
         public void Dispose(){}
     }
-    internal static async Task Host(string root,int port,LocalWorkbench work,Mode mode)
+    internal static async Task Host(string root,int port,LocalWorkbench work,Mode mode,string revokePath="guide.md")
     {
         if(port is 5078 or 5079 or 5197 or 11434)throw new Exception("Reserved port");var b=WebApplication.CreateBuilder();b.Logging.ClearProviders();b.WebHost.ConfigureKestrel(k=>k.Listen(IPAddress.Loopback,port));await using var app=b.Build();
         app.Use(async(h,next)=>{using var s=DocumentReaderScope.Enter(new(new HashSet<string>{"reader"}));try{await next();}catch(InvalidOperationException){h.Response.StatusCode=409;await h.Response.WriteAsJsonAsync(new{error="Fuente no disponible."});}});
@@ -114,6 +114,6 @@ if(Directory.Exists(root))throw new Exception("Fresh fixture required");
         var state=Path.Combine(root,"state");var settings=new ProductSettings{StateDirectory=state};settings.Overlay(new(){["--state"]=state});var ctx=new ProductContext{Workbench=work,Settings=settings,Authority="127.0.0.1:"+port,Port=port,Gate=new(1),IsAdmin=_=>false,CanContribute=_=>false,IdentityEnabled=false,Ui="product",McpEnabled=false,NetworkAuthority=null,BusinessExample=false,ActivityJournal=false};
         ProductEndpoints.Map(app,ctx);QuerySessionEndpoints.Map(app,work,new QuerySessionStore(state),ctx.Authority,ctx.Gate,_=>false);VisualEvidenceEndpoints.MapReadOnly(app,work);app.MapGet("/api/identity",()=>new{enabled=false});app.MapGet("/api/evidence/{r}/{e}",(string r,string e)=>work.Evidence(r,e,default).View);
         app.MapPost("/test/mode/{value}",(string value)=>{if(value is not ("working" or "offline" or "refusal"))return Results.BadRequest();mode.Value=value;return Results.Ok();});
-        app.MapPost("/test/revoke",()=>{new Workspace(state).SetDocumentLibraryAccess("catalog","guide.md",false);return Results.Ok();});await app.RunAsync();
+        app.MapPost("/test/revoke",()=>{new Workspace(state).SetDocumentLibraryAccess("catalog",revokePath,false);return Results.Ok();});await app.RunAsync();
     }
 }
