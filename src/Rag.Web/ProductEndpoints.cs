@@ -130,16 +130,17 @@ internal static class ProductEndpoints
             finally { ctx.Gate.Release(); }
         }
 
-        foreach (var reviewAction in new[] { "review", "references" })
+        foreach (var reviewAction in new[] { "review", "references", "batch-plan" })
         {
         var referenceReview = reviewAction == "references";
+        var batchReview = reviewAction == "batch-plan";
         app.MapPost("/api/library-compaction/generation/" + reviewAction, async (HttpContext http) =>
         {
             if (!ctx.IsAdmin(http)) return Forbidden("Sólo administración revisa generaciones.");
             var (input, problem) = await Read<LibraryGenerationReviewInput>(http); if (problem is not null) return problem;
             return await Exclusive(http, token =>
             {
-                try { return Task.FromResult(ctx.IsAdmin(http) ? Results.Ok(referenceReview ? workbench.LibraryGenerationReferences(input!.Library, input.ReviewId, token) : workbench.LibraryGenerationReview(input!.Library, input.ReviewId, token)) : Forbidden("Acceso no disponible.")); }
+                try { return Task.FromResult(ctx.IsAdmin(http) ? Results.Ok(batchReview ? workbench.LibraryGenerationBatchPlan(input!.Library,input.ReviewId,token) : referenceReview ? workbench.LibraryGenerationReferences(input!.Library, input.ReviewId, token) : workbench.LibraryGenerationReview(input!.Library, input.ReviewId, token)) : Forbidden("Acceso no disponible.")); }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or KeyNotFoundException)
                 { return Task.FromResult<IResult>(Results.Conflict(new { error = "No se verificó esta revisión. Actualiza el inventario; no se movió ningún archivo." })); }
             });

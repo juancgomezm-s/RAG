@@ -56,6 +56,12 @@ reproducida de hash y copia de backup fuera de Connect: cubre su handle real,
 caída/cancelación y cierres durables. No acredita clientes /2 anteriores ni
 productores externos, ni autoriza mover generaciones; resta delimitar cobertura
 completa y unir referencias, recuperación y diario de restitución.
+El [plan de lote y su intención durable](F7_LOTE_GENERACIONES.md) ya conservan
+familias/sellos/evidencias y un requisito explícito de cliente; CLI/MCP anteriores
+rechazan el estado opt-in sin perderlo. Reinicio, stale, revocación y reversión de
+la intención se prueban sin movimientos. Sigue bloqueado el retiro: falta
+acreditar el ámbito operativo y clasificar dependencias, no crear otro inventario
+ni repetir una lista de PIDs como exclusión.
 La [admisión entre procesos /2](F7_ADMISION_GENERACIONES.md) ya coordina la fábrica
 SQLite compartida en Windows local, con tenencia hasta cierre, sin pooling y cierre
 durable de admisión; prueba lector previo, selección obsoleta, intervalo de admisión,

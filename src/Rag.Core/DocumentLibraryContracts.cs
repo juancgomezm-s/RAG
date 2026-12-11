@@ -41,6 +41,9 @@ public sealed record LibraryPublication(LibrarySync Manifest, DocumentHybridInde
 public sealed record DocumentLibraryState(string Id, string Root, LibrarySync? Pending, LibraryPublication? Published,
     List<string> Revoked, string? Blocked)
 {
+    // Explicit opt-in compatibility fence. Older strict readers must reject, never drop it.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public LibraryGenerationBatchIntent? RetirementBatch { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<string, string>? WikipediaEvidenceSeals { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
