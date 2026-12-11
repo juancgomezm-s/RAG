@@ -25,6 +25,8 @@ public enum DocumentAnswerReason
 public sealed record DocumentClaimEvidence(string Citation, string Quote);
 public sealed record DocumentAnswerClaim(string Text, string Citation, string Quote)
 {
+    [JsonIgnore]
+    internal DocumentPdfLiteralBinding.Binding? PdfSourceBinding { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<DocumentClaimEvidence>? Evidence { get; init; }
 }

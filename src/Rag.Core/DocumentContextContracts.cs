@@ -21,4 +21,11 @@ public sealed record DocumentContextReport(List<DocumentContextCorpus> Corpora, 
     List<DocumentContextAnchor> Anchors, List<DocumentContextFragment> Fragments, List<DocumentContextExclusion> Exclusions, string ScopeStatement);
 public sealed record DocumentContextResult(string Id, string Version, string PlanId, string TaskId, int Attempt, DocumentContextReport Report);
 public sealed record DocumentContextRunReport(string PlanId, int Processed, string TaskState, string? ResultId, bool Cancelled);
-public sealed record DocumentContextCitation(DocumentContextCorpus Corpus, DocumentContextFragment Fragment, EvidenceRecord Evidence);
+public sealed record DocumentContextCitation(DocumentContextCorpus Corpus, DocumentContextFragment Fragment, EvidenceRecord Evidence)
+{
+    // Filled only by Workspace from the admitted resource. Never supplied by wire/state clients.
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal DocumentPdfPageStructure? SourcePdfPage { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal string? PdfSourceStamp { get; init; }
+}

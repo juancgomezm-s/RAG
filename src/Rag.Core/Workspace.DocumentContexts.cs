@@ -121,6 +121,16 @@ public sealed partial class Workspace
         var fragment = result.Report.Fragments.SingleOrDefault(f => f.CitationId == citationId);
         Wire.Require(fragment is not null, "Cita ajena al contexto seleccionado.");
         var corpus = result.Report.Corpora.Single(c => c.ResultId == fragment.CorpusResultId);
-        return new DocumentContextCitation(corpus, fragment, state.Evidence[fragment.Segment.EvidenceId]);
+        return CiteDocumentFragment(state, corpus, fragment);
     });
+    private static DocumentContextCitation CiteDocumentFragment(WorkspaceState state, DocumentContextCorpus corpus, DocumentContextFragment fragment)
+    {
+        var evidence = state.Evidence[fragment.Segment.EvidenceId];
+        var resource = state.DocumentCorpusResults[corpus.ResultId].Resources.Single(r => r.Id == fragment.ResourceId);
+        var page = evidence.Location.PdfPage is { } number && resource.SourceSha256 == evidence.SourceSha256
+            ? resource.Pdf?.StructuredPages?.SingleOrDefault(p => p.Page == number) : null;
+        var citation = new DocumentContextCitation(corpus, fragment, evidence) { SourcePdfPage = page };
+        return page is null ? citation : citation with { PdfSourceStamp = DocumentPdfLiteralBinding.Stamp(citation) };
+    }
+
 }

@@ -170,7 +170,7 @@ public partial class DocumentGeneration : IDisposable
     private static readonly Regex FieldComparison = new(
         @"\bpasajes de (?<first>[a-z][a-z_0-9]*) y los de (?<second>[a-z][a-z_0-9]*)\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
-    private static readonly string SynthesisPromptSha256 = Wire.Id("document-synthesis-prompt/38", SynthesisInstructions, SynthesisSchema, DefinitionInstructions, DefinitionSchema, DefinitionDetailsInstructions, DefinitionDetailsFormat.GetRawText(), DefinitionQuestion.ToString(), DocumentNarrative.PromptSha256, "definition-single-content-term-literal-binding-generic-nature/3", "named-pdf-blocks-with-retrieved-context/2", ConsolidationSchema, ConditionalRepairInstructions, ConditionalPartsInstructions, ConditionalPartsSchema,
+    private static readonly string SynthesisPromptSha256 = Wire.Id("document-synthesis-prompt/38", SynthesisInstructions, SynthesisSchema, DefinitionInstructions, DefinitionSchema, DefinitionDetailsInstructions, DefinitionDetailsFormat.GetRawText(), DefinitionQuestion.ToString(), DocumentNarrative.PromptSha256, "definition-single-content-term-literal-binding-generic-nature/3", "named-pdf-blocks-with-retrieved-context/2", DocumentPdfLiteralBinding.Version, ConsolidationSchema, ConditionalRepairInstructions, ConditionalPartsInstructions, ConditionalPartsSchema,
         VerificationInstructions, VerificationSchema, WholePassageInstructions, WholePassageSchema, RefineInstructions,
         ConsolidateInstructions, SupplementInstructions, PreserveCoverage, ProcedureInstructions, ProcedureCoverage,
         ProcedureQuestion.ToString(), DecisionQuestion.ToString(), DecisionEvidence.ToString(), FieldComparison.ToString(),
@@ -387,6 +387,27 @@ public partial class DocumentGeneration : IDisposable
             if (definition)
                 final = await AddDefinitionDetailsAsync(chat, final, token).ConfigureAwait(false);
             var claims = final.Claims!;
+            // Resolve only the supported literal PDF form against admitted native clauses.
+            // This narrows the quote; it never substitutes for the mandatory semantic review.
+            var sourceRejected = false;
+            var sourceClaims = new List<DocumentAnswerClaim>();
+            foreach (var claim in claims)
+            {
+                var citation = prepared.Citations.Single(c => c.Fragment.CitationId == claim.Citation);
+                var binding = DocumentPdfLiteralBinding.Resolve(claim, citation);
+                if (binding.Applicable && !binding.Bound)
+                {
+                    sourceRejected = true;
+                    continue;
+                }
+                sourceClaims.Add(binding.Bound
+                    ? claim with { Quote = binding.Quote!, PdfSourceBinding = binding.Evidence }
+                    : claim);
+            }
+            if (sourceClaims.Count == 0 || definition && sourceClaims[0].Text != final.Claims![0].Text)
+                return new Selection("unverified", [], []);
+            claims = sourceClaims;
+            if (sourceRejected) final = final with { State = "partial", EvidenceRejected = true };
             // A later refinement can remove a condition again; never rely solely on model review.
             if (claims.Any(c => DocumentConditionalEvidenceGuard.RequiresRepair(c.Text, c.Quote)))
                 return new Selection("unverified", [], []);

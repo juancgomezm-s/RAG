@@ -63,7 +63,7 @@ public sealed partial class Workspace
             anchors, "Contexto técnico local a partir del ranking documental, con presupuestos de texto UTF-8 y citas de ingesta.", cancellation, spec.ExpandDocxTableRows);
         var corpora = search.Corpora.ToDictionary(c => c.ResultId, StringComparer.Ordinal);
         var citations = context.Fragments.Select(f =>
-            new DocumentContextCitation(corpora[f.CorpusResultId], f, state.Evidence[f.Segment.EvidenceId])).ToList();
+            CiteDocumentFragment(state, corpora[f.CorpusResultId], f)).ToList();
         cancellation.ThrowIfCancellationRequested();
         return new DocumentHybridContextReport(search, context, citations,
             search.Limited || context.Exclusions.Count > 0 || citations.Count == 0, Wire.Hash(Wire.Encode(spec)),

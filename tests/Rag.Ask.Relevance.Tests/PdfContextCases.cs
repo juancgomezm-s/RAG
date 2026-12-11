@@ -16,10 +16,12 @@ internal static class PdfContextCases
     {
         var location=new EvidenceLocation(0,Encoding.UTF8.GetByteCount(text),null){PdfPage=pdf?page:null};
         var evidence=new EvidenceRecord(Hash("evidence-"+version+page),"own-source",version,"own-profile",1,pdf?"catalog.pdf":"fields.md",Hash(version),location,Support.Extraido,"Own PDF fixture","fixture",DateTimeOffset.UnixEpoch,null,null,null,false);
-        var segment=new DocumentSegment("segment-"+page,1,text,location,Hash(text),evidence.Id);
-        return new(new("own-corpus","own-source",version,"own-profile",1,true),new("C"+page,"own-corpus","own-resource",evidence.UnitPath,segment,true,[page]),evidence);
+        var native=pdf?PdfBindingCases.Cite(text):null;
+        var segment=new DocumentSegment("segment-"+page,1,text,location,Hash(text),evidence.Id){PdfStructure=native?.Fragment.Segment.PdfStructure};
+        var cite=new DocumentContextCitation(new("own-corpus","own-source",version,"own-profile",1,true),new("C"+page,"own-corpus","own-resource",evidence.UnitPath,segment,true,[page]),evidence){SourcePdfPage=native is null?null:native.SourcePdfPage! with {Page=page}};
+        return cite with {PdfSourceStamp=DocumentPdfLiteralBinding.Stamp(cite)};
     }
-    static DocumentHybridContextReport Context(string question=Question,string? second=PageTwo,string first=PageOne,string version="v1",bool pdf=true)
+    internal static DocumentHybridContextReport Context(string question=Question,string? second=PageTwo,string first=PageOne,string version="v1",bool pdf=true)
     {
         var citations=new List<DocumentContextCitation>{Citation(first,1,version,pdf)};if(second is not null)citations.Add(Citation(second,2,version,pdf));
         var corpora=new List<DocumentContextCorpus>{citations[0].Corpus};
@@ -85,14 +87,22 @@ internal static class PdfContextCases
         Check("real-product-entry-keeps-both-pdf-page-citations",result.Claims is {Count:3}&&result.Citations.Select(c=>c.Page).Order().SequenceEqual(new int?[]{1,2})&&result.Answer!.Contains("avena")&&!result.Answer.Contains("vainilla"));
         workspace.SetDocumentLibraryAccess("catalog","catalog.pdf",false);var callsBeforeDenial=Fake.TotalCalls;var denied=await work.ProductSearchAsync(Question,default);
         Check("revoked-source-cannot-supply-any-page",denied.Answer is null&&denied.Citations.Count==0&&Fake.TotalCalls==callsBeforeDenial);
+        var (_,legacy)=await Seed(Path.Combine(root,"legacy-without-structure"),false);var legacyResult=await legacy.ProductSearchAsync(Question,default);
+        Check("legacy-without-structure-does-not-invent-carrier-binding",legacyResult.Claims!.All(c=>!c.Text.Contains("avena"))&&legacyResult.Status=="Partial");
         File.WriteAllText(Path.Combine(root,"result.json"),Wire.Encode(new{passed=checks.Count,ownSyntheticSource=true,simulatedExtraction=true,realModel=false,extraSearches=0}));Console.WriteLine($"PASS {checks.Count} PDF context checks");
     }
-    internal static async Task<(Workspace,LocalWorkbench)> Seed(string root)
+    internal static async Task<(Workspace,LocalWorkbench)> Seed(string root,bool structured=true)
     {
         if(Directory.Exists(root))throw new Exception("Fresh fixture required");var input=Path.Combine(root,"input");Directory.CreateDirectory(input);
         File.WriteAllText(Path.Combine(input,"catalog.pdf"),"%PDF-1.4\n% own synthetic extraction fixture\n%%EOF\n");
         var state=Path.Combine(root,"state");var ws=new Workspace(state);var vectors=new EntityScenario.Vectors();
-        await ws.SyncDocumentLibraryAsync("catalog",input,vectors,(file,ct)=>Task.FromResult(new DocumentPdfReport(DocumentPdfExtraction.Extractor,Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(file))),[new(1,PageOne),new(2,PageTwo)])));
+        DocumentPdfPage Page(string text,int number)
+        {
+            var native=PdfBindingCases.Cite(text);var bytes=Encoding.UTF8.GetBytes(text);
+            return new(number,text){StructuredBlocks=native.SourcePdfPage!.Blocks.Select(b=>new DocumentPdfBlock(b.Order,b.Kind,Encoding.UTF8.GetString(bytes,b.TextUtf8Start,b.TextUtf8Length),b.TextUtf8Start,b.TextUtf8Length,null)).ToList()};
+        }
+        if(structured)await ws.SyncDocumentLibraryWithExtractionAsync("catalog",input,vectors,(file,_,ct)=>Task.FromResult(new DocumentPdfReport(DocumentPdfExtraction.StructuredExtractor,Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(file))),[Page(PageOne,1),Page(PageTwo,2)])),structuredPdf:true);
+        else await ws.SyncDocumentLibraryAsync("catalog",input,vectors,(file,ct)=>Task.FromResult(new DocumentPdfReport(DocumentPdfExtraction.Extractor,Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(file))),[new(1,PageOne),new(2,PageTwo)])));
         var profile=Path.Combine(root,"embedding.json");File.WriteAllText(profile,Wire.Encode(new OpenAiCompatibleEmbeddingProfile("openai-compatible","http://127.0.0.1:1",vectors.Space.Model,vectors.Space.Revision,2,VerifyModel:false)));
         var work=new LocalWorkbench(state,null,profile,null,"catalog",false,null,null,null);
         typeof(LocalWorkbench).GetField("_embeddings",BindingFlags.Instance|BindingFlags.NonPublic)!.SetValue(work,new DocumentEmbeddingConfiguration(vectors.Space,1,()=>new EntityScenario.Vectors(),()=>new("synthetic",vectors.Space.Model,new string('a',64),"Synthetic")));

@@ -2,6 +2,8 @@ using System.Reflection;
 using Rag.Core;
 using Rag.Web;
 
+if(args[0]=="pdf-binding"){await PdfBindingCases.Run(args[1]);return;}
+
 if(args[0] is "native-pdf" or "native-pdf-host" or "native-pdf-inspect"){await PdfNativeScenario.Run(args);return;}
 if(args[0]=="pdf-context"){await PdfContextCases.Run(args[1]);return;}
 if(args[0]=="pdf-context-host"){await PdfContextCases.Host(args[1],int.Parse(args[2]));return;}
