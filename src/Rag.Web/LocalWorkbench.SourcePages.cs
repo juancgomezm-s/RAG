@@ -43,8 +43,31 @@ internal sealed partial class LocalWorkbench
     }
     private void RequireOriginalPageVersion()
     {
-        Wire.Require(_sourcePages is not null,"No hay origen PDF configurado.");var bytes=SourcePageBytes(SourcePageFile(_sourcePages!.OriginalFile),32*1024*1024);
-        Wire.Require(bytes.AsSpan().StartsWith("%PDF-"u8)&&SourcePageHash(bytes)==_sourcePages.OriginalSha256,"La versión del PDF de origen cambió.");
+        Wire.Require(_sourcePages is not null,"No hay origen PDF configurado.");
+        var file=SourcePageFile(_sourcePages!.OriginalFile);Paths.NoLinks(file);
+        // Same read-sharing contract as ReadAllBytes; deny writers/deletion while hashing.
+        using var input=new FileStream(file,FileMode.Open,FileAccess.Read,FileShare.Read,1,FileOptions.SequentialScan);
+        RequireOriginalPageStreamVersion(input,_sourcePages.OriginalSha256);
+    }
+    private static void RequireOriginalPageStreamVersion(Stream input,string expectedSha256)
+    {
+        const int limit=32*1024*1024;
+        var length=input.Length;
+        Wire.Require(length is >0 and <=limit,"Evidencia de página fuera de presupuesto.");
+        using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        Span<byte> buffer=stackalloc byte[16*1024];
+        Span<byte> header=stackalloc byte[5];var prefix=0;long total=0;
+        int read;
+        while((read=input.Read(buffer))!=0)
+        {
+            total+=read;
+            Wire.Require(total<=length&&total<=limit,"Evidencia de página cambió de tamaño.");
+            if(prefix<header.Length){var take=Math.Min(header.Length-prefix,read);buffer[..take].CopyTo(header[prefix..]);prefix+=take;}
+            hash.AppendData(buffer[..read]);
+        }
+        Wire.Require(total==length&&input.Length==length,"Evidencia de página cambió de tamaño.");
+        Wire.Require(prefix==header.Length&&header.SequenceEqual("%PDF-"u8)
+            &&Convert.ToHexStringLower(hash.GetHashAndReset())==expectedSha256,"La versión del PDF de origen cambió.");
     }
     public void ConfigureSourcePages(string file)
     {

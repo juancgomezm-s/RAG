@@ -8,7 +8,8 @@ using Rag.Core;
 using Rag.Web;
 
 var mode=args[0];var root=Path.GetFullPath(args[1]);
-if(!Directory.Exists(root))await Fixture.Seed(root);
+if(mode=="original-version"){await SourcePageVersionChecks.Run(root);return;}
+if(!Directory.Exists(root)){await Fixture.Seed(root);if(args.ElementAtOrDefault(4)=="large")SourcePageVersionChecks.UseLargeOriginal(root);}
 if(mode=="suite"){await Checks.Run(root);return;}
 if(mode!="host")throw new Exception("suite or host required");
 var port=int.Parse(args[2]);if(port is 5078 or 5079 or 5197)throw new Exception("Reserved port");

@@ -37,3 +37,28 @@ estos campos opcionales, siguen siendo legibles y no se reconstruyen por nombre.
 Revocar o cambiar la versión oculta la ficha completa. Una imagen guardada incluye
 la huella original del PDF, además de página y ancla; no se identifica una ocurrencia
 sólo por el hash del PNG. No se regenera evidencia al abrir el historial.
+
+
+## Validación acotada del original PDF
+
+```powershell
+dotnet artifacts/bin/Rag.Ask.Pdf.Tests/Release/net10.0/Rag.IntegrationTests.dll original-version artifacts/pdf-original-version
+node tests/Rag.Ask.Pdf.Tests/edge.cjs artifacts/pdf-original-edge large-lexical
+```
+
+También requieren destinos nuevos. Generan un PDF propio válido de unos 31 MiB,
+comparan SHA-256 completo con un oráculo independiente y repiten validaciones y
+lecturas de figura. La comprobación de versión lee secuencialmente con un búfer
+de 16 KiB; conserva firma, límite de 32 MiB, autorización, procedencia y rechazo
+de cambios. No hay caché por fecha o tamaño. La descarga del original y otras
+lecturas que devuelven bytes completos quedan fuera de este cambio.
+
+La prueba mide asignaciones administradas del hilo y muestras antes/después de
+privados, working set y GC comprometida; estas muestras **no son picos**. No induce
+GC ni carga modelos. El límite de asignación compara el mismo recorrido con
+original pequeño y grande, sin atribuir sus otras asignaciones al PDF.
+
+Edge usa recuperación léxica sin inferencia, captura mediante CDP los bytes de
+la misma petición que renderizó la imagen y comprueba aparte un segundo GET.
+Incluye cita, versión, revocación y móvil emulado. No acredita inferencia real,
+una presión general de memoria resuelta ni una prueba del servicio de trabajo.
