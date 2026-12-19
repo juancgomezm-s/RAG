@@ -59,6 +59,10 @@ await Reject("period-bound", () => query.ExecuteAsync(input with { End = "2027-0
 Check("invalid-period-no-provider", t.Calls == 0);
 var answer = await query.ExecuteAsync(input, () => sidFixture, default);
 Check("complete-period-typed-points-order-and-cut", answer.Points.Points == 25 && answer.LastEligibleOrder.Date == "2026-01-20" && answer.Source.DataCut == "demo-cut-1" && answer.Synthetic);
+var beforeCorrection=answer;t.Mode="corrected";var corrected=await query.ExecuteAsync(input,()=>sidFixture,default);t.Mode="";
+Check("late-correction-has-own-cut-and-result",corrected.Points.Points==30&&corrected.LastEligibleOrder.Date=="2026-01-12"&&corrected.Source.DataCut=="demo-cut-2");
+Check("data-cut-is-not-contract-revision",corrected.Source.Revision==beforeCorrection.Source.Revision&&corrected.Source.ContractSha256==beforeCorrection.Source.ContractSha256&&corrected.Source.ResponseSha256!=beforeCorrection.Source.ResponseSha256);
+Check("previous-result-not-mutated-by-correction",beforeCorrection.Points.Points==25&&beforeCorrection.LastEligibleOrder.Date=="2026-01-20"&&beforeCorrection.Source.DataCut=="demo-cut-1");
 Check("server-bound-network-subject", t.Last!.Query.Contains("net=red-alpha", StringComparison.Ordinal) && t.Last.Query.Contains("who=person-a", StringComparison.Ordinal));
 answer = await query.ExecuteAsync(Input("beta"), () => sidFixture, default);
 Check("second-network-confirmed-zero-and-no-eligible-order", answer.Points.State == "Known" && answer.Points.Points == 0 && answer.LastEligibleOrder.State == "None");
@@ -128,6 +132,7 @@ sealed class Handler(Transport t) : HttpMessageHandler
         if (t.Mode == "bad-points") body["points"] = "not-a-number";
         if (t.Mode == "bad-date") body["lastDate"] = "2026-02-01";
         if (t.Mode == "no-cut") body["cut"] = "";
+        if (t.Mode == "corrected") { body["points"]=30;body["lastDate"]="2026-01-12";body["cut"]="demo-cut-2"; }
         if (t.Mode == "extra") body["extra"] = "never exposed";
         var status = t.Mode == "down" ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.OK;
         if (t.Entered is not null) { t.Entered.SetResult(); await t.Release!.Task.WaitAsync(ct); }

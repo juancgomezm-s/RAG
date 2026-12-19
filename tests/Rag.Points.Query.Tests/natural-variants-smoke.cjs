@@ -43,8 +43,9 @@ const clickText=async (selector,text)=>ev(`(()=>{const b=[...document.querySelec
   await clickText('#results button','Ver cita de movimiento');
   check('movement-citation-'+verb,await ev("document.querySelector('#evidence-body').innerText.includes('example.points')"));
  }await shot('movements-only');
- await scenario('ready');await submit('¿Cuántos puntos tiene Juan Carlos, cómo los ganó y cuál fue su último pedido?');await disposition('Available');
+ await scenario('ready');await submit('¿Cuántos puntos tiene Juan Carlos, cómo los consiguió y cuál fue su último pedido?');await disposition('Available');
  check('full-question-retains-all-facts',await ev("!!document.querySelector('.points-balance')&&document.querySelector('#results').innerText.includes('P102')&&document.querySelector('#results').innerText.includes('Canje C10')"));
+ write('full-question.json',{question:'¿Cuántos puntos tiene Juan Carlos, cómo los consiguió y cuál fue su último pedido?',entry:origin+'/#consulta',text:await text(),synthetic:true,realBusinessData:false});await shot('full-question');
  await submit('¿Cuántos puntos tiene Cero Documentado?');await disposition('Available');
  check('zero-proven-without-unrequested-missing-order', (await text()).includes('Saldo documentado: 0 puntos.'));
  await submit('¿Cuántos puntos tiene Sin Movimientos?');await disposition('Partial');

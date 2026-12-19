@@ -1,0 +1,25 @@
+{
+  "version": "own-loyalty-late-correction/1",
+  "synthetic": true,
+  "period": { "start": "2026-01-01", "end": "2026-01-31", "inclusive": true, "timezone": "UTC" },
+  "rules": "Demostración: última versión registrada antes del corte; puntos por fecha efectiva dentro del periodo; último pedido pagado y no cancelado. No son reglas empresariales.",
+  "cuts": {
+    "cut-r1": { "id": "synthetic-asof-2026-02-01T00:00:00Z-r1", "asOf": "2026-02-01T00:00:00Z", "expectedPoints": 25, "expectedOrder": "2026-01-20" },
+    "cut-r2": { "id": "synthetic-asof-2026-02-04T00:00:00Z-r2", "asOf": "2026-02-04T00:00:00Z", "expectedPoints": 30, "expectedOrder": "2026-01-12" }
+  },
+  "movements": [
+    { "id": "m0", "date": "2025-12-31", "recordedAt": "2025-12-31T12:00:00Z", "points": 100 },
+    { "id": "m1", "date": "2026-01-03", "recordedAt": "2026-01-03T12:00:00Z", "points": 10 },
+    { "id": "m2", "date": "2026-01-11", "recordedAt": "2026-01-11T12:00:00Z", "points": 15 },
+    { "id": "m2", "date": "2026-01-11", "recordedAt": "2026-02-03T12:00:00Z", "points": 20 }
+  ],
+  "orders": [
+    { "id": "o0", "date": "2026-01-12", "recordedAt": "2026-01-12T12:00:00Z", "paid": true, "cancelled": false },
+    { "id": "o1", "date": "2026-01-20", "recordedAt": "2026-01-20T12:00:00Z", "paid": true, "cancelled": false },
+    { "id": "o1", "date": "2026-01-20", "recordedAt": "2026-02-03T12:00:00Z", "paid": true, "cancelled": true },
+    { "id": "o2", "date": "2026-01-30", "recordedAt": "2026-01-30T12:00:00Z", "paid": true, "cancelled": true },
+    { "id": "o3", "date": "2026-01-31", "recordedAt": "2026-01-31T12:00:00Z", "paid": false, "cancelled": false }
+  ],
+  "boundaryControl": { "start": "2026-01-03", "end": "2026-01-11", "cut": "cut-r1", "expectedPoints": 25, "expectedOrder": null },
+  "oracle": "Resultados literales de desarrollo escritos antes de ejecutar el RAG, no calculados por su parser ni referencia empresarial independiente."
+}

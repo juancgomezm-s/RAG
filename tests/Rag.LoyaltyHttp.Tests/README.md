@@ -28,3 +28,11 @@ node --test tests/Rag.F7.Product.Tests/product-ui.test.cjs
 ```
 
 Guía de habilitación y límites: [HTTP_API_PUNTOS_PERIODO.md](../../docs/HTTP_API_PUNTOS_PERIODO.md).
+
+El mismo Edge incluye la [fixture propia de corrección tardía](late-correction.fixture.json):
+mismo período, dos cortes fechados, corrección de puntos/cancelación posterior,
+replay del corte anterior y límites inclusivos. El proveedor calcula sus respuestas
+con versiones por fecha de registro; las expectativas son literales y anteriores
+al RAG. Se conserva el hash del fixture y de cada respuesta/corte. El cliente no
+elige `as-of`; sólo el proveedor de prueba cambia de instantánea. Esto no acredita
+historia ni transacciones de una API real. [Expediente F2](../../docs/f2-admision/puntos/README.md).

@@ -1,6 +1,6 @@
 'use strict';
 // Full product entry point, authenticated Windows reader; synthetic APIs and counters, isolated owned processes.
-const fs=require('node:fs'),path=require('node:path'),cp=require('node:child_process'),http=require('node:http'),net=require('node:net');
+const fs=require('node:fs'),path=require('node:path'),cp=require('node:child_process'),http=require('node:http'),net=require('node:net'),crypto=require('node:crypto');
 const root=path.resolve(process.argv[2]),repo=process.cwd(),out=path.join(root,'edge'),dll=path.join(repo,'artifacts/bin/Rag.LoyaltyHttp.Tests/Release/net10.0/Rag.IntegrationTests.dll');
 if(fs.existsSync(out))throw Error('New evidence directory required');fs.mkdirSync(out);
 const checks=[],hits=[],errors=[],owned=[],pending=new Map();let web,browser,ws,serial=0,mode='',entered=null,release=null,modelCalls=0,modelMetadataCalls=0;
@@ -13,20 +13,25 @@ const until=async expression=>{for(let n=0;n<240;n++){if(await ev(expression))re
 const stop=async p=>{if(p&&p.exitCode===null&&p.signalCode===null){p.kill();await Promise.race([new Promise(r=>p.once('exit',r)),wait(5000).then(()=>{throw Error('Owned child did not close')})])}};
 const shot=async name=>{await ev("document.querySelector('#loyalty-period-root').scrollIntoView({block:'end'});true");const p=await cdp('Page.captureScreenshot',{format:'png'});fs.writeFileSync(path.join(out,name+'.png'),Buffer.from(p.data,'base64'))};
 const servers=[];
+const correctionFile=path.join(repo,'tests/Rag.LoyaltyHttp.Tests/late-correction.fixture.json'),correctionBytes=fs.readFileSync(correctionFile),correction=JSON.parse(correctionBytes);
+if(correction.synthetic!==true)throw Error('Synthetic correction fixture required');
+const correctionSha=crypto.createHash('sha256').update(correctionBytes).digest('hex');
+const latest=(versions,asOf)=>[...versions.filter(v=>v.recordedAt<=asOf).reduce((m,v)=>{const old=m.get(v.id);if(!old||old.recordedAt<v.recordedAt)m.set(v.id,v);return m},new Map()).values()];
 (async()=>{try{
  let secrets='';for await(const s of process.stdin)secrets+=s;const credential=JSON.parse(secrets);
  const provider=http.createServer(async(req,res)=>{
-  hits.push({method:req.method,path:req.url});const u=new URL(req.url,'http://127.0.0.1'),p=u.searchParams;
+  const hit={method:req.method,path:req.url};hits.push(hit);const u=new URL(req.url,'http://127.0.0.1'),p=u.searchParams;
   if(req.method!=='GET'||u.pathname!=='/api/period'){res.writeHead(404);res.end();return}
   const beta=p.get('net')==='red-beta',unknown=p.get('who')==='person-u';
   // Own fictional rules: earned points only in inclusive date window; independently paid, noncancelled orders.
-  const earned=beta?[]:[{date:'2025-12-31',points:100},{date:'2026-01-03',points:10},{date:'2026-01-11',points:15}];
-  const orders=beta?[]:[{date:'2026-01-20',paid:true,cancelled:false},{date:'2026-01-30',paid:true,cancelled:true},{date:'2026-01-31',paid:false,cancelled:false}];
+  let earned=beta?[]:[{date:'2025-12-31',points:100},{date:'2026-01-03',points:10},{date:'2026-01-11',points:15}];
+  let orders=beta?[]:[{date:'2026-01-20',paid:true,cancelled:false},{date:'2026-01-30',paid:true,cancelled:true},{date:'2026-01-31',paid:false,cancelled:false}];
+  const cut=correction.cuts[mode];if(cut&&!beta&&!unknown){earned=latest(correction.movements,cut.asOf);orders=latest(correction.orders,cut.asOf);}
   const inside=x=>x.date>=p.get('from')&&x.date<=p.get('to');const eligible=orders.filter(x=>inside(x)&&x.paid&&!x.cancelled).sort((a,b)=>b.date.localeCompare(a.date));
-  const body={network:p.get('net'),subject:p.get('who'),start:p.get('from'),end:p.get('to'),cut:'synthetic-cut-1',complete:mode!=='partial',pointsKnown:!unknown,points:unknown?null:earned.filter(inside).reduce((s,x)=>s+x.points,0),orderKnown:!unknown,lastDate:unknown?null:eligible[0]?.date||null};
+  const body={network:p.get('net'),subject:p.get('who'),start:p.get('from'),end:p.get('to'),cut:cut?.id||'synthetic-cut-1',complete:mode!=='partial',pointsKnown:!unknown,points:unknown?null:earned.filter(inside).reduce((s,x)=>s+x.points,0),orderKnown:!unknown,lastDate:unknown?null:eligible[0]?.date||null};
   if(mode==='invalid')body.points='wrong type';
   if(entered){entered.resolve();await release.promise}
-  res.writeHead(mode==='down'?503:200,{'Content-Type':'application/json'});res.end(JSON.stringify(body));
+  res.writeHead(mode==='down'?503:200,{'Content-Type':'application/json'});const responseBytes=JSON.stringify(body);hit.responseSha256=crypto.createHash('sha256').update(responseBytes).digest('hex');hit.dataCut=body.cut;res.end(responseBytes);
  });servers.push(provider);await new Promise(r=>provider.listen(0,'127.0.0.1',r));
  const modelName='period-counter:synthetic',digest='a'.repeat(64);
  const model=http.createServer((req,res)=>{if(req.method==='GET'&&req.url==='/api/tags'){modelMetadataCalls++;res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({models:[{model:modelName,name:modelName,digest}]}));return}modelCalls++;res.writeHead(503,{'Content-Type':'application/json'});res.end('{}')});servers.push(model);await new Promise(r=>model.listen(0,'127.0.0.1',r));
@@ -46,11 +51,22 @@ const servers=[];
  await ev("document.querySelector('#loyalty-period-root summary').click();true");
  check('actual-reader-Preguntar-not-admin',await ev("fetch('/api/http-api/sources').then(r=>r.status===403)"));
  check('only-explicit-subjects-visible-no-provider',await ev("document.querySelector('#loyalty-period-grant').options.length===3&&!document.querySelector('#loyalty-period-root').innerText.includes('No autorizado')")&&hits.length===0);
- async function choose(g){await ev(`(()=>{const s=document.querySelector('#loyalty-period-grant');s.value=${JSON.stringify(g)};s.dispatchEvent(new Event('input'));document.querySelector('#loyalty-period-start').value='2026-01-01';document.querySelector('#loyalty-period-end').value='2026-01-31';document.querySelector('#loyalty-period-form').requestSubmit();return true})()`)}
+ async function choose(g,start='2026-01-01',end='2026-01-31'){await ev(`(()=>{const s=document.querySelector('#loyalty-period-grant');s.value=${JSON.stringify(g)};s.dispatchEvent(new Event('input'));document.querySelector('#loyalty-period-start').value=${JSON.stringify(start)};document.querySelector('#loyalty-period-end').value=${JSON.stringify(end)};document.querySelector('#loyalty-period-form').requestSubmit();return true})()`)}
  await choose('alpha');await until("document.querySelector('#loyalty-period-points')?.innerText.includes('25')");await ev("document.querySelector('.loyalty-period-proof summary').click();true");
  check('real-HTTP-alpha-points-order-cut-visible',hits.length===1&&await ev("document.querySelector('#loyalty-period-order').innerText.includes('2026-01-20')&&document.querySelector('.loyalty-period-proof').innerText.includes('synthetic-cut-1')"));await shot('alpha');
  await cdp('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await shot('mobile');check('mobile-no-proof-clipping',await ev("[...document.querySelectorAll('.loyalty-period-proof p')].every(p=>p.scrollWidth<=p.clientWidth)"));await cdp('Emulation.setDeviceMetricsOverride',{width:1440,height:1100,deviceScaleFactor:1,mobile:false});
- await choose('beta');await until("document.querySelector('#loyalty-period-points')?.innerText.includes(': 0.')");check('beta-confirmed-zero-no-old-alpha-evidence',await ev("document.querySelector('#loyalty-period-order').innerText.includes('No hubo')&&!document.querySelector('#loyalty-period-result').innerText.includes('25')&&!document.querySelector('#loyalty-period-order').innerText.includes('2026-01-20')"));await shot('beta-zero');
+ const cutView=()=>ev("({points:document.querySelector('#loyalty-period-points').innerText,order:document.querySelector('#loyalty-period-order').innerText,proof:document.querySelector('.loyalty-period-proof').innerText,contract:document.querySelector('.loyalty-period-proof p:nth-of-type(2)').innerText})");
+ mode='cut-r1';await choose('alpha');await until("document.querySelector('.loyalty-period-proof')");await ev("document.querySelector('.loyalty-period-proof').open=true;true");await until(`document.querySelector('.loyalty-period-proof')?.innerText.includes(${JSON.stringify(correction.cuts['cut-r1'].id)})`);const originalCut=await cutView();
+ check('first-cut-excludes-late-correction',originalCut.points.includes(': '+correction.cuts['cut-r1'].expectedPoints+'.')&&originalCut.order.includes(correction.cuts['cut-r1'].expectedOrder));
+ mode='cut-r2';await choose('alpha');await until("document.querySelector('.loyalty-period-proof')");await ev("document.querySelector('.loyalty-period-proof').open=true;true");await until(`document.querySelector('.loyalty-period-proof')?.innerText.includes(${JSON.stringify(correction.cuts['cut-r2'].id)})`);const correctedCut=await cutView();
+ check('same-period-late-correction-and-cancellation-visible',correctedCut.points.includes(': '+correction.cuts['cut-r2'].expectedPoints+'.')&&correctedCut.order.includes(correction.cuts['cut-r2'].expectedOrder)&&!correctedCut.order.includes('2026-01-20'));
+ const pinned=JSON.parse(fs.readFileSync(path.join(root,'loyalty.json'),'utf8')).mapping;check('correction-proof-keeps-contract-and-changes-response',!!originalCut.contract&&correctedCut.contract===originalCut.contract&&correctedCut.contract.includes(pinned.catalogVersion)&&hits.at(-1).responseSha256!==hits.at(-2).responseSha256&&correctedCut.proof.includes(hits.at(-1).responseSha256));await shot('late-correction');
+ mode='cut-r1';await choose('alpha');await until("document.querySelector('.loyalty-period-proof')");await ev("document.querySelector('.loyalty-period-proof').open=true;true");await until(`document.querySelector('.loyalty-period-proof')?.innerText.includes(${JSON.stringify(correction.cuts['cut-r1'].id)})`);const restoredCut=await cutView();
+ check('old-cut-replay-does-not-inherit-new-values',restoredCut.points===originalCut.points&&restoredCut.order===originalCut.order&&hits.at(-1).responseSha256===hits.at(-3).responseSha256);
+ const boundary=correction.boundaryControl;await choose('alpha',boundary.start,boundary.end);await until(`document.querySelector('#loyalty-period-order')?.innerText.includes('No hubo')`);await ev("document.querySelector('.loyalty-period-proof').open=true;true");const bounded=await cutView();
+ check('inclusive-period-boundaries-and-ineligible-order-excluded',bounded.points.includes(': '+boundary.expectedPoints+'.')&&bounded.order.includes('No hubo'));
+ write('late-correction.json',{fixtureSha256:correctionSha,synthetic:true,period:correction.period,originalCut,correctedCut,restoredCut,boundary:bounded,oracle:correction.oracle,modelCalls,clientAsOfSelector:false,cutChosenOnlyBySyntheticProvider:true});mode='';
+ await choose('beta');await until("document.querySelector('#loyalty-period-points')?.innerText.includes(': 0.')");check('beta-confirmed-zero-no-old-alpha-evidence',await ev("document.querySelector('#loyalty-period-order').innerText.includes('No hubo')&&document.querySelector('#loyalty-period-points').innerText.includes(': 0.')&&!document.querySelector('#loyalty-period-order').innerText.includes('2026-01-20')"));await shot('beta-zero');
  await choose('unknown');await until("document.querySelector('#loyalty-period-points')?.innerText.includes('desconocidos')");check('unknown-is-not-zero',await ev("!document.querySelector('#loyalty-period-points').innerText.includes(': 0')&&document.querySelector('#loyalty-period-order').innerText.includes('desconocida')"));
  const direct=async body=>ev(`fetch('/api/loyalty-period/read',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(${JSON.stringify(body)})}).then(async r=>({status:r.status,value:await r.json()}))`);
  const options=await ev("fetch('/api/loyalty-period/options').then(r=>r.json())"),request={grantId:'alpha',scopeSha256:options.scopeSha256,mappingSha256:options.mappingSha256,start:'2026-01-01',end:'2026-01-31'};let before=hits.length;

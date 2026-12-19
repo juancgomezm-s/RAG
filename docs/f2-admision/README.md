@@ -1,5 +1,8 @@
 # Admisión F2: ficha para revisar antes de medir
 
+Módulo elegido por Juan: [expediente de puntos y último pedido](puntos/README.md),
+con ensayo sintético reproducible y propuesta D4 nueva no aprobada. No cambia el estado de estas plantillas.
+
 **Borrador sin aprobar; plantillas vacías.** El equipo prepara el expediente;
 Juan confirma el módulo y la persona que conoce sus reglas. Esa persona y el
 custodio/revisor acuerdan representatividad, independencia y D4. No se necesita
