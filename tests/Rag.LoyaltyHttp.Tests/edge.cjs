@@ -12,6 +12,15 @@ const ev=async expression=>{const r=await cdp('Runtime.evaluate',{expression,awa
 const until=async expression=>{for(let n=0;n<240;n++){if(await ev(expression))return;await wait(100)}throw Error('UI timeout '+expression)};
 const stop=async p=>{if(p&&p.exitCode===null&&p.signalCode===null){p.kill();await Promise.race([new Promise(r=>p.once('exit',r)),wait(5000).then(()=>{throw Error('Owned child did not close')})])}};
 const shot=async name=>{await ev("document.querySelector('#loyalty-period-root').scrollIntoView({block:'end'});true");const p=await cdp('Page.captureScreenshot',{format:'png'});fs.writeFileSync(path.join(out,name+'.png'),Buffer.from(p.data,'base64'))};
+async function closeOwnedBrowserProfile(){
+ const file=path.join(out,'edge-profile','DevToolsActivePort');if(!fs.existsSync(file))return;
+ const lines=fs.readFileSync(file,'utf8').trim().split(/\r?\n/);
+ if(!/^\d+$/.test(lines[0])||!/^\/devtools\/browser\/[a-f0-9-]+$/.test(lines[1]))throw Error('Unexpected own browser endpoint');
+ // Edge can relaunch beyond the Process returned by spawn. Close the actual
+ // browser endpoint for this exclusive profile, rather than only that launcher.
+ const control=new WebSocket('ws://127.0.0.1:'+lines[0]+lines[1]);
+ await new Promise((resolve,reject)=>{const t=setTimeout(()=>{control.close();reject(Error('Own browser close deadline'))},5000);control.onopen=()=>control.send(JSON.stringify({id:1,method:'Browser.close'}));control.onclose=()=>{clearTimeout(t);resolve()};control.onerror=()=>{clearTimeout(t);resolve()}});
+}
 const servers=[];
 const correctionFile=path.join(repo,'tests/Rag.LoyaltyHttp.Tests/late-correction.fixture.json'),correctionBytes=fs.readFileSync(correctionFile),correction=JSON.parse(correctionBytes);
 if(correction.synthetic!==true)throw Error('Synthetic correction fixture required');
@@ -87,4 +96,4 @@ const latest=(versions,asOf)=>[...versions.filter(v=>v.recordedAt<=asOf).reduce(
  check('disabled-read-no-provider',(await direct(request)).status===404&&hits.length===before);check('no-model-requests',modelCalls===0);check('no-runtime-errors',errors.length===0);
  write('result.json',{passed:checks.length,browser:await cdp('Browser.getVersion'),origin,providerCalls:hits.length,modelCalls,modelMetadataCalls,generationConfigured:true,synthetic:true,fullWeb:true,windowsRole:'reader; explicit SID/network/subject grants',viewports:['1440x1100','390x844 emulated'],memgraphConnected:false,hits});
 }catch(e){write('failure.json',{message:e.message,stack:e.stack,errors,hits,modelCalls});if(ws?.readyState===WebSocket.OPEN)try{write('failure-ui.json',await ev("document.querySelector('#loyalty-period-root')?.innerText"));await shot('failure')}catch{}process.exitCode=1}
-finally{release?.resolve();ws?.close();await stop(browser);await stop(web);for(const s of servers){s.closeAllConnections();await new Promise(r=>s.close(r))}write('closed.json',{owned,closed:[browser,web].every(p=>!p||p.exitCode!==null||p.signalCode!==null),serversClosed:true})}})();
+finally{release?.resolve();let browserClosed=true;try{await closeOwnedBrowserProfile()}catch(e){browserClosed=false;process.exitCode=1;write('cleanup-failure.json',{error:String(e)})}ws?.close();await stop(browser);await stop(web);for(const s of servers){s.closeAllConnections();await new Promise(r=>s.close(r))}write('closed.json',{owned,closed:browserClosed&&[browser,web].every(p=>!p||p.exitCode!==null||p.signalCode!==null),browserEndpointClosed:browserClosed,serversClosed:true})}})();
