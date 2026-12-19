@@ -24,6 +24,14 @@ internal sealed partial class CodeWorkbench
         Wire.Require(rootPath.Length<=512&&Paths.SafeRelative(rootPath),"Raíz de includes no válida.");
         return _workspace!.ReadIncludedRunCandidates(includeMapId,rootPath,cancellation);
     }
+    public object PersistentDynamicOrigins(string snapshotId,long generation,string includeMapId,string rootPath,CodeSourceRevision? configuration,CancellationToken cancellation)
+    {
+        IncludesScope(snapshotId,generation,configuration);IncludesMap(snapshotId,generation,includeMapId);
+        Wire.Require(rootPath.Length<=512&&Paths.SafeRelative(rootPath),"Raiz de includes no valida.");
+        var result=_workspace!.ReadPersistentRunCandidates(includeMapId,rootPath,cancellation);
+        IncludesScope(snapshotId,generation,configuration);IncludesMap(snapshotId,generation,includeMapId);
+        return result;
+    }
     public object BuildDynamic(string snapshotId, CodeDynamicBuild input, CodeSourceRevision? configuration, CancellationToken cancellation)
     {
         LineageScope(snapshotId,input.ExpectedGeneration,configuration,true);

@@ -168,3 +168,14 @@ El próximo corte debe contrastar la frontera RUN por handle persistente y firma
 DATASET, antes de ligar callback AFTER-FILL, instancia y acumulación. No convertir
 los cuatro contratos Pending ni las 35 preguntas abiertas en reglas confirmadas,
 ni ampliar a todos los handles por este ejemplo. [Medidas y límites](F2_PRODATASET_PUBLICO.md).
+### F2: origen literal de handle, con identidad aún desconocida
+
+Ya existe una lectura/cita del candidato de creación PERSISTENT SET adyacente en
+el principal, con guardas ante alias/escritura/escape y sin cambiar los reportes
+históricos. El mismo ProDataSet muestra hEntity/OrderEntity.p, pero conserva
+Unknown y DATASET sin analizar. La llamada posterior por hSourceProc dentro de
+una rutina queda fuera del corte. Pendientes: instancia y alcance de handle
+entre rutinas, contrato/transferencia DATASET con vínculo verificable y después
+callback/data-source/acumulación; no resolver por coincidencia de nombres.
+Contraste nativo propio sin BD y Edge documentados en [ProDataSet](F2_PRODATASET_PUBLICO.md).
+No confundir este origen estático con una etapa extra ni con aceptación F2.

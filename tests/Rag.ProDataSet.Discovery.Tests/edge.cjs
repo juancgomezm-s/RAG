@@ -45,6 +45,21 @@ async function closeProfile(){const f=path.join(out,'edge-profile','DevToolsActi
   check('opening-dossier-read-only',hash(stateFile)===before&&JSON.stringify((await get(detail+'?'+query)).value)===JSON.stringify(first.value));
  }
  write('rendered.json',await ev("document.querySelector('#code-body').innerText"));fs.writeFileSync(path.join(out,'result.png'),Buffer.from((await cdp('Page.captureScreenshot',{format:'png'})).data,'base64'));
+ if(cfg.persistentRoot){
+  const dynamic='/api/managed-code/own/revisions/'+cfg.snapshotId+'/dynamic-calls',catalog=await get(dynamic+'?generation='+cfg.generation),map=catalog.value.includeMaps[0];
+  const persistentUrl=dynamic+'/persistent-origins?'+new URLSearchParams({generation:cfg.generation,includeMapId:map.id,rootPath:cfg.persistentRoot}),r=await get(persistentUrl);write('persistent-api.json',r.value);
+  check('public-literal-origin-remains-unknown-no-dataset-binding',r.status===200&&r.value.calls[0].state==='Unknown'&&r.value.calls[0].argumentsState==='NotAnalyzed'&&r.value.calls[0].candidates[0].targetUnitPath===cfg.persistentTarget&&!r.value.runtimeVerified);
+  check('public-persistent-origin-other-source-denied',(await get(persistentUrl,auth.denied)).status===403);
+  await cdp('Page.navigate',{url:origin+'/index.html#codigo?'+new URLSearchParams({source:'own',revision:cfg.snapshotId,configuration:1,lineage:1})});
+  const select=label=>`[...document.querySelectorAll('label')].find(l=>l.firstChild?.textContent===${JSON.stringify(label)})?.querySelector('select')`;
+  await until(`(${select('Mapa dinámico')})?.options.length>1`);
+  await ev(`(()=>{const s=${select('Mapa dinámico')};s.value=s.options[1].value;s.dispatchEvent(new Event('change'));[...document.querySelectorAll('button')].find(b=>b.textContent==='Consultar llamadas dinámicas').click();return true})()`);
+  await until("[...document.querySelectorAll('button')].some(b=>b.textContent==='Ver origen persistente')");
+  await ev(`(()=>{const s=${select('Mapa de includes del perfil')};s.value=${JSON.stringify(map.id)};s.dispatchEvent(new Event('change'));const r=${select('Raíz de expansión')};r.value=${JSON.stringify(cfg.persistentRoot)};[...document.querySelectorAll('button')].find(b=>b.textContent==='Ver origen persistente'&&b.closest('article')?.innerText.includes(${JSON.stringify(cfg.persistentRoot)})).click();return true})()`);
+  await until("document.querySelector('#code-body').innerText.includes('Creacion literal candidata')");check('public-origin-visible-in-Code-lineage',await ev(`document.querySelector('#code-body').innerText.includes(${JSON.stringify(cfg.persistentTarget+' → '+cfg.persistentTarget)})&&document.querySelector('#code-body').innerText.includes('Parametros no analizados')`));
+  await ev(`[...document.querySelectorAll('section.code-card')].find(c=>c.firstElementChild?.textContent===${JSON.stringify(cfg.persistentTarget+' → '+cfg.persistentTarget)}).querySelector('button').click();true`);await until("document.querySelector('#code-evidence-body')?.innerText.includes('PERSISTENT SET hEntity')");check('public-creation-original-citation-opens',true);
+  check('public-origin-read-only',hash(stateFile)===before);write('persistent-rendered.json',await ev("document.querySelector('#code-body').innerText"));fs.writeFileSync(path.join(out,'persistent.png'),Buffer.from((await cdp('Page.captureScreenshot',{format:'png'})).data,'base64'));
+ }
  if(!baseline){
   const retired=cp.spawnSync('dotnet',[path.join(repo,'artifacts/bin/Rag.ProDataSet.Discovery.Tests/Release/net10.0/Rag.IntegrationTests.dll'),'retire',cfg.scope,root],{cwd:repo,windowsHide:true,encoding:'utf8',timeout:30000});if(retired.status!==0)throw Error('Own QA source retirement failed');
   const denied=await get(detail+'?'+query);check('retired-source-no-dossier-or-metadata',denied.status!==200&&!JSON.stringify(denied.value).includes(cfg.dossierId));

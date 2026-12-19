@@ -178,3 +178,46 @@ Pruebas propias separadas: 53/53 de control/citas/historia/presupuestos,
 incluido reporte desconocido visible, ACL/retiro, perfil/generación obsoletos y
 lectura sin mutación. No hubo otra ejecución AVM/Sports2000 ni inferencia; se
 reutilizó la referencia independiente congelada. [Reproducción propia](../tests/Rag.Abl.CloseControl.Tests/README.md).
+## Origen persistente literal: barreras separadas
+
+El corte posterior añade una lectura acotada en Código → Linaje → llamadas
+ dinámicas → mapa de includes → **Ver origen persistente**, sin alterar el grafo
+histórico ni ejecutar ABL desde la Web. Una declaración local HANDLE NO-UNDO,
+creación literal PERSISTENT SET adyacente y llamada literal IN pueden aportar
+un **candidato de origen**, con cláusula, archivo/hash y línea originales.
+Siempre conserva Unknown, `runtimeVerified=false` y argumentos `NotAnalyzed`.
+No equipara un archivo mencionado con instancia válida o dispatch ejecutado.
+Reasignación, alias/escape anterior, creación múltiple, condición o contexto
+fuera del subconjunto no aportan destino; cambios de fuente/perfil se rechazan.
+[Contrato y reproducción](../tests/Rag.Abl.PersistentRun.Tests/README.md).
+
+Dos barreras se contrastaron por separado en OpenEdge Windows 11.7.0.1388 real,
+sin BD: identidad del procedimiento comparada por handle durante la llamada,
+reasignación y escape que cambian el marcador al procedimiento alternativo;
+y DATASET BY-VALUE que devuelve una fila propia manteniendo distinta instancia.
+La prueba de contratos del RAG para esa llamada DATASET literal sigue Pending:
+filas recibidas o nombres coincidentes no justifican resolver la firma/instancia.
+Son programas propios mínimos, no otra ejecución del ProDataSet/Sports2000.
+
+Sobre las mismas seis fuentes, perfil y referencia sellados del caso público,
+se preparó explícitamente la proyección perfilada de includes que requiere la
+vista (no se construye al consultar). Se resolvieron sus 6 tareas de preparación,
+sin mutar el expediente de ingesta, y una segunda preparación fue idempotente.
+El nuevo lector muestra `hEntity` → creación de `OrderEntity.p`, con declaración
+en entry.p línea3, creación línea8 y llamada línea9; sigue Unknown y sin vínculo
+DATASET. Lectura repetida con el artefacto final conserva los mismos bytes del
+reporte visible. El recorrido de ingesta sigue en **4 etapas**, Partial, 2
+candidatos desconocidos y cero hechos; no se contó esa preparación como una
+quinta etapa semántica ni se aceptó el acumulador.
+
+El siguiente límite medido es la llamada `fetchOrder IN hSourceProc` dentro de
+la rutina de `OrderEntity.p`, fuera del subconjunto principal adyacente: no tiene
+candidato en esta vista. Persisten la instancia/alcance del handle entre rutinas,
+las firmas y transferencia DATASET, y después el registro/callback FILL y la
+acumulación. No se declaró ninguna de esas barreras resuelta por observar el
+origen literal de hEntity.
+
+Controles propios: 32/32, F2 62/62, includes/RUN 25/25. Edge real: 16/16 en fixture
+propia con cita original y permisos/retiro; 18/18 en el caso público con la vista
+nueva, expediente desconocido y cita de la creación. Se preservaron oráculo y
+salidas históricas; no se cambió 5079, modelos, biblioteca o red ni se aprobó F2.
