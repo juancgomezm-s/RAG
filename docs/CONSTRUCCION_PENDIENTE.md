@@ -11,6 +11,14 @@ implementar todo ABL ni convierte omisiones de un subconjunto en defectos.
 ## Construcción pendiente, por orden de ejecución
 
 Contraste actualizado de F2: [FIELD LIKE escalar y frontera de aceptación](F2_LIKE_ESCALARES.md).
+
+**19-dic-2026, decisión posterior de Juan:** para puntos/último pedido se usa un
+[benchmark público reproducible Odoo 18 + Sports2000](../tests/Rag.PublicPoints.Benchmark/README.md),
+sin exigir módulo ni revisor corporativo para ese hito. Fuente, reglas acotadas,
+entradas y referencia exacta se fijan antes de ejecutar el RAG. La prueba valida
+el lector/presentación y linaje estático del selector ABL, no descubrimiento de
+reglas Odoo en ABL ni aceptación general de los 19 ACE. La suite oficial Odoo no
+se ha ejecutado; no confundir su revisión con una ejecución.
 La expansión TEMP-TABLE LIKE ya existe; Linaje /6 añade DECIMAL/DATE escalares sin reinterpretar historia.
 
 El corte [BUFFER-COPY ASSIGN /10](F2_BUFFER_COPY_ASSIGN.md) separa copia y fórmula.

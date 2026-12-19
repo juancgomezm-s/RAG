@@ -1,5 +1,12 @@
 # D4-PUNTOS-20261219-v0.1 — propuesta nueva, no aprobada
 
+**Alcance sustituido para el hito inmediato:** Juan pidió después un
+[benchmark público determinista](../../../tests/Rag.PublicPoints.Benchmark/README.md),
+sin módulo ni revisor de su empresa. Esta propuesta se conserva como antecedente
+del alcance empresarial; sus números y aprobaciones no se aplican al benchmark
+ni impiden ejecutarlo. La aprobación exacta de ese ensayo se congela por
+separado antes del RAG, sin declarar aceptados los 19 ACE.
+
 Preparada por el equipo de ingeniería el 19-dic-2026 para el módulo elegido
 «puntos y último pedido». No procede del D4 histórico, no representa acuerdo
 del experto/Juan y **no se aplica al ensayo sintético**. No autoriza ejecución,

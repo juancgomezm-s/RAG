@@ -1,6 +1,15 @@
 # Expediente F2: puntos y último pedido
 
-**Módulo elegido por Juan; admisión todavía incompleta.** Corte preparado el
+**Actualización del 19-dic-2026:** Juan sustituyó el requisito de módulo y
+revisor corporativos para este hito por un benchmark público determinista.
+La [receta pública Odoo/Sports2000](../../../tests/Rag.PublicPoints.Benchmark/README.md)
+fija fuentes, entradas y referencia antes del RAG; no requiere pedirle datos ni
+experto de su empresa. No equivale a aceptación general F2/19 ACE.
+
+El resto de esta ficha conserva el **alcance empresarial anterior**, que no
+condiciona ese benchmark y no debe volver a solicitarse para ejecutarlo.
+
+**Módulo elegido por Juan; admisión empresarial todavía incompleta.** Corte preparado el
 19-dic-2026. Sólo datos y reglas de demostración propios. No hay aprobación D4,
 experto/custodio identificado, referencia empresarial ni aceptación de los 19 ACE.
 Se reutilizan [ficha y preflight](../README.md), sin otro importador o evaluador.
