@@ -1,5 +1,8 @@
 # F2: contraste de los 19 ACE, 5 de diciembre de 2026
 
+Actualización de ingeniería: [FIELD LIKE escalar y diagnóstico de impedimentos](F2_LIKE_ESCALARES.md).
+Conserva el dictamen de aceptación por criterio; no convierte el laboratorio en reserva.
+
 **F2 no aceptada.** Se completó el contraste de ingeniería descrito abajo sobre
 Main `09200692e9a5d3b1189383448fd8e0b3c3aec79b`; el cambio añade cobertura, sin
 modificar analizadores, umbrales, permisos ni contratos. No se encontró un defecto

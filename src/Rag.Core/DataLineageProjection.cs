@@ -3,7 +3,8 @@ namespace Rag.Core;
 internal sealed class DataLineageBudgetException(string message) : Exception(message);
 internal static partial class DataLineageProjection
 {
-    internal const string Version = "data-lineage/5", Kind = "local.data-lineage.v5";
+    internal const string Version = "data-lineage/6", Kind = "local.data-lineage.v6";
+    internal const string TableIdentityVersion = "data-lineage/5", TableIdentityKind = "local.data-lineage.v5";
     internal const string TableCopyVersion = "data-lineage/4", TableCopyKind = "local.data-lineage.v4";
     internal const string BeforeTablesVersion = "data-lineage/3", BeforeTablesKind = "local.data-lineage.v3";
     internal const string PreviousVersion = "data-lineage/2", PreviousKind = "local.data-lineage.v2";
@@ -70,23 +71,23 @@ internal static partial class DataLineageProjection
             var label = (definition.Database is { } db ? db + "." : "") + table + "." + definition.Name; var unit = s.Schemas[field.UnitResultId];
             Node(new(SchemaNode(field.Id), "SelectedSchema", field.Id, "SchemaField", unit.UnitPath, label, unit.SourceSha256, definition.TypeName?.ToUpperInvariant(), [field.EvidenceId], ["SELECTED_SCHEMA_CANDIDATE_ONLY"]));
         }
-        if (p.Version is Version or TableCopyVersion or BeforeTablesVersion or PreviousVersion)
-            foreach (var (declaration, candidate) in LikeDeclarations(s, data, schema, cancellation, p.Version is Version or TableCopyVersion or BeforeTablesVersion))
+        if (p.Version is Version or TableIdentityVersion or TableCopyVersion or BeforeTablesVersion or PreviousVersion)
+            foreach (var (declaration, candidate) in LikeDeclarations(s, data, schema, cancellation, p.Version is Version or TableIdentityVersion or TableCopyVersion or BeforeTablesVersion))
             {
                 Node(declaration);
                 if (candidate is not null)
                     Edge(SchemaNode(candidate.Id), declaration.Id, "SchemaShapeDependencyCandidate", declaration.ReferenceId,
                         declaration.EvidenceIds.Append(candidate.EvidenceId), declaration.Uncertainties);
             }
-        if (p.Version is Version or TableCopyVersion or BeforeTablesVersion or PreviousVersion)
-            foreach (var (declaration, candidate) in FieldLikeDeclarations(s, data, schema, cancellation))
+        if (p.Version is Version or TableIdentityVersion or TableCopyVersion or BeforeTablesVersion or PreviousVersion)
+            foreach (var (declaration, candidate) in FieldLikeDeclarations(s, data, schema, cancellation, p.Version == Version))
             {
                 Node(declaration);
                 if (candidate is not null)
                     Edge(SchemaNode(candidate.Id), declaration.Id, "FieldSchemaDependencyCandidate", declaration.ReferenceId,
                         declaration.EvidenceIds, declaration.Uncertainties);
             }
-        if (p.Version is Version or TableCopyVersion or BeforeTablesVersion)
+        if (p.Version is Version or TableIdentityVersion or TableCopyVersion or BeforeTablesVersion)
             foreach (var field in InheritedFields(s, data, schema, cancellation))
             {
                 Node(field.Node);
@@ -151,7 +152,7 @@ internal static partial class DataLineageProjection
                     nodes[AccessNode(from.Id)].Uncertainties.Concat(nodes[AccessNode(to.Id)].Uncertainties)
                         .Append("EXPRESSION_NOT_EVALUATED").Append("NO_EXECUTION_OR_PERSISTENT_WRITE_PROOF"));
             }
-        if (p.Version == Version && data.AdapterVersion == AblDataAnalyzer.TableIdentityVersion
+        if ((p.Version is Version or TableIdentityVersion) && data.AdapterVersion == AblDataAnalyzer.TableIdentityVersion
             || p.Version == TableCopyVersion && data.AdapterVersion == AblDataAnalyzer.TableReturnVersion)
             TableReturnOverlay(s, data, schema, Node, Edge, cancellation);
         var valueNodes = values.Nodes.ToDictionary(n => (n.UnitResultId, n.LocalId));

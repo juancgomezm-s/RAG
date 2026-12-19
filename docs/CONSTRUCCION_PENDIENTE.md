@@ -10,6 +10,9 @@ implementar todo ABL ni convierte omisiones de un subconjunto en defectos.
 
 ## Construcción pendiente, por orden de ejecución
 
+Contraste actualizado de F2: [FIELD LIKE escalar y frontera de aceptación](F2_LIKE_ESCALARES.md).
+La expansión TEMP-TABLE LIKE ya existe; Linaje /6 añade DECIMAL/DATE escalares sin reinterpretar historia.
+
 El corte [BUFFER-COPY ASSIGN /10](F2_BUFFER_COPY_ASSIGN.md) separa copia y fórmula.
 El [retorno nominal /11 y Linaje /4](F2_RETORNO_TABLA.md) añade OUTPUT TABLE por copia,
 con firma por posición/modo/tipo y la misma declaración física de temp-table,

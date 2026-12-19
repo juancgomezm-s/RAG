@@ -12,7 +12,10 @@ DEFINE TEMP-TABLE ttField NO-UNDO
 El producto no depende de esos nombres. El subconjunto certificado exige
 `base.tabla.campo`, catálogo único, perfil completo 11.7, tabla temporal global
 única, sin rutinas/clases/includes pendientes ni overrides. Se limita a INTEGER
-y CHARACTER escalares con EXTENT 0 explícito en catálogo. El nodo
+y CHARACTER escalares con EXTENT 0 explícito en catálogo en /2–/5. La proyección
+`data-lineage/6` añade DECIMAL y DATE escalares, contrastados con AVM 11.7 mediante
+`Invoke-Native.ps1 -ScalarTypes`; [alcance y diagnóstico F2](../../docs/F2_LIKE_ESCALARES.md).
+El nodo
 `TemporaryFieldSchemaDeclaration` expone el tipo **del catálogo candidato** y
 `FieldSchemaDependencyCandidate`; no confirma tipo efectivo de una conexión,
 lectura de filas ni valor ejecutado. Conserva citas de campo, tabla temporal y

@@ -3,7 +3,7 @@ namespace Rag.Core;
 internal static partial class DataLineageProjection
 {
     private static IEnumerable<(DataLineageNode Node, AblSchemaMapObject? Candidate)> FieldLikeDeclarations(
-        WorkspaceState state, AblDataMap data, AblSchemaMap schema, CancellationToken cancellation)
+        WorkspaceState state, AblDataMap data, AblSchemaMap schema, CancellationToken cancellation, bool extendedScalarTypes = false)
     {
         var byLocal = schema.Objects.ToDictionary(o => (o.UnitResultId, o.LocalId));
         var fields = schema.Objects.Where(o => o.Definition.Kind == "Field" && o.Definition.Database is not null
@@ -34,7 +34,10 @@ internal static partial class DataLineageProjection
                 var candidates = qualified ? fields[target].ToList() : [];
                 var source = candidates.Count == 1 ? candidates[0] : null;
                 var type = source?.Definition.TypeName?.ToUpperInvariant();
-                var knownType = type is "INTEGER" or "CHARACTER" && source!.Definition.Extent == 0;
+                // /1-/5 retain their exact saved projection. /6 adds only the
+                // scalar catalog types independently contrasted with AVM 11.7.
+                var knownType = (type is "INTEGER" or "CHARACTER" || extendedScalarTypes && (type is "DECIMAL" or "DATE"))
+                    && source!.Definition.Extent == 0;
                 if (!qualified) reasons.Add("LIKE_FIELD_QUALIFICATION_UNRESOLVED");
                 if (!knownScope) reasons.Add("LIKE_FIELD_SCOPE_UNRESOLVED");
                 if (!knownProfile) reasons.Add("LIKE_FIELD_PROFILE_UNCONFIRMED");
