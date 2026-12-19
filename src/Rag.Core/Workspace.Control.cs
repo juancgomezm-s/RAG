@@ -185,7 +185,7 @@ public sealed partial class Workspace
         return new(control.Id, values.Id, node.Id, evidence.Id, ControlContextInState(state, control.Id, evidence.UnitPath, evidence.Location.ByteOffset, maxParents));
     });
 
-    internal static void ValidateControlDraft(AblControlDraft draft, InventoryEntry unit, bool objectScopes = true)
+    internal static void ValidateControlDraft(AblControlDraft draft, InventoryEntry unit, bool objectScopes = true, bool eventScopes = true)
     {
         draft.TextLimits.Validate(); draft.Limits.Validate();
         Wire.Require(draft.Nodes is not null && draft.Edges is not null && draft.Diagnostics is not null && draft.Nodes.Count <= draft.Limits.MaxNodes
@@ -198,9 +198,16 @@ public sealed partial class Workspace
         foreach (var node in draft.Nodes)
         {
             var objectScope = objectScopes && node.Kind is "Class" or "Method" or "Constructor";
-            Wire.Require((kinds.Contains(node.Kind) || objectScope || objectScopes && node.Kind == "OpaqueDeclaration")
+            var eventScope = eventScopes && node.Kind == "EventRegion";
+            Wire.Require((kinds.Contains(node.Kind) || objectScope || eventScope || objectScopes && node.Kind == "OpaqueDeclaration")
                 && seen.Add(node.Id) && (node.ParentId is null ? node.Kind == "Module" : seen.Contains(node.ParentId) && node.ParentId != node.Id),
                 "Nodo de control con tipo/padre/ciclo inválido.");
+            if (eventScope)
+                Wire.Require(node.ParentId is not null && node.Role == "Declaration" && (node.ScopeId == node.Id || !draft.Complete && node.ScopeId is null)
+                    && node.Symbol == "CLOSE OF THIS-PROCEDURE" && !node.Synthetic && !node.TransactionDeclared
+                    && !node.NoErrorObserved && node.Predicate is null && node.Effects is { Count: 0 } && node.Transfers is { Count: 0 }
+                    && draft.ContextUnknown && draft.Diagnostics.Any(d => d.Code == "CONTROL_EVENT_ACTIVATION_UNKNOWN" && d.Location == node.Header),
+                    "Region de evento sin procedencia o desconocimiento de activacion preservado.");
             if (objectScope)
                 Wire.Require(node.ParentId is not null && nodes[node.ParentId].Kind == (node.Kind == "Class" ? "Module" : "Class")
                     && node.Role == "Declaration" && node.ScopeId == node.Id && node.Symbol is not null && !node.Synthetic,
@@ -211,8 +218,8 @@ public sealed partial class Workspace
             Wire.Require(node.Predicate is null || node.Header is not null && Valid(node.Predicate) && Contains(node.Header, node.Predicate), "Condición fuera de su cabecera.");
             Wire.Require(node.Kind != "If" || node.Predicate is not null, "IF sin condición textual.");
             Wire.Require(node.ScopeId is null || nodes.TryGetValue(node.ScopeId, out var scope)
-                && (scope.Kind is "Module" or "Procedure" or "Function" || objectScopes && scope.Kind is "Class" or "Method" or "Constructor"), "Ámbito de control inexistente.");
-            if (objectScopes && node.ParentId is not null && !objectScope && node.Kind is not ("Procedure" or "Function"))
+                && (scope.Kind is "Module" or "Procedure" or "Function" || objectScopes && scope.Kind is "Class" or "Method" or "Constructor" || eventScopes && scope.Kind == "EventRegion"), "Ámbito de control inexistente.");
+            if (objectScopes && node.ParentId is not null && !objectScope && !eventScope && node.Kind is not ("Procedure" or "Function"))
                 Wire.Require(node.ScopeId == nodes[node.ParentId].ScopeId, "Nodo de control atribuido a un ámbito ajeno.");
             Wire.Require(!node.TransactionDeclared || node.Kind is "Block" or "Loop", "Transacción declarada fuera de cabecera de bloque.");
             Wire.Require(!node.NoErrorObserved || node.Kind == "Statement", "NO-ERROR asociado a nodo no textual.");
@@ -228,6 +235,9 @@ public sealed partial class Workspace
         foreach (var edge in draft.Edges)
         {
             Wire.Require(edgeKinds.Contains(edge.Kind) && nodes.ContainsKey(edge.From) && nodes.ContainsKey(edge.To) && nodes.ContainsKey(edge.EvidenceItemId), "Relación de control sin extremos/evidencia.");
+            if (eventScopes && edge.Kind != "Contains")
+                Wire.Require(nodes[edge.From].Kind != "EventRegion" && nodes[edge.To].Kind != "EventRegion",
+                    "No se infiere entrada, dispatch ni caida normal de un evento.");
             if (objectScopes && edge.Kind != "Contains")
             {
                 var from = nodes[edge.From]; var to = nodes[edge.To];

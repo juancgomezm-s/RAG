@@ -483,7 +483,7 @@ public sealed partial class Workspace
                 or AblStructureAnalyzer.PreviousV6ExtractKind or AblStructureAnalyzer.PreviousV5ExtractKind or AblStructureAnalyzer.PreviousV4ExtractKind or AblStructureAnalyzer.PreviousV3ExtractKind or AblStructureAnalyzer.PreviousExtractKind
         or AblStructureAnalyzer.LegacyExtractKind or AblSchemaAnalyzer.ExtractKind or AblSchemaAnalyzer.PreviousExtractKind or AblSchemaAnalyzer.LegacyExtractKind
 
-                or AblControlAnalyzer.ExtractKind or AblControlAnalyzer.LegacyExtractKind
+                or AblControlAnalyzer.ExtractKind or AblControlAnalyzer.ObjectScopesExtractKind or AblControlAnalyzer.LegacyExtractKind
 
                 or AblDataAnalyzer.ExtractKind or AblDataAnalyzer.RecordCopyExtractKind or AblDataAnalyzer.PreCopyExtractKind or AblDataAnalyzer.TargetOnlyExtractKind or AblDataAnalyzer.PriorExtractKind or AblDataAnalyzer.PreviousExtractKind or AblDataAnalyzer.LegacyExtractKind
 

@@ -6,18 +6,23 @@ namespace Rag.Core;
 /// <summary>Control textual del subconjunto: candidatos de ramas/transferencias, sin ejecutar ni resolver rollback.</summary>
 public sealed class AblControlAnalyzer
 {
-    public const string Version = "abl-control/2";
+    public const string Version = "abl-control/3";
+    public const string ObjectScopesVersion = "abl-control/2";
     public const string LegacyVersion = "abl-control/1";
-    internal const string ExtractKind = "abl.control.v2";
-    internal const string MapKind = "abl.control-map.v2";
+    internal const string ExtractKind = "abl.control.v3";
+    internal const string MapKind = "abl.control-map.v3";
+    internal const string ObjectScopesExtractKind = "abl.control.v2";
+    internal const string ObjectScopesMapKind = "abl.control-map.v2";
     internal const string LegacyExtractKind = "abl.control.v1";
     internal const string LegacyMapKind = "abl.control-map.v1";
     public AblControlDraft Analyze(Snapshot snapshot, InventoryEntry unit, AblLimits? textLimits = null, AblControlLimits? limits = null,
-        CancellationToken cancellation = default)
+        CancellationToken cancellation = default, string? adapterVersion = null)
     {
+        adapterVersion ??= Version;
+        Wire.Require(adapterVersion is Version or ObjectScopesVersion, "Contrato de analizador de control no admitido.");
         textLimits ??= new(); limits ??= new(); textLimits.Validate(); limits.Validate(); Parser? parser = null;
         var lexical = new AblAnalyzer().AnalyzeWithTokens(snapshot, unit, textLimits, cancellation, (tokens, locate, complete) =>
-        { parser = new(tokens, locate, limits, cancellation); parser.Parse(complete); });
+        { parser = new(tokens, locate, limits, cancellation, adapterVersion == Version); parser.Parse(complete); });
         return parser is null ? new(false, true, 0, [], [], lexical.Diagnostics, textLimits, limits) : parser.Result(lexical, snapshot.Profile);
     }
 
@@ -31,7 +36,7 @@ public sealed class AblControlAnalyzer
             (tokens, locate, complete) =>
             {
                 hasDirective = tokens.Any(token => token.Kind == "directive");
-                parser = new(tokens, locate, limits, cancellation);
+                parser = new(tokens, locate, limits, cancellation, true);
                 parser.Parse(complete);
             });
         if (parser is null)
@@ -50,7 +55,7 @@ public sealed class AblControlAnalyzer
     { public string Code { get; } = code; public EvidenceLocation? Location { get; } = location; }
     private sealed record Chunk(string? Entry, List<string> Exits, bool Declaration = false);
     private sealed record Frame(string NodeId, string? Label, bool Loop, string EndId);
-    private sealed class Parser(IReadOnlyList<T> tokens, Func<int, int, EvidenceLocation> locate, AblControlLimits limits, CancellationToken cancellation)
+    private sealed class Parser(IReadOnlyList<T> tokens, Func<int, int, EvidenceLocation> locate, AblControlLimits limits, CancellationToken cancellation, bool eventRegions)
     {
         private readonly List<AblControlNode> _nodes = [];
         private readonly List<AblControlEdge> _edges = [];
@@ -155,6 +160,10 @@ public sealed class AblControlAnalyzer
             if (Get(parent).Kind == "Module" && IsMetadata(Current)) return Metadata(parent, scope);
             if (Is(Current, "IF")) return If(parent, scope, role, depth);
             if (Is(Current, "PROCEDURE") || Is(Current, "FUNCTION")) return Routine(parent, scope, role, depth);
+            if (eventRegions && _position + 5 < tokens.Count && Is(Current, "ON") && Is(tokens[_position + 1], "CLOSE")
+                && Is(tokens[_position + 2], "OF") && Is(tokens[_position + 3], "THIS-PROCEDURE")
+                && Is(tokens[_position + 4], "DO") && tokens[_position + 5].Kind == ":")
+                return CloseEvent(parent, scope, depth);
             var start = _position; string? label = null;
             if (_position + 2 < tokens.Count && Name(tokens[_position]) && !IsBasicBlock(tokens[_position])
                 && tokens[_position + 1].Kind == ":" && IsBasicBlock(tokens[_position + 2]))
@@ -281,6 +290,34 @@ public sealed class AblControlAnalyzer
             if (body.Entry is not null) Edge(node.Id, body.Entry, "EnterRoutineCandidate", node.Id);
             foreach (var exit in body.Exits) Edge(exit, _sinks[node.Id].Exit, "NormalExitCandidate", exit);
             CloseExtent(node.Id, start, _position);
+        }
+        private Chunk CloseEvent(string parent, string scope, int depth)
+        {
+            var start = _position;
+            if (Get(scope).Kind == "EventRegion")
+                throw new StopParsing("CONTROL_EVENT_NESTED", "Registro de evento dentro de evento no acreditado; se conserva parcial.", Span(start, start + 6));
+            var header = Span(start, start + 6);
+            _context = true;
+            _diagnostics.Add(new("CONTROL_EVENT_ACTIVATION_UNKNOWN", "Region CLOSE delimitada; registro, activacion, orden y efectos desconocidos. Sin entrada desde flujo normal.", header));
+            var node = Node("EventRegion", parent, "Declaration", null, header, "CLOSE OF THIS-PROCEDURE");
+            Update(node with { ScopeId = node.Id }); Sinks(Get(node.Id));
+            _position += 6;
+            var bodyStart = _position;
+            // Transfer labels/loops of the registration site are not the event's runtime stack.
+            var enclosingFrames = _frames.ToArray(); _frames.Clear();
+            try
+            {
+                var body = Sequence(node.Id, node.Id, depth + 1, true);
+                var bodyEnd = _position;
+                End(null, false);
+                // Containment preserves the body. No dispatch or event-entry edge is inferred.
+                foreach (var exit in body.Exits) Edge(exit, _sinks[node.Id].Exit, "NormalExitCandidate", exit);
+                CloseExtent(node.Id, start, _position);
+                if (bodyEnd > bodyStart)
+                    _diagnostics.Add(new("CONTROL_EVENT_BODY_UNKNOWN", "Cuerpo del evento conservado como region separada, no como efecto del flujo normal.", Span(bodyStart, bodyEnd)));
+            }
+            finally { _frames.Clear(); _frames.AddRange(enclosingFrames); }
+            return new(null, [], true);
         }
         private EvidenceLocation? LoopPredicate(int end)
         {

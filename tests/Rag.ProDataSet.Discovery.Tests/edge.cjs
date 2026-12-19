@@ -7,6 +7,7 @@ let host,browser,ws,id=0;const pending=new Map(),checks=[],errors=[];
 const wait=ms=>new Promise(r=>setTimeout(r,ms)),write=(n,v)=>fs.writeFileSync(path.join(out,n),JSON.stringify(v,null,2));
 const hash=p=>crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex');
 const check=(name,pass)=>{checks.push({name,pass:!!pass});write('checks.json',checks);if(!pass)throw Error(name)};
+const sealed=JSON.parse(fs.readFileSync(path.join(root,'dossier-before-query.json')));
 const cdp=(method,params={})=>new Promise((resolve,reject)=>{const n=++id,t=setTimeout(()=>{pending.delete(n);reject(Error(method+' deadline'))},15000);pending.set(n,{resolve:r=>{clearTimeout(t);resolve(r)},reject:e=>{clearTimeout(t);reject(e)}});ws.send(JSON.stringify({id:n,method,params}))});
 const ev=async expression=>{const r=await cdp('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.text);return r.result.value};
 const until=async expression=>{for(let n=0;n<240;n++){if(await ev(expression))return;await wait(100)}throw Error('UI deadline '+expression)};
@@ -22,7 +23,7 @@ async function closeProfile(){const f=path.join(out,'edge-profile','DevToolsActi
  const base='/api/managed-code/own/revisions/'+cfg.snapshotId+'/ingestion-dossiers',query=new URLSearchParams({generation:cfg.generation,configuration:1,profileId:cfg.profileId}),detail=base+'/'+cfg.dossierId;
  const get=async(u,token=auth.allowed)=>{const r=await fetch(origin+u,{headers:{Authorization:'Bearer '+token}});return{status:r.status,value:await r.json().catch(()=>null)}};
  check('different-source-reader-denied',(await get(detail+'?'+query,auth.denied)).status===403);
- const first=await get(detail+'?'+query);check('sealed-partial-not-empty-or-confirmed',first.status===200&&first.value.state==='Partial'&&first.value.report===null);write('dossier-api.json',first.value);
+ const first=await get(detail+'?'+query);check('sealed-partial-report-preserved-not-confirmed',first.status===200&&sealed.state==='Partial'&&first.value.state===sealed.state&&!!first.value.report===!!sealed.report&&JSON.stringify(first.value.report?.candidates.map(c=>[c.id,c.state])??[])===JSON.stringify(sealed.report?.candidates.map(c=>[c.id,c.state])??[]));write('dossier-api.json',first.value);
  check('stale-profile-denied',(await get(detail+'?'+new URLSearchParams({...Object.fromEntries(query),profileId:'wrong'}))).status!==200);
  check('stale-generation-denied',(await get(detail+'?'+new URLSearchParams({...Object.fromEntries(query),generation:cfg.generation+1}))).status!==200);
  browser=cp.spawn(path.join(process.env['ProgramFiles(x86)'],'Microsoft/Edge/Application/msedge.exe'),['--headless=new','--no-first-run','--no-default-browser-check','--remote-debugging-port=0','--remote-debugging-address=127.0.0.1','--user-data-dir='+path.join(out,'edge-profile'),'about:blank'],{windowsHide:true,stdio:'ignore'});
@@ -34,11 +35,13 @@ async function closeProfile(){const f=path.join(out,'edge-profile','DevToolsActi
  const available=await ev(`!!(${link})`);write('baseline.json',{available,hasSchemaMap:!!cfg.schemaMap,baseline});
  if(baseline)check('RED-partial-dossier-has-no-entry-before-fix',!available&&!cfg.schemaMap);
  else{
-  check('direct-dossier-link-without-schema-map',available&&!cfg.schemaMap);await ev(`${link}.click();true`);
+  check('direct-dossier-link-independent-of-schema-map',available);await ev(`${link}.click();true`);
   await until("[...document.querySelectorAll('#code-body article')].some(a=>a.innerText.includes("+JSON.stringify(cfg.dossierId)+"))");
   await ev(`(()=>{const a=[...document.querySelectorAll('#code-body article')].find(a=>a.innerText.includes(${JSON.stringify(cfg.dossierId)}));a.querySelector('button').click();return true})()`);
-  await until("document.querySelector('#code-body')?.innerText.includes('Sin reporte de candidatos conservado; no interpretar como vacío válido.')");
-  check('visible-honest-partial-not-empty-rule',await ev("document.querySelector('#code-body').innerText.includes('Parcial')&&!document.querySelector('.code-effect-propagation')"));
+  if(!sealed.report)await until("document.querySelector('#code-body')?.innerText.includes('Sin reporte de candidatos conservado; no interpretar como vacío válido.')");
+  else await until("document.querySelector('#code-body')?.innerText.includes("+JSON.stringify(`Reporte ${sealed.report.version}; candidatos ${sealed.report.candidates.length}.`)+")");
+  check('visible-honest-partial-not-empty-rule',await ev("document.querySelector('#code-body').innerText.includes('Parcial')&&!document.querySelector('#code-body').innerText.includes('Vacío en el alcance analizado')"));
+  if(sealed.report)check('unknown-candidates-not-confirmed-rules',sealed.report.candidates.every(c=>c.state==='Desconocido')&&await ev("document.querySelector('#code-body').innerText.includes('Estado candidato: Desconocido')"));
   check('opening-dossier-read-only',hash(stateFile)===before&&JSON.stringify((await get(detail+'?'+query)).value)===JSON.stringify(first.value));
  }
  write('rendered.json',await ev("document.querySelector('#code-body').innerText"));fs.writeFileSync(path.join(out,'result.png'),Buffer.from((await cdp('Page.captureScreenshot',{format:'png'})).data,'base64'));

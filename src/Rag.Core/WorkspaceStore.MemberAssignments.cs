@@ -31,7 +31,7 @@ public sealed partial class WorkspaceStore
                 && inputTask.ProfileId == task.ProfileId && inputTask.Generation == task.Generation
                 && controlUnit.SnapshotId == task.SnapshotId && controlUnit.ProfileId == task.ProfileId
                 && controlUnit.Generation == task.Generation && controlUnit.UnitPath == task.UnitPath
-                && controlUnit.Analysis.Complete && controlUnit.AdapterVersion == AblControlAnalyzer.Version,
+                && controlUnit.Analysis.Complete && controlUnit.AdapterVersion is AblControlAnalyzer.ObjectScopesVersion or AblControlAnalyzer.Version,
                 "Salida de asignación mezcló intento, fuente, perfil o activación.");
             var dependencies = new[] { controlMap.TaskId, controlUnit.TaskId }.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal);
             Wire.Require(task.DependsOn.Order(StringComparer.Ordinal).SequenceEqual(dependencies),

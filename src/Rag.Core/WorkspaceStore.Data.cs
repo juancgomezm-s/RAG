@@ -156,7 +156,8 @@ public sealed partial class WorkspaceStore
                 && map.Attempt >= 1 && map.Attempt <= task.Attempts
                 && schema.SnapshotId == map.SnapshotId && schema.ProfileId == map.ProfileId && schema.Generation == map.Generation
                 && control.SnapshotId == map.SnapshotId && control.ProfileId == map.ProfileId && control.Generation == map.Generation
-                && control.AdapterVersion == (legacy ? AblControlAnalyzer.LegacyVersion : AblControlAnalyzer.Version)
+                && (legacy ? control.AdapterVersion == AblControlAnalyzer.LegacyVersion
+                    : control.AdapterVersion is AblControlAnalyzer.ObjectScopesVersion or AblControlAnalyzer.Version)
                 && exactDependencies && (task.Key == expectedKey || legacyKey)
                 && map.UnitResultIds.Distinct().Count() == map.UnitResultIds.Count, "Mapa de datos mezcla procedencia/entradas.");
             var units = map.UnitResultIds.Select(unitId => state.DataUnits[unitId]).ToList();

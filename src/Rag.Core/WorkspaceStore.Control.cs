@@ -9,13 +9,15 @@ public sealed partial class WorkspaceStore
             Wire.Require(id == result.Id && state.Tasks.ContainsKey(result.TaskId) && state.AblUnits.ContainsKey(result.LexicalResultId), "Control sin productor/entrada léxica.");
             var task = state.Tasks[result.TaskId]; var input = state.AblUnits[result.LexicalResultId];
             var legacy = result.AdapterVersion == AblControlAnalyzer.LegacyVersion;
-            Wire.Require((legacy ? task.Kind == AblControlAnalyzer.LegacyExtractKind : result.AdapterVersion == AblControlAnalyzer.Version && task.Kind == AblControlAnalyzer.ExtractKind)
+            Wire.Require((legacy ? task.Kind == AblControlAnalyzer.LegacyExtractKind
+                : result.AdapterVersion == AblControlAnalyzer.ObjectScopesVersion ? task.Kind == AblControlAnalyzer.ObjectScopesExtractKind
+                : result.AdapterVersion == AblControlAnalyzer.Version && task.Kind == AblControlAnalyzer.ExtractKind)
                 && task.SnapshotId == result.SnapshotId && task.ProfileId == result.ProfileId && task.Generation == result.Generation
                 && task.UnitPath == result.UnitPath && result.Attempt >= 1 && result.Attempt <= task.Attempts
                 && task.DependsOn.SequenceEqual([input.TaskId]) && input.SnapshotId == result.SnapshotId && input.ProfileId == result.ProfileId && input.Generation == result.Generation
                 && input.UnitPath == result.UnitPath && input.SourceSha256 == result.SourceSha256 && input.Analysis.Complete, "Control mezcla procedencia o entrada parcial.");
             var unit = state.Snapshots[result.SnapshotId].Entries.Single(e => e.Path == result.UnitPath);
-            Workspace.ValidateControlDraft(result.Analysis, unit, !legacy);
+            Workspace.ValidateControlDraft(result.Analysis, unit, !legacy, result.AdapterVersion == AblControlAnalyzer.Version);
             foreach (var item in Workspace.ControlItems(result.Analysis)) Wire.Require(result.EvidenceByItem.TryGetValue(item.Id, out var evidenceId)
                 && state.Evidence.ContainsKey(evidenceId) && state.Evidence[evidenceId].Location == item.Location && state.Evidence[evidenceId].Support == item.Support,
                 "Nodo/rama/condición sin evidencia de control exacta.");
@@ -30,7 +32,9 @@ public sealed partial class WorkspaceStore
             Wire.Require(id == map.Id && state.Tasks.ContainsKey(map.TaskId) && state.AblGraphs.ContainsKey(map.LexicalMapId), "Mapa de control sin productor/entrada.");
             var task = state.Tasks[map.TaskId]; var input = state.AblGraphs[map.LexicalMapId]; map.Limits.Validate();
             var legacy = map.AdapterVersion == AblControlAnalyzer.LegacyVersion;
-            Wire.Require((legacy ? task.Kind == AblControlAnalyzer.LegacyMapKind : map.AdapterVersion == AblControlAnalyzer.Version && task.Kind == AblControlAnalyzer.MapKind)
+            Wire.Require((legacy ? task.Kind == AblControlAnalyzer.LegacyMapKind
+                : map.AdapterVersion == AblControlAnalyzer.ObjectScopesVersion ? task.Kind == AblControlAnalyzer.ObjectScopesMapKind
+                : map.AdapterVersion == AblControlAnalyzer.Version && task.Kind == AblControlAnalyzer.MapKind)
                 && task.SnapshotId == map.SnapshotId && task.ProfileId == map.ProfileId && task.Generation == map.Generation
                 && map.Attempt >= 1 && map.Attempt <= task.Attempts && task.DependsOn.Contains(input.TaskId)
                 && input.SnapshotId == map.SnapshotId && input.ProfileId == map.ProfileId && input.Generation == map.Generation && map.UnitResultIds.Distinct().Count() == map.UnitResultIds.Count,

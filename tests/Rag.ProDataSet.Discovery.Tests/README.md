@@ -55,3 +55,9 @@ versión, cierre, resultados, hashes y fuente antes de fijar la política Window
 ASCII en un **perfil nuevo**. Sin recibo no cambia el perfil histórico. Las
 pruebas Edge incluyen ahora que editar el perfil existente en Código/repositorio
 y normalizar una carga conserva esa declaración; no se guarda un cambio real.
+
+Control /3 permite ahora un reporte presente pero desconocido: Edge coteja la
+presencia y estados con el expediente sellado antes de abrir la Web, en vez de
+exigir siempre `report=null`. La clave del recipe incluye las versiones de
+estructura y control; un cambio de contrato prepara un expediente distinto,
+sin reinterpretar el anterior ni cambiar fuentes/referencia esperada.

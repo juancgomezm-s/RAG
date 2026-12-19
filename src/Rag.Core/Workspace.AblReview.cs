@@ -160,7 +160,7 @@ public sealed partial class Workspace
 
                     or AblSchemaAnalyzer.ExtractKind or AblSchemaAnalyzer.PreviousExtractKind or AblSchemaAnalyzer.LegacyExtractKind
 
-                    or AblControlAnalyzer.ExtractKind or AblControlAnalyzer.LegacyExtractKind
+                    or AblControlAnalyzer.ExtractKind or AblControlAnalyzer.ObjectScopesExtractKind or AblControlAnalyzer.LegacyExtractKind
 
                 or AblMemberAssignmentAnalyzer.ExtractKind or AblDataAnalyzer.ExtractKind or AblDataAnalyzer.RecordCopyExtractKind or AblDataAnalyzer.PreCopyExtractKind or AblDataAnalyzer.TargetOnlyExtractKind or AblDataAnalyzer.PriorExtractKind or AblDataAnalyzer.PreviousExtractKind or AblDataAnalyzer.LegacyExtractKind or AblObjectRelationMapBuilder.TaskKind or AblBufferFieldMapBuilder.TaskKind
 
@@ -196,7 +196,7 @@ public sealed partial class Workspace
 
                     "La cita no está respaldada por un resultado persistido del esquema seleccionado.");
 
-            if (producerTask.Kind is AblControlAnalyzer.ExtractKind or AblControlAnalyzer.LegacyExtractKind)
+            if (producerTask.Kind is AblControlAnalyzer.ExtractKind or AblControlAnalyzer.ObjectScopesExtractKind or AblControlAnalyzer.LegacyExtractKind)
 
                 Wire.Require(record.Support == Support.Extraido && state.Controls.Values.Any(result => result.TaskId == producerTask.Id
 

@@ -157,3 +157,14 @@ Detalle de accesos, límites y cierre físico:
 [validación de entornos pendiente](VALIDACION_ENTORNOS_PENDIENTE.md).
 Memoria/escala medida y método: [capacidad SQLite](F7_H6_CAPACIDAD.md).
 No se declara F2/F6/F7 aceptada ni calidad semántica empresarial por tests sintéticos.
+
+### F2: frontera posterior al cierre de control /3
+
+ON CLOSE local ya se representa como región separada sin caída normal o dispatch
+inferido, manteniendo activación/efectos desconocidos y resultados históricos.
+El caso público ProDataSet avanzó 2 -> 4 etapas con fuente/perfil/oráculo intactos;
+expediente y propagación Partial, dos candidatos desconocidos, cero hechos.
+El próximo corte debe contrastar la frontera RUN por handle persistente y firma
+DATASET, antes de ligar callback AFTER-FILL, instancia y acumulación. No convertir
+los cuatro contratos Pending ni las 35 preguntas abiertas en reglas confirmadas,
+ni ampliar a todos los handles por este ejemplo. [Medidas y límites](F2_PRODATASET_PUBLICO.md).

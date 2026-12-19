@@ -145,3 +145,36 @@ esas guardas ni se acredita aún el callback/acumulador.
 Controles separados: 20/20 del resolvedor, 36/36 del cierre/historia, 62/62 de F2,
 Edge real 11/11 con el caso público y 12/12 con fixture propia y preservación de
 perfil. No son criterios ACE acumulables ni aceptación general F2.
+
+## Control CLOSE /3: resultado del mismo replay
+
+El siguiente corte separa `ON CLOSE OF THIS-PROCEDURE DO: ... END.` en una
+región declarada con alcance propio. Conserva cuerpo/citas y contexto de
+activación/orden/efectos desconocido; no añade entrada desde el flujo normal ni
+infiere dispatch. Las transferencias no capturan etiquetas del registro exterior.
+Otros eventos/receptores, registro anidado y cierre incompleto siguen parciales.
+El contrato nuevo es `abl-control/3`; los resultados /1 y /2 siguen legibles bajo
+su versión, sin ofrecerlos como vigentes ni reescribirlos.
+
+Con las mismas seis fuentes, snapshot, perfil y referencia AVM sellada, se pasó
+de **2 a 4 etapas**: cinco controles completos en sintaxis, un recorrido y un
+reporte de dos candidatos **Desconocido** (RETURN y QUIT), no la regla buscada.
+La enumeración del reporte es completa en su alcance; el expediente y la
+propagación siguen **Partial**, con cero hechos propagados y
+`UNSUPPORTED_CALL_BOUNDARY`. No se confunde eso con descubrimiento semántico.
+
+La próxima frontera observada es `RUN fetchOrder IN hEntity` en `entry.p`:
+RunHandle/contexto desconocido, sin destino/instancia de ejecución acreditado.
+Además hay cuatro contratos Pending y argumentos/firma DATASET fuera del contrato
+escalar (OUTPUT DATASET y posterior INPUT-OUTPUT DATASET). Registro AFTER-FILL,
+instancia/data-sources y acumulación de ExtendedPrice siguen sin enlazarse. Hay
+35 preguntas abiertas: 2 LEXICAL_Dynamic, 6 DYNAMIC_CandidatesOnly,
+26 DATA_ContextUnknown y 1 BUSINESS_REFERENCE_AND_RUNTIME_NOT_VALIDATED. Esto
+identifica un conjunto de límites; no atribuye todos a una única firma ni prueba
+que resolver el handle baste para descubrir la regla.
+
+Pruebas propias separadas: 53/53 de control/citas/historia/presupuestos,
+62/62 F2 y 25/25 includes/RUN. Edge real: 13/13 con el expediente público,
+incluido reporte desconocido visible, ACL/retiro, perfil/generación obsoletos y
+lectura sin mutación. No hubo otra ejecución AVM/Sports2000 ni inferencia; se
+reutilizó la referencia independiente congelada. [Reproducción propia](../tests/Rag.Abl.CloseControl.Tests/README.md).

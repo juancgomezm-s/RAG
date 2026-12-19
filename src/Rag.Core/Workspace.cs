@@ -16,7 +16,7 @@ public sealed partial class Workspace
 
         or AblValueAnalyzer.ExtractKind or AblValueAnalyzer.MapKind or AblControlAnalyzer.ExtractKind or AblControlAnalyzer.MapKind
 
-        or AblControlAnalyzer.LegacyExtractKind or AblControlAnalyzer.LegacyMapKind
+        or AblControlAnalyzer.ObjectScopesExtractKind or AblControlAnalyzer.ObjectScopesMapKind or AblControlAnalyzer.LegacyExtractKind or AblControlAnalyzer.LegacyMapKind
 
         or AblSchemaAnalyzer.ExtractKind or AblSchemaAnalyzer.MapKind or AblModuleAnalyzer.ExtractKind or AblModuleAnalyzer.MapKind
 

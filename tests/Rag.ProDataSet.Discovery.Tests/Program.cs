@@ -23,7 +23,7 @@ if(mode is "analyze" or "prepare" or "fixture"){
  }
  var w=new Workspace(Path.Combine(root,"state"));var prior=mode=="prepare"?Wire.Decode<RuleIngestionDossier>(File.ReadAllText(Path.Combine(root,"dossier-before-query.json"))):null;
  var snapshot=prior is null?w.Scan(source,"own",new AnalysisProfile{Name="Public source laboratory",LanguageVersion="11.7",EncodingName="iso-8859-1",SchemaVersion=Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(schema))),ProPath=["."],Defines=new(),IncludePathComparison=includeComparison},[".p",".i",".df"]).Snapshot:w.GetSnapshot(prior.SnapshotId);
- var recipe=new DiscoveryRecipe{Key="public-source-path-"+AblStructureAnalyzer.Version.Replace('/','-'),RootPath="entry.p",SchemaPaths=["schema.df"],Direction="outgoing",MaxTasksPerStage=1000};
+ var recipe=new DiscoveryRecipe{Key="public-source-path-"+AblStructureAnalyzer.Version.Replace('/','-')+"-"+AblControlAnalyzer.Version.Replace('/','-'),RootPath="entry.p",SchemaPaths=["schema.df"],Direction="outgoing",MaxTasksPerStage=1000};
  var d=prior??w.AnalyzeRuleIngestion(snapshot.Id,recipe);
  if(prior is null)File.WriteAllText(Path.Combine(root,"dossier-before-query.json"),Wire.Encode(d));
  File.WriteAllText(Path.Combine(root,"walk.json"),Wire.Encode(w.ExploreResults().Select(x=>x.Result)));
