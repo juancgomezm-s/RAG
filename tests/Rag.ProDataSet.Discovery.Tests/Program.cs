@@ -1,0 +1,42 @@
+using System.Security.Cryptography;
+using Rag.Core;
+using Rag.Web;
+
+var mode=args[0];var record=Path.GetFullPath(args[1]);var root=Path.GetFullPath(args[2]);
+if(mode=="fixture"){
+ if(Directory.Exists(record))throw new Exception("Fresh synthetic record required");Directory.CreateDirectory(Path.Combine(record,"assembled"));
+ File.WriteAllText(Path.Combine(record,"assembled","entry.p"),"DEFINE VARIABLE finished AS LOGICAL NO-UNDO.\nON CLOSE OF THIS-PROCEDURE DO:\n finished = TRUE.\nEND.\n",System.Text.Encoding.ASCII);
+ File.WriteAllText(Path.Combine(record,"assembled","schema.df"),"ADD DATABASE \"lab\"\nADD TABLE \"TestRecord\"\nADD FIELD \"Id\" OF \"TestRecord\" AS integer\n EXTENT 0\n.\n",System.Text.Encoding.ASCII);
+}
+if(mode is "analyze" or "prepare" or "fixture"){
+ if(mode!="prepare"){if(Directory.Exists(root))throw new Exception("Fresh output required");Directory.CreateDirectory(root);}
+ // Index source + schema only. Do not read an answer, reference, rule name or narrative.
+ var source=Path.Combine(record,"assembled");var schema=Path.Combine(source,"schema.df");
+ var w=new Workspace(Path.Combine(root,"state"));var prior=mode=="prepare"?Wire.Decode<RuleIngestionDossier>(File.ReadAllText(Path.Combine(root,"dossier-before-query.json"))):null;
+ var snapshot=prior is null?w.Scan(source,"own",new AnalysisProfile{Name="Public source laboratory",LanguageVersion="11.7",EncodingName="iso-8859-1",SchemaVersion=Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(schema))),ProPath=["."],Defines=new()},[".p",".i",".df"]).Snapshot:w.GetSnapshot(prior.SnapshotId);
+ var recipe=new DiscoveryRecipe{Key="public-source-path",RootPath="entry.p",SchemaPaths=["schema.df"],Direction="outgoing",MaxTasksPerStage=1000};
+ var d=prior??w.AnalyzeRuleIngestion(snapshot.Id,recipe);
+ if(prior is null)File.WriteAllText(Path.Combine(root,"dossier-before-query.json"),Wire.Encode(d));
+ File.WriteAllText(Path.Combine(root,"walk.json"),Wire.Encode(w.ExploreResults().Select(x=>x.Result)));
+ File.WriteAllText(Path.Combine(root,"data.json"),Wire.Encode(w.DataMaps().Select(x=>x.Result)));
+ var ws=WorkspaceStore.OpenReadOnly(Path.Combine(root,"state")).Read(s=>s);
+ File.WriteAllText(Path.Combine(root,"summary.json"),Wire.Encode(new{snapshot=snapshot.Id,profile=snapshot.Profile.Fingerprint,d.State,reportComplete=d.Report?.Complete,candidates=d.Report?.Candidates.Select(c=>new{c.UnitPath,c.State,c.Action,c.Condition}),walks=w.ExploreResults().Count,unresolved=d.Report?.OpenQuestionIds,acceptsF2=false}));
+ File.WriteAllText(Path.Combine(root,"discovery.json"),Wire.Encode(w.ShowDiscovery(d.DiscoveryPlanId)));
+ File.WriteAllText(Path.Combine(root,"structure.json"),Wire.Encode(ws.StructureUnits.Values));
+ var catalog=record+"-web-state";new ManagedCodeSources(catalog,record,null,null,"own",Path.Combine(root,"state")).Change(new("own","assembled","Local test source",true,snapshot.Profile,0,Guid.NewGuid()),default);
+ File.WriteAllText(Path.Combine(root,"launch.json"),Wire.Encode(new{state=catalog,scope=record,analysis=Path.Combine(root,"state"),snapshotId=snapshot.Id,generation=d.Generation,profileId=d.ProfileId,dossierId=d.Id,schemaMap=d.Report?.DataMapId is {} data?w.DataMaps().Single(x=>x.Result.Id==data).Result.SchemaMapId:""}));
+ return;
+}
+if(mode=="retire"){
+ using var launch=System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(root,"launch.json")));var x=launch.RootElement;var analysis=x.GetProperty("analysis").GetString()!;var snapshot=new Workspace(analysis).GetSnapshot(x.GetProperty("snapshotId").GetString()!);
+ new ManagedCodeSources(x.GetProperty("state").GetString()!,x.GetProperty("scope").GetString(),null,null,"own",analysis).Change(new("own","assembled","Local test source",false,snapshot.Profile,1,Guid.NewGuid()),default);return;
+}
+if(mode=="edge"){
+ if(!OperatingSystem.IsWindows())throw new Exception("Windows Edge test required");
+ var catalog=record+"-web-state";var credentials=new ServiceCredentialStore(catalog);var(a,allowed)=credentials.Issue(new("public-source-reader",[new("code:own","reader"),new("library:qa","reader")],1),"own-test",DateTimeOffset.UtcNow);
+ var(b,denied)=credentials.Issue(new("different-source-reader",[new("code:other","reader"),new("library:qa","reader")],1),"own-test",DateTimeOffset.UtcNow);
+ File.WriteAllText(Path.Combine(catalog,"policy.json"),Wire.Encode(new{version="access-policy/1",grants=new[]{new{principal=System.Security.Principal.WindowsIdentity.GetCurrent().User!.Value,role="administrator",space="*"}}}));
+ using var process=new System.Diagnostics.Process{StartInfo=new("node"){UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true}};process.StartInfo.ArgumentList.Add("tests/Rag.ProDataSet.Discovery.Tests/edge.cjs");process.StartInfo.ArgumentList.Add(root);if(args.Length>3)process.StartInfo.ArgumentList.Add(args[3]);
+ try{process.Start();await process.StandardInput.WriteAsync(Wire.Encode(new{allowed,denied}));process.StandardInput.Close();await process.WaitForExitAsync();Environment.ExitCode=process.ExitCode;}finally{credentials.Revoke(a.Id,DateTimeOffset.UtcNow);credentials.Revoke(b.Id,DateTimeOffset.UtcNow);}return;
+}
+throw new Exception("analyze, prepare, fixture, retire or edge");

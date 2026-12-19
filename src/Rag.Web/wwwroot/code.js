@@ -710,6 +710,9 @@ function codeRevisionView(revision, params, page) {
   if (isManagedExploration(params)) panel.append(codeLink("Mantener esquemas .df", { source: params.source, revision: revision.id,
     schemas: 1, configuration: params.configuration, sourceRevision: params.sourceRevision, profileRevision: params.profileRevision }));
 
+  if (isManagedExploration(params)) panel.append(codeLink("Expedientes de candidatos de ingesta", { source: params.source, revision: revision.id,
+    ingestionDossiers: 1, configuration: params.configuration, sourceRevision: params.sourceRevision, profileRevision: params.profileRevision }));
+
   if (isManagedExploration(params) || /^repo:/.test(params.source ?? "")) panel.append(codeLink("Explorar linaje de datos", { source: params.source, revision: revision.id,
     lineage: 1, configuration: params.configuration, sourceRevision: params.sourceRevision, profileRevision: params.profileRevision }));
 
@@ -1252,6 +1255,7 @@ async function loadCode(route = navigationRoute().params) {
     if (params.candidateSearch && !signal.aborted) await showCodeCandidateSearch(extra, params, revision, signal);
     if (params.textSearch && !signal.aborted) await showCodeTextSearch(extra, params, revision, signal);
     if (params.includesProfile && !signal.aborted) await showCodeIncludesProfile(extra, params, revision, signal);
+    if (params.ingestionDossiers && !signal.aborted) await showCodeIngestionDossiers(extra, params, revision, signal);
     if (params.schemaUses && !signal.aborted) await showCodeSchemaUses(extra, params, revision, signal);
     if (params.schemas && !signal.aborted) await showCodeSchemaMaintenance(extra, params, revision, signal);
     if (params.lineage && !signal.aborted) await showCodeDataLineage(extra, params, revision, signal);

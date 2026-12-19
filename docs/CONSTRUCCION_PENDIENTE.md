@@ -12,6 +12,12 @@ implementar todo ABL ni convierte omisiones de un subconjunto en defectos.
 
 Contraste actualizado de F2: [FIELD LIKE escalar y frontera de aceptación](F2_LIKE_ESCALARES.md).
 
+Caso público posterior medido: [ProDataSet de pedidos](F2_PRODATASET_PUBLICO.md).
+Compiló/ejecutó el subconjunto capturado en AVM 11.7; el descubrimiento se detuvo
+en estructura ON CLOSE antes del reporte. La Web ya permite revisar ese
+expediente parcial sin mapa de esquema. Esto no cierra handles/callbacks,
+acumuladores ni F2; no exige un módulo/revisor corporativo para continuar.
+
 **19-dic-2026, decisión posterior de Juan:** para puntos/último pedido se usa un
 [benchmark público reproducible Odoo 18 + Sports2000](../tests/Rag.PublicPoints.Benchmark/README.md),
 sin exigir módulo ni revisor corporativo para ese hito. Fuente, reglas acotadas,

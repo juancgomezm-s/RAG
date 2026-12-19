@@ -1,0 +1,101 @@
+# F2: diagnóstico público ProDataSet de pedidos
+
+19-dic-2026. Base `688acfa`. Ensayo local autorizado, sin biblioteca real,
+5079, Ollama, TAS/PASOE o datos corporativos. No acepta F2/19 ACE.
+
+## Fuentes y compatibilidad comprobada
+
+Documentación oficial **12.2**:
+
+* [Entidad de negocio](https://docs.progress.com/bundle/openedge-prodatasets-122/page/Build-a-business-entity-procedure-to-support-the-ProDataSet.html).
+* [Acceso a datos](https://docs.progress.com/bundle/openedge-prodatasets-122/page/Create-a-data-access-procedure-for-the-Order-ProDataSet.html).
+* [Definiciones y relaciones](https://docs.progress.com/bundle/openedge-prodatasets-122/page/Static-ProDataSet-and-its-Data-Relations.html).
+
+Se capturaron las tres páginas y sus hashes localmente. No hay un commit upstream
+que fije esos HTML; el recibo conserva los bytes consultados. No se comprobó
+licencia para redistribuir el ejemplo: **sus fuentes, HTML, esquema, trazas y
+datos no se incluyen en Git**. El repositorio sólo contiene código propio,
+regresión propia y esta descripción/enlaces.
+
+Los fragmentos se ensamblaron localmente, no se presentó ese ensamblado como un
+paquete oficial completo. Se excluyeron `saveChanges`, `commitChanges` y GUI;
+se normalizaron NBSP y finales de línea, se añadió NO-LOCK a la consulta superior
+y un driver propio. Los bytes indexados coinciden con los de esa compilación.
+
+Compilación y ejecución reales en **OpenEdge 11.7.0.1388**, sobre una copia de
+Sports2000 `-RO -1`. Pasaron los cuatro módulos compilados, sin errores. Esto
+prueba la compatibilidad de **estos fragmentos**; no la de todo OpenEdge 12.2.
+El perfil fija encoding Latin1, PROPATH ordenado, ausencia de defines propios y
+catálogo nativo de cinco tablas con tipos/EXTENT. No se usaron ordinales de
+campos para deducir el resultado.
+
+## Referencia antes del RAG
+
+Una consulta AVM directa, que no invoca entidad/callback ni RAG, suma el campo
+almacenado `ExtendedPrice` por pedido y conserva las líneas. Se fijó antes de
+analizar código, con fuente/esquema, hashes, criterio y respuestas exactas.
+La referencia quedó sellada a `2026-12-19T21:53:59.755769+00:00`; el análisis
+empezó después. SHA-256 de la referencia local:
+`6c6905577f167b578fee194172cd7e49cb8b69d06d6d32e0b6f07d483f668b5f`.
+
+| Pedido de laboratorio | Líneas | Suma almacenada | Qty × Price, control que **no** debe sustituirla |
+| --- | ---: | ---: | ---: |
+| 1 | 6 | 4402,02 | 4891,12 |
+| 2 | 5 | 2812,98 | 3750,63 |
+| 99999999 | 0 | Sin cabecera devuelta | No inventar un pedido con total cero |
+
+La ruta nativa por entidad persistente/fetch/callback devolvió las dos sumas
+exactas y ningún pedido para el tercero. La traza registra `postOlineFill` y su
+retorno; su ubicación runtime `-1` **no** se convierte en una línea original.
+PREPROCESS/XREF/DEBUG-LIST y fuente local conservan anclas por separado.
+Una consulta adicional de cabeceras confirmó `1, 1, 0`; se rotuló como control
+suplementario posterior, no como sustitución de la referencia previa.
+
+## Primer impedimento medido
+
+Se indexaron únicamente cinco archivos ABL/includes y el catálogo `.df`, sin
+explicación, respuesta esperada ni nombre de regla como entrada. Se ejecutó
+`Workspace.AnalyzeRuleIngestion` y se guardó su expediente antes de consultar.
+
+**Resultado: Partial, cero etapas de descubrimiento completadas, reporte de
+candidatos ausente y ningún recorrido producido.** La estructura de
+`OrderEntity.p` queda parcial por `STRUCT_UNSUPPORTED_SCOPE` en
+`ON CLOSE OF THIS-PROCEDURE DO`; bloquea el mapa estructural y la primera etapa
+dinámica. Es el primer bloqueo real, no una regla descubierta incorrectamente.
+
+También hay límites documentados de RUN por handle y firmas DATASET. El caso
+requiere después enlazar registro del callback, fuentes/relaciones, instancia
+del DATASET y acumulación del campo temporal. Su corrección no se acredita
+simplemente leyendo la asignación final. LIKE-SEQUENTIAL y la relación temporal
+no se dan por resueltos porque el esquema físico compile.
+
+No se quitó el cierre, no se cambió a una llamada literal, no se inyectó la suma
+ni se declaró completa una etapa para hacer pasar este caso. El control
+independiente demuestra la semántica del laboratorio, **no** que el RAG ya la
+descubra. No es falta de un módulo o revisor corporativo.
+
+## Corrección acotada entregada
+
+El expediente parcial era legible por API, pero su entrada Web estaba sólo en
+usos de esquema, detrás de un mapa que este caso no consigue producir. Código
+ahora ofrece **Expedientes de candidatos de ingesta** desde la revisión, sin
+depender de ese mapa. Reutiliza vista y autorizaciones existentes, no genera ni
+reanuda análisis y conserva la entrada anterior.
+
+Edge real: rojo de navegación reproducido antes del cambio; después **9/9**
+controles con la captura local y **11/11** con fixture propia, incluido retiro de
+fuente, recarga, perfil/generación obsoletos, permiso de otra fuente y lectura
+sin mutación. Regresión F2/preflight: **62/62**. Estos son controles de seguridad
+y navegación, **no** 82 criterios semánticos aprobados. No se ejecutó inferencia.
+
+Reproducción sin fuentes de terceros:
+[harness propio](../tests/Rag.ProDataSet.Discovery.Tests/README.md).
+
+## Siguiente corte concreto
+
+Delimitar el cierre ON local comprobado manteniendo desconocida su activación y
+sus efectos, con contrato histórico/regresión. Luego repetir el mismo caso y
+medir el siguiente bloqueo antes de ampliar handles/callbacks o acumuladores.
+No habilitar las etapas posteriores saltándose la estructura parcial. El
+laboratorio ya disponible permite ese trabajo sin datos ni revisor corporativo;
+este diagnóstico no cierra la cobertura general ni la aceptación F2.
