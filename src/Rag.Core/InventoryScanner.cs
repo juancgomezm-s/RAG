@@ -16,6 +16,7 @@ public sealed class InventoryScanner(TimeProvider? clock = null)
         Paths.NoLinks(root);
         Wire.Text(sourceId, "identificador de fuente");
         Wire.Text(profile.Name, "nombre de perfil");
+        AblIncludePathPolicy.Validate(profile.IncludePathComparison);
         Wire.Require(profile.ProPath is null || profile.ProPath.All(x => !string.IsNullOrWhiteSpace(x)), "PROPATH contiene un elemento vacío.");
         Wire.Require(profile.Defines is null || profile.Defines.All(x => !string.IsNullOrWhiteSpace(x.Key) && x.Value is not null),
             "Los defines requieren nombre y valor explícitos.");

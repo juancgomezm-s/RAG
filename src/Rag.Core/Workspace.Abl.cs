@@ -200,12 +200,29 @@ public sealed partial class Workspace
         if (snapshot.Profile.ProPath is null) return (null, AblBinding.UnknownProPath);
         var target = reference.Target.Replace('\\', '/');
         if (!Paths.SafeRelative(target) || target.Contains(':')) return (null, AblBinding.OutsideScope);
+        AblIncludePathPolicy.Validate(snapshot.Profile.IncludePathComparison);
+        var windowsInclude = reference.Kind == AblReferenceKind.Include
+            && snapshot.Profile.IncludePathComparison == AblIncludePathPolicy.WindowsAsciiIgnoreCase;
+        if (windowsInclude && !target.All(char.IsAscii)) return (null, AblBinding.Unsupported);
         foreach (var item in snapshot.Profile.ProPath)
         {
             var prefix = item.Replace('\\', '/').TrimEnd('/');
             if (prefix is "." or "") prefix = "";
             if (prefix.Length > 0 && (!Paths.SafeRelative(prefix) || prefix.Contains(':'))) return (null, AblBinding.OutsideScope);
             var candidate = prefix.Length == 0 ? target : prefix + "/" + target;
+            if (windowsInclude)
+            {
+                if (!prefix.All(char.IsAscii)) return (null, AblBinding.Unsupported);
+                // Include excluded/inaccessible entries in the shadowing decision.
+                // Do not prefer an exact spelling when the declared policy collides.
+                var matches = snapshot.Entries.Where(e => e.Path.Equals(candidate, StringComparison.OrdinalIgnoreCase)).Take(2).ToList();
+                if (matches.Count > 1) return (null, AblBinding.Ambiguous);
+                if (matches.Count == 0) continue;
+                var path = matches[0].Path;
+                if (!path.All(char.IsAscii) || matches[0].State != EntryState.Incluida
+                    || matches[0].IsDirectory || !nodes.Contains(path, StringComparer.Ordinal)) return (null, AblBinding.Unsupported);
+                return (path, AblBinding.CandidateInInventory);
+            }
             if (nodes.Contains(candidate, StringComparer.Ordinal)) return (candidate, AblBinding.CandidateInInventory);
             // Una entrada excluida/inaccesible anterior no permite saltar a otra con el mismo nombre.
             if (snapshot.Entries.Any(x => x.Path == candidate)) return (null, AblBinding.Unsupported);

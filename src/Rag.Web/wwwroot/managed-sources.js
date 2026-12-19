@@ -107,7 +107,8 @@ function managedSourceEditor(row, reload) {
     const payload = {
       id: value(id), folder: value(folder), title: value(title), active, expectedRevision: row?.revision ?? 0,
       operationId: crypto.randomUUID(), profile: { name: value(name), languageVersion: value(language), encodingName: value(encoding),
-        schemaVersion: value(schema), proPath: value(proPath)?.split(/\r?\n/).map(path => path.trim()).filter(Boolean) ?? null, defines: variables }
+        schemaVersion: value(schema), proPath: value(proPath)?.split(/\r?\n/).map(path => path.trim()).filter(Boolean) ?? null, defines: variables,
+        ...(profile.includePathComparison == null ? {} : { includePathComparison: profile.includePathComparison }) }
     };
     const transition = row && row.active !== active;
     const label = !row ? "Confirmar alta" : !transition ? "Guardar configuración" : active ? "Reactivar fuente" : "Retirar fuente";
@@ -546,7 +547,8 @@ function normalizedUploadProfile(profile) {
     encodingName: uploadEncodingValue(profile?.encodingName),
     schemaVersion: profile?.schemaVersion ?? null,
     proPath: profile?.proPath == null ? null : profile.proPath.map(path => path.trim().replaceAll("\\", "/")),
-    defines: profile?.defines == null ? null : Object.fromEntries(Object.entries(profile.defines).sort(([left], [right]) => left.localeCompare(right)))
+    defines: profile?.defines == null ? null : Object.fromEntries(Object.entries(profile.defines).sort(([left], [right]) => left.localeCompare(right))),
+    ...(profile?.includePathComparison == null ? {} : { includePathComparison: profile.includePathComparison })
   };
 }
 function uploadAnalysisState(revision, history) {
@@ -689,7 +691,8 @@ function renderUploadProfileManagement(history, signal, reload) {
     }
     const proposedProfile = {
       name: name.input.value.trim(), languageVersion: value(language.input), encodingName: encoding.value,
-      schemaVersion: value(schema.input), proPath: proPathValue, defines: variables
+      schemaVersion: value(schema.input), proPath: proPathValue, defines: variables,
+      ...(profile.includePathComparison == null ? {} : { includePathComparison: profile.includePathComparison })
     };
     if (!proposedProfile.name || proposedProfile.name.length > 120 || /[\u0000-\u001f\u007f]/.test(proposedProfile.name)
       || [proposedProfile.languageVersion, proposedProfile.schemaVersion].some(item => item && (item.length > 128 || /[\u0000-\u001f\u007f]/.test(item)))) {

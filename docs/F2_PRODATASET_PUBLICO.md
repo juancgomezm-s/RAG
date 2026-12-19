@@ -116,3 +116,32 @@ este diagnóstico no cierra la cobertura general ni la aceptación F2.
 La delimitación anterior ya se entregó en /11. El próximo corte debe tratar
 la resolución del include medido según el perfil/plataforma y sus posibles
 colisiones, sin elegir un archivo sólo por parecido ni relajar la proyección.
+
+## Includes: contraste Windows y siguiente frontera
+
+El corte posterior verificó OpenEdge 11.7.0.1388, `OPSYS=WIN32`, sin base:
+`{selection.I}` resolvió `a/selection.i` o `b/selection.i` al invertir el PROPATH;
+también se cambió la grafía del directorio. Un `SEARCH("dsOrderTT.I")` sobre la
+fuente pública congelada encontró el archivo físico `.i` con el mismo hash.
+Fueron cinco procesos propios cerrados (dos exploratorios y tres de confirmación),
+no otra ejecución Sports2000 ni prueba de todos los nombres Windows.
+
+Se incorporó una política **explícita y fijada en el perfil** para includes ASCII,
+sin inferirla del SO del RAG ni convertir nombres globalmente a minúsculas.
+PROPATH conserva el orden, las referencias su grafía y los destinos su ruta del
+inventario. Las colisiones fallan como ambiguas y una sombra no accesible impide
+escoger otra fuente. El modo sensible y perfiles históricos siguen exactos; RUN
+no se amplía. [Contrato y reproducción](../tests/Rag.Abl.IncludeCase.Tests/README.md).
+
+Mismos seis archivos y referencia independiente intactos: 5/5 estructuras y
+5/5 proyecciones de includes completas; **dos etapas** completadas frente a una
+del corte anterior. La identidad de perfil/snapshot cambia por la declaración
+nueva; no se presenta como un análisis bajo el perfil histórico. El resultado
+sigue **Partial**, sin reporte de reglas ni recorridos. El próximo bloqueo es
+control de flujo de `OrderEntity.p`: `CONTROL_UNSUPPORTED` en el `ON` y referencias
+de include/contexto/runtime que ese contrato todavía no resuelve. No se saltan
+esas guardas ni se acredita aún el callback/acumulador.
+
+Controles separados: 20/20 del resolvedor, 36/36 del cierre/historia, 62/62 de F2,
+Edge real 11/11 con el caso público y 12/12 con fixture propia y preservación de
+perfil. No son criterios ACE acumulables ni aceptación general F2.

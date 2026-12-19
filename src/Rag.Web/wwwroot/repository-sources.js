@@ -688,6 +688,7 @@ function repositoryProfileSummary(label, profileValue, profileId, unknowns) {
     ["Codificación", profile.encodingName ?? "Desconocida"],
     ["Versión de esquema declarada", profile.schemaVersion ?? "Desconocida"],
     ["PROPATH relativo", pathValue],
+    ["Comparación de includes", profile.includePathComparison ?? "Exacta histórica; sin política declarada"],
     ["Defines", definesValue],
     ["Huella del perfil", profileId ?? "-"],
     ["Datos sin declarar", Array.isArray(unknowns) ? (unknowns.length ? unknowns.join(", ") : "Ninguno informado") : "No confirmados"]
@@ -747,7 +748,8 @@ function repositoryProfileFields(profile = null) {
         encodingName: encoding.input.value,
         schemaVersion: optional(schema),
         proPath: proPathEmpty.checked ? [] : paths.length ? paths : null,
-        defines: variables
+        defines: variables,
+        ...(profile?.includePathComparison == null ? {} : { includePathComparison: profile.includePathComparison })
       } };
     }
   };
@@ -772,7 +774,8 @@ function repositoryProfilePreviewMatches(source, change, profile, preview) {
     && proposed?.encodingName === profile.encodingName
     && proposed?.schemaVersion === profile.schemaVersion
     && JSON.stringify(proposed?.proPath ?? null) === JSON.stringify(profile.proPath)
-    && JSON.stringify(proposed?.defines ?? null) === JSON.stringify(profile.defines);
+    && JSON.stringify(proposed?.defines ?? null) === JSON.stringify(profile.defines)
+    && (proposed?.includePathComparison ?? null) === (profile.includePathComparison ?? null);
 }
 
 function repositoryProfilePreviewPanel(source, change, profile, preview, controls) {

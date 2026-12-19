@@ -23,6 +23,14 @@ El mismo caso recuperó 5/5 estructuras y avanzó 1 etapa; el bloqueo siguiente
 es el include `.I` no resuelto frente al archivo `.i`. La referencia/captura
 siguen intactas y el expediente permanece Partial, sin regla descubierta.
 
+El corte siguiente ya verificó el include con OpenEdge Windows 11.7 sin BD e
+incorporó comparación explícita ASCII por perfil, con PROPATH ordenado y
+ambigüedad conservadora. Mismos archivos/referencia: 5/5 proyecciones completas,
+**2 etapas** frente a 1; perfil nuevo por su política declarada. El bloqueo actual
+es control de flujo `ON`/includes de `OrderEntity.p`, no resolución de `.I`.
+Sigue Partial sin reporte ni prueba del callback/acumulador. No se amplió RUN ni
+se reinterpretaron perfiles/reportes históricos. [Evidencia y límites](F2_PRODATASET_PUBLICO.md).
+
 **19-dic-2026, decisión posterior de Juan:** para puntos/último pedido se usa un
 [benchmark público reproducible Odoo 18 + Sports2000](../tests/Rag.PublicPoints.Benchmark/README.md),
 sin exigir módulo ni revisor corporativo para ese hito. Fuente, reglas acotadas,

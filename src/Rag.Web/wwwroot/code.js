@@ -599,7 +599,8 @@ function codeProfile(catalog, revision, run) {
     const proPath = optional(paths.input)?.split(/\r?\n/).map(path => path.trim().replaceAll("\\", "/")).filter(Boolean) ?? null;
     void run("inventory", { expectedSnapshotId: catalog.latest, expectedGeneration: catalog.generation,
       profile: { name: name.input.value.trim(), languageVersion: optional(language.input), encodingName: optional(encoding.input),
-        schemaVersion: optional(schema.input), proPath, defines: variables } }, "Inventariando la carpeta autorizada…", result => result.alreadyKnown
+        schemaVersion: optional(schema.input), proPath, defines: variables,
+        ...(profile.includePathComparison == null ? {} : { includePathComparison: profile.includePathComparison }) } }, "Inventariando la carpeta autorizada…", result => result.alreadyKnown
       ? "La carpeta y el perfil coinciden con la revisión vigente."
       : result.isPartial ? "Se guardó un inventario parcial. Consulta las incidencias." : "Inventario guardado.");
   });

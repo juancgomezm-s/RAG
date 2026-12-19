@@ -45,12 +45,22 @@ public sealed record AnalysisProfile
     public string? SchemaVersion { get; init; }
     public List<string>? ProPath { get; init; }
     public SortedDictionary<string, string>? Defines { get; init; }
+    // Explicit analysis policy, never inferred from the machine running RAG.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? IncludePathComparison { get; init; }
     [JsonIgnore]
-    public string Fingerprint => Wire.Hash(Wire.Encode(new
+    public string Fingerprint
     {
-        Name, LanguageVersion, EncodingName, SchemaVersion, ProPath,
-        Defines = Defines?.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => new[] { x.Key, x.Value }).ToArray()
-    }));
+        get
+        {
+            AblIncludePathPolicy.Validate(IncludePathComparison);
+            var defines = Defines?.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => new[] { x.Key, x.Value }).ToArray();
+            // Keep every existing profile/snapshot identity byte-exact when absent.
+            return IncludePathComparison is null
+                ? Wire.Hash(Wire.Encode(new { Name, LanguageVersion, EncodingName, SchemaVersion, ProPath, Defines = defines }))
+                : Wire.Hash(Wire.Encode(new { Name, LanguageVersion, EncodingName, SchemaVersion, ProPath, Defines = defines, IncludePathComparison }));
+        }
+    }
     public List<string> Unknowns() => new[]
     {
         string.IsNullOrWhiteSpace(LanguageVersion) ? "versión de lenguaje" : null,

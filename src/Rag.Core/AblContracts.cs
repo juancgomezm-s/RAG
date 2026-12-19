@@ -12,7 +12,7 @@ public sealed record AblLimits(int MaxFileBytes = 4 * 1024 * 1024, int MaxTokens
 }
 
 public enum AblReferenceKind { Include, RunExternal, RunUnbound, Dynamic, Preprocessor }
-public enum AblBinding { CandidateInInventory, Missing, UnknownProPath, OutsideScope, Unsupported, Dynamic }
+public enum AblBinding { CandidateInInventory, Missing, UnknownProPath, OutsideScope, Unsupported, Dynamic, Ambiguous }
 public sealed record AblDiagnostic(string Code, string Message, EvidenceLocation? Location = null);
 public sealed record AblReference(AblReferenceKind Kind, string? Target, EvidenceLocation Location, bool ContextDependent);
 public sealed record AblDraft(bool Complete, string? Encoding, int Tokens, List<AblReference> References,

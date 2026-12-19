@@ -48,3 +48,10 @@ Desde estructura /11 el receptor literal THIS-PROCEDURE ya se delimita; la
 regresión parcial usa el receptor no confirmado en vez de fingir que esa forma
 continúa fallando. El `recipe.Key` fija también el contrato estructural usado,
 para no reutilizar un expediente anterior de otro contrato.
+
+`analyze <record> <output> <native-receipt.json>` admite opcionalmente el
+[contraste nativo de includes](../Rag.Abl.IncludeCase.Tests/README.md). Verifica
+versión, cierre, resultados, hashes y fuente antes de fijar la política Windows
+ASCII en un **perfil nuevo**. Sin recibo no cambia el perfil histórico. Las
+pruebas Edge incluyen ahora que editar el perfil existente en Código/repositorio
+y normalizar una carga conserva esa declaración; no se guarda un cambio real.

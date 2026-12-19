@@ -12,8 +12,17 @@ if(mode is "analyze" or "prepare" or "fixture"){
  if(mode!="prepare"){if(Directory.Exists(root))throw new Exception("Fresh output required");Directory.CreateDirectory(root);}
  // Index source + schema only. Do not read an answer, reference, rule name or narrative.
  var source=Path.Combine(record,"assembled");var schema=Path.Combine(source,"schema.df");
+ string? includeComparison=null;
+ if(mode=="analyze"&&args.Length>3){
+  var receiptFile=Path.GetFullPath(args[3]);var folder=Path.GetDirectoryName(receiptFile)!;using var proof=System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(receiptFile));var p=proof.RootElement;
+  if(p.GetProperty("status").GetString()!="Passed"||!p.GetProperty("noDatabase").GetBoolean()||p.GetProperty("fileVersion").GetString()!="11.7.0.1388"||p.GetProperty("runs").EnumerateArray().Any(x=>!x.GetProperty("closed").GetBoolean())||!Paths.Full(p.GetProperty("sourceProbeRoot").GetString()!).Equals(Paths.Full(source),StringComparison.OrdinalIgnoreCase))throw new Exception("Native platform proof not compatible with this source");
+  using var hashes=System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(Path.Combine(folder,"hashes.json")));foreach(var h in hashes.RootElement.EnumerateArray()){var file=h.GetProperty("file").GetString()!.Replace('\\','/');if(!Paths.SafeRelative(file)||Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(Path.Combine(folder,file))))!=h.GetProperty("sha256").GetString())throw new Exception("Native proof artifact changed");}
+  foreach(var c in new[]{"ab","ba","source"}){var lines=File.ReadAllLines(Path.Combine(folder,c+".txt"));if(!lines.Contains("OPSYS=WIN32")||!lines.Contains("NUM-DBS=0")||!lines.Contains("COMPLETE=YES")||(c!="source"&&!lines.Contains("PICKED="+(c=="ab"?"A":"B"))))throw new Exception("Native comparison not confirmed");}
+  if(Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(Path.Combine(source,"dsOrderTT.i"))))!=p.GetProperty("sourceProbeSha256").GetString())throw new Exception("Source differs from platform probe");
+  includeComparison=AblIncludePathPolicy.WindowsAsciiIgnoreCase;
+ }
  var w=new Workspace(Path.Combine(root,"state"));var prior=mode=="prepare"?Wire.Decode<RuleIngestionDossier>(File.ReadAllText(Path.Combine(root,"dossier-before-query.json"))):null;
- var snapshot=prior is null?w.Scan(source,"own",new AnalysisProfile{Name="Public source laboratory",LanguageVersion="11.7",EncodingName="iso-8859-1",SchemaVersion=Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(schema))),ProPath=["."],Defines=new()},[".p",".i",".df"]).Snapshot:w.GetSnapshot(prior.SnapshotId);
+ var snapshot=prior is null?w.Scan(source,"own",new AnalysisProfile{Name="Public source laboratory",LanguageVersion="11.7",EncodingName="iso-8859-1",SchemaVersion=Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(schema))),ProPath=["."],Defines=new(),IncludePathComparison=includeComparison},[".p",".i",".df"]).Snapshot:w.GetSnapshot(prior.SnapshotId);
  var recipe=new DiscoveryRecipe{Key="public-source-path-"+AblStructureAnalyzer.Version.Replace('/','-'),RootPath="entry.p",SchemaPaths=["schema.df"],Direction="outgoing",MaxTasksPerStage=1000};
  var d=prior??w.AnalyzeRuleIngestion(snapshot.Id,recipe);
  if(prior is null)File.WriteAllText(Path.Combine(root,"dossier-before-query.json"),Wire.Encode(d));
