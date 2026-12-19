@@ -5,7 +5,7 @@ using Rag.Web;
 var mode=args[0];var record=Path.GetFullPath(args[1]);var root=Path.GetFullPath(args[2]);
 if(mode=="fixture"){
  if(Directory.Exists(record))throw new Exception("Fresh synthetic record required");Directory.CreateDirectory(Path.Combine(record,"assembled"));
- File.WriteAllText(Path.Combine(record,"assembled","entry.p"),"DEFINE VARIABLE finished AS LOGICAL NO-UNDO.\nON CLOSE OF THIS-PROCEDURE DO:\n finished = TRUE.\nEND.\n",System.Text.Encoding.ASCII);
+ File.WriteAllText(Path.Combine(record,"assembled","entry.p"),"DEFINE VARIABLE finished AS LOGICAL NO-UNDO.\nDEFINE VARIABLE target AS HANDLE NO-UNDO.\nON CLOSE OF target DO:\n finished = TRUE.\nEND.\n",System.Text.Encoding.ASCII);
  File.WriteAllText(Path.Combine(record,"assembled","schema.df"),"ADD DATABASE \"lab\"\nADD TABLE \"TestRecord\"\nADD FIELD \"Id\" OF \"TestRecord\" AS integer\n EXTENT 0\n.\n",System.Text.Encoding.ASCII);
 }
 if(mode is "analyze" or "prepare" or "fixture"){
@@ -14,7 +14,7 @@ if(mode is "analyze" or "prepare" or "fixture"){
  var source=Path.Combine(record,"assembled");var schema=Path.Combine(source,"schema.df");
  var w=new Workspace(Path.Combine(root,"state"));var prior=mode=="prepare"?Wire.Decode<RuleIngestionDossier>(File.ReadAllText(Path.Combine(root,"dossier-before-query.json"))):null;
  var snapshot=prior is null?w.Scan(source,"own",new AnalysisProfile{Name="Public source laboratory",LanguageVersion="11.7",EncodingName="iso-8859-1",SchemaVersion=Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(schema))),ProPath=["."],Defines=new()},[".p",".i",".df"]).Snapshot:w.GetSnapshot(prior.SnapshotId);
- var recipe=new DiscoveryRecipe{Key="public-source-path",RootPath="entry.p",SchemaPaths=["schema.df"],Direction="outgoing",MaxTasksPerStage=1000};
+ var recipe=new DiscoveryRecipe{Key="public-source-path-"+AblStructureAnalyzer.Version.Replace('/','-'),RootPath="entry.p",SchemaPaths=["schema.df"],Direction="outgoing",MaxTasksPerStage=1000};
  var d=prior??w.AnalyzeRuleIngestion(snapshot.Id,recipe);
  if(prior is null)File.WriteAllText(Path.Combine(root,"dossier-before-query.json"),Wire.Encode(d));
  File.WriteAllText(Path.Combine(root,"walk.json"),Wire.Encode(w.ExploreResults().Select(x=>x.Result)));

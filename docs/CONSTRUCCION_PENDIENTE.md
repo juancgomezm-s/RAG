@@ -18,6 +18,11 @@ en estructura ON CLOSE antes del reporte. La Web ya permite revisar ese
 expediente parcial sin mapa de esquema. Esto no cierra handles/callbacks,
 acumuladores ni F2; no exige un módulo/revisor corporativo para continuar.
 
+Estructura /11 ya delimita el CLOSE local sin acreditar activación/efectos.
+El mismo caso recuperó 5/5 estructuras y avanzó 1 etapa; el bloqueo siguiente
+es el include `.I` no resuelto frente al archivo `.i`. La referencia/captura
+siguen intactas y el expediente permanece Partial, sin regla descubierta.
+
 **19-dic-2026, decisión posterior de Juan:** para puntos/último pedido se usa un
 [benchmark público reproducible Odoo 18 + Sports2000](../tests/Rag.PublicPoints.Benchmark/README.md),
 sin exigir módulo ni revisor corporativo para ese hito. Fuente, reglas acotadas,

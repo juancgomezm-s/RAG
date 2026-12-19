@@ -8,7 +8,9 @@ public sealed partial class AblStructureAnalyzer
 {
     public const string FieldLikeVersion = "abl-local-structure/9";
     public const string LikeFieldsVersion = "abl-local-structure/10";
-    public const string Version = LikeFieldsVersion;
+    public const string Version = "abl-local-structure/11";
+    internal const string LikeFieldsExtractKind = "abl.structure.v10";
+    internal const string LikeFieldsMapKind = "abl.structure-map.v10";
     internal const string FieldLikeExtractKind = "abl.structure.v9";
     internal const string FieldLikeMapKind = "abl.structure-map.v9";
     public const string PreviousV8Version = "abl-local-structure/8";
@@ -31,8 +33,8 @@ public sealed partial class AblStructureAnalyzer
     internal const string PreviousV3MapKind = "abl.structure-map.v3";
     public const string PreviousVersion = "abl-local-structure/2";
     public const string LegacyVersion = "abl-local-structure/1";
-    internal const string ExtractKind = "abl.structure.v10";
-    internal const string MapKind = "abl.structure-map.v10";
+    internal const string ExtractKind = "abl.structure.v11";
+    internal const string MapKind = "abl.structure-map.v11";
     internal const string PreviousExtractKind = "abl.structure.v2";
     internal const string PreviousMapKind = "abl.structure-map.v2";
     internal const string LegacyExtractKind = "abl.structure.v1";
@@ -48,15 +50,15 @@ public sealed partial class AblStructureAnalyzer
         AblStructureLimits? limits = null, CancellationToken cancellation = default, string? adapterVersion = null)
     {
         adapterVersion ??= Version;
-        Wire.Require(adapterVersion is Version or FieldLikeVersion or PreviousV8Version or PreviousV7Version or PreviousV6Version or PreviousV5Version or PreviousV4Version or PreviousV3Version, "Versión estructural de análisis no soportada.");
+        Wire.Require(adapterVersion is Version or LikeFieldsVersion or FieldLikeVersion or PreviousV8Version or PreviousV7Version or PreviousV6Version or PreviousV5Version or PreviousV4Version or PreviousV3Version, "Versión estructural de análisis no soportada.");
         textLimits ??= new(); limits ??= new(); textLimits.Validate(); limits.Validate();
         Parser? parser = null;
         var lexical = new AblAnalyzer().AnalyzeWithTokens(snapshot, unit, textLimits, cancellation, (tokens, locate, complete) =>
         {
-            parser = new(tokens, locate, complete, limits, cancellation, adapterVersion != PreviousV3Version, adapterVersion is Version or FieldLikeVersion or PreviousV8Version or PreviousV7Version or PreviousV6Version or PreviousV5Version, adapterVersion is Version or FieldLikeVersion or PreviousV8Version or PreviousV7Version or PreviousV6Version, adapterVersion is Version or FieldLikeVersion or PreviousV8Version or PreviousV7Version, adapterVersion is Version or FieldLikeVersion or PreviousV8Version, adapterVersion is Version or FieldLikeVersion, adapterVersion == Version);
+            parser = new(tokens, locate, complete, limits, cancellation, adapterVersion != PreviousV3Version, adapterVersion is Version or LikeFieldsVersion or FieldLikeVersion or PreviousV8Version or PreviousV7Version or PreviousV6Version or PreviousV5Version, adapterVersion is Version or LikeFieldsVersion or FieldLikeVersion or PreviousV8Version or PreviousV7Version or PreviousV6Version, adapterVersion is Version or LikeFieldsVersion or FieldLikeVersion or PreviousV8Version or PreviousV7Version, adapterVersion is Version or LikeFieldsVersion or FieldLikeVersion or PreviousV8Version, adapterVersion is Version or LikeFieldsVersion or FieldLikeVersion, adapterVersion is Version or LikeFieldsVersion, adapterVersion == Version);
             parser.Parse();
         });
-        parser ??= new([], (_, _) => throw new InvalidOperationException("Sin tokens decodificados."), false, limits, cancellation, adapterVersion != PreviousV3Version, adapterVersion is Version or FieldLikeVersion or PreviousV8Version or PreviousV7Version or PreviousV6Version or PreviousV5Version, adapterVersion is Version or FieldLikeVersion or PreviousV8Version or PreviousV7Version or PreviousV6Version, adapterVersion is Version or FieldLikeVersion or PreviousV8Version or PreviousV7Version, adapterVersion is Version or FieldLikeVersion or PreviousV8Version, adapterVersion is Version or FieldLikeVersion, adapterVersion == Version);
+        parser ??= new([], (_, _) => throw new InvalidOperationException("Sin tokens decodificados."), false, limits, cancellation, adapterVersion != PreviousV3Version, adapterVersion is Version or LikeFieldsVersion or FieldLikeVersion or PreviousV8Version or PreviousV7Version or PreviousV6Version or PreviousV5Version, adapterVersion is Version or LikeFieldsVersion or FieldLikeVersion or PreviousV8Version or PreviousV7Version or PreviousV6Version, adapterVersion is Version or LikeFieldsVersion or FieldLikeVersion or PreviousV8Version or PreviousV7Version, adapterVersion is Version or LikeFieldsVersion or FieldLikeVersion or PreviousV8Version, adapterVersion is Version or LikeFieldsVersion or FieldLikeVersion, adapterVersion is Version or LikeFieldsVersion, adapterVersion == Version);
         return parser.Finish(lexical, snapshot.Profile);
     }
 
@@ -73,11 +75,12 @@ public sealed partial class AblStructureAnalyzer
     }
 
     private sealed class BudgetExceeded : Exception { }
-    private sealed record Frame(string Kind, int? RoutineIndex = null, bool Unknown = false, string? DeclaredName = null);
+    private sealed record Frame(string Kind, int? RoutineIndex = null, bool Unknown = false, string? DeclaredName = null,
+        EvidenceLocation? CloseHeader = null);
     private sealed record ScopeSpan(EvidenceLocation Location, string? Scope);
     private sealed record ExpressionCall(string Name, string? Scope, EvidenceLocation Location);
     private sealed partial class Parser(IReadOnlyList<T> tokens, Func<int, int, EvidenceLocation> locate, bool lexed,
-        AblStructureLimits limits, CancellationToken cancellation, bool classifySyntax, bool classMembers, bool typedData, bool extendedData, bool explicitTempBuffers = false, bool fieldLike = false, bool likeFields = false)
+        AblStructureLimits limits, CancellationToken cancellation, bool classifySyntax, bool classMembers, bool typedData, bool extendedData, bool explicitTempBuffers = false, bool fieldLike = false, bool likeFields = false, bool closeScopes = false)
     {
         private readonly List<AblRoutine> _routines = [];
         private readonly List<AblDeclaration> _declarations = [];
@@ -227,6 +230,15 @@ public sealed partial class AblStructureAnalyzer
             if (Is(s[0], "PROCEDURE") || Is(s[0], "FUNCTION")) { Routine(s, location); return; }
             if (Is(s[0], "END")) { End(s, location); return; }
             if (Is(s[0], "DEFINE")) { Declaration(s, scope, location); return; }
+            // Delimit only this exact local event header. Unknown scope prevents
+            // its body from becoming an ordinary main/routine effect or binding.
+            if (closeScopes && s.Length == 6 && Is(s[0], "ON") && Is(s[1], "CLOSE")
+                && Is(s[2], "OF") && Is(s[3], "THIS-PROCEDURE") && Is(s[4], "DO") && s[5].Kind == ":")
+            {
+                Gap("STRUCT_CLOSE_SCOPE", "Evento CLOSE local delimitado; activacion, orden y efectos desconocidos.", location, true);
+                Push(new("CLOSE-EVENT", Unknown: true, CloseHeader: location));
+                return;
+            }
             if (s[^1].Kind == ":" && Is(s[0], "CATCH"))
             {
                 if (!IsStrictCatchHeader(s))
@@ -480,6 +492,15 @@ public sealed partial class AblStructureAnalyzer
             if (_stack.Count == 0) { Gap("STRUCT_END_WITHOUT_SCOPE", "END sin ámbito conocido.", location, true); _complete = false; _scopeUncertain = true; return; }
             var top = _stack[^1];
             var explicitKind = s.Length == 3 && s[1].Kind == "word" ? s[1].Value.ToUpperInvariant() : null;
+            if (top.CloseHeader is { } header)
+            {
+                if (s.Length != 2 || s[^1].Kind != ".")
+                { Gap("STRUCT_END_MISMATCH", "CLOSE requiere END. coincidente; alcance posterior desconocido.", location, true); _complete = false; _scopeUncertain = true; }
+                else Gap("STRUCT_CLOSE_BODY", "Cuerpo textual CLOSE conservado; no prueba activacion ni efectos.",
+                    new(header.ByteOffset + header.ByteLength, location.ByteOffset + location.ByteLength - header.ByteOffset - header.ByteLength, "CLOSE body"));
+                _stack.RemoveAt(_stack.Count - 1);
+                return;
+            }
             if (top.RoutineIndex is { } index)
             {
                 var valid = explicitKind == top.Kind && s[^1].Kind == ".";

@@ -13,8 +13,8 @@ dotnet artifacts/bin/Rag.ProDataSet.Discovery.Tests/Release/net10.0/Rag.Integrat
 dotnet artifacts/bin/Rag.ProDataSet.Discovery.Tests/Release/net10.0/Rag.IntegrationTests.dll edge artifacts/prodataset-own artifacts/prodataset-own-analysis
 ```
 
-`fixture` crea únicamente una variable, un manejador CLOSE propio y un catálogo
-ficticio mínimo. Usa Scan/AnalyzeRuleIngestion reales, sin oráculo ni explicación
+`fixture` crea únicamente variables, un manejador CLOSE propio con receptor
+handle no confirmado y un catálogo ficticio mínimo. Usa Scan/AnalyzeRuleIngestion reales, sin oráculo ni explicación
 como entrada; conserva un expediente Partial antes de abrir la Web. No afirma
 que esa fixture sea el ejemplo oficial o una regla de negocio.
 
@@ -43,3 +43,8 @@ La clase de prueba preserva el comportamiento seguro actual. Si el parser llega
 a soportar el bloque en otro contrato, habrá que adaptar el control para probar
 otro expediente genuinamente parcial; no forzar Partial artificialmente ni
 convertirlo en una regla validada.
+
+Desde estructura /11 el receptor literal THIS-PROCEDURE ya se delimita; la
+regresión parcial usa el receptor no confirmado en vez de fingir que esa forma
+continúa fallando. El `recipe.Key` fija también el contrato estructural usado,
+para no reutilizar un expediente anterior de otro contrato.

@@ -3,6 +3,19 @@
 19-dic-2026. Base `688acfa`. Ensayo local autorizado, sin biblioteca real,
 5079, Ollama, TAS/PASOE o datos corporativos. No acepta F2/19 ACE.
 
+**Actualización de estructura /11:** se corrigió la delimitación estricta del
+cierre CLOSE local, conservando cuerpo, citas y activación/efectos desconocidos.
+Con los seis archivos y la referencia sellada **sin cambios**, las estructuras
+completas pasaron de 4/5 a **5/5**, y el descubrimiento de 0 a **1 etapa**.
+Se reanalizó la captura nativa existente; no se volvió a ejecutar el AVM.
+El siguiente bloqueo medido es la proyección de includes de OrderEntity.p:
+`{dsOrderTT.I}` tiene binding Missing frente a `dsOrderTT.i`; el siguiente
+include queda ContextUnknown. No se cambió a minúsculas ni se omitió la guarda.
+Sigue **Partial, sin reporte de candidatos**: no se ha descubierto la regla.
+Edge del reanálisis: 11/11, incluidos permisos, perfil/generación y retiro.
+[Regresión propia e histórico](../tests/Rag.Abl.CloseScope.Tests/README.md).
+Lo que sigue conserva el diagnóstico inicial como evidencia histórica.
+
 ## Fuentes y compatibilidad comprobada
 
 Documentación oficial **12.2**:
@@ -91,7 +104,7 @@ y navegación, **no** 82 criterios semánticos aprobados. No se ejecutó inferen
 Reproducción sin fuentes de terceros:
 [harness propio](../tests/Rag.ProDataSet.Discovery.Tests/README.md).
 
-## Siguiente corte concreto
+## Siguiente corte concreto del diagnóstico inicial
 
 Delimitar el cierre ON local comprobado manteniendo desconocida su activación y
 sus efectos, con contrato histórico/regresión. Luego repetir el mismo caso y
@@ -99,3 +112,7 @@ medir el siguiente bloqueo antes de ampliar handles/callbacks o acumuladores.
 No habilitar las etapas posteriores saltándose la estructura parcial. El
 laboratorio ya disponible permite ese trabajo sin datos ni revisor corporativo;
 este diagnóstico no cierra la cobertura general ni la aceptación F2.
+
+La delimitación anterior ya se entregó en /11. El próximo corte debe tratar
+la resolución del include medido según el perfil/plataforma y sus posibles
+colisiones, sin elegir un archivo sólo por parecido ni relajar la proyección.

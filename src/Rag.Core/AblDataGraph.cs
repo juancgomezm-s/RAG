@@ -106,7 +106,7 @@ internal static class AblDataGraphBuilder
                                 && !structure.Analysis.Routines.Any(r => r.Body is { } body && access.Location.ByteOffset >= body.ByteOffset && access.Location.ByteOffset < body.ByteOffset + body.ByteLength)
                                 && structureCodes.All(code => code is "STRUCT_TYPED_DATA_CONTEXT" or "STRUCT_SCHEMA_UNRESOLVED");
                             var prior = unit.AdapterVersion is AblDataAnalyzer.ExplicitTempBufferVersion or AblDataAnalyzer.CopyAssignVersion or AblDataAnalyzer.TableReturnVersion or AblDataAnalyzer.TableIdentityVersion
-                                && structure.AdapterVersion is AblStructureAnalyzer.Version or AblStructureAnalyzer.FieldLikeVersion or AblStructureAnalyzer.PreviousV8Version && knownScope && targets.Count == 1
+                                && structure.AdapterVersion is AblStructureAnalyzer.Version or AblStructureAnalyzer.LikeFieldsVersion or AblStructureAnalyzer.FieldLikeVersion or AblStructureAnalyzer.PreviousV8Version && knownScope && targets.Count == 1
                                 && targets[0].Location.ByteOffset + targets[0].Location.ByteLength <= alias.Location.ByteOffset;
                             var record = access.Role is "ReadRecord" or "WriteRecord" or "CreateRecord" or "DeleteRecord";
                             var field = !record && parts.Length == 2 && targets.Count == 1
