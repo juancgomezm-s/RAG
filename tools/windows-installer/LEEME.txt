@@ -5,7 +5,7 @@ Primer uso
 ----------
 1. Extrae este ZIP COMPLETO en una carpeta local; no lo abras desde el visor ZIP.
 2. Abre «Instalar RAG.exe». Mantén RAG-payload.zip y RAG-payload.sha256 junto al EXE.
-3. Abre «RAG OpenEdge» desde Inicio o el escritorio. El navegador abre http://127.0.0.1:5078/.
+3. Abre «RAG OpenEdge» desde Inicio o el escritorio. El navegador abre http://localhost:5078/.
 4. Entra en «Documentos». En «Añadir documentos», elige un PDF con texto y pulsa
    «Subir archivos». Revisa la vista previa de «Publicar» y pulsa «Publicar».
    En la instalación local inicial, deja marcada la opción de hacer visibles los documentos
@@ -29,6 +29,11 @@ modelos ni indexa documentos automáticamente al arrancar; publicar es una acci�
 En una instalación nueva exige autenticación Windows y concede administración de RAG sólo
 al SID del usuario que instala. No crea usuarios de Windows, contraseñas ni acceso anónimo.
 El administrador inicial sirve para incorporar y publicar; no es un perfil lector.
+El alias localhost conserva la escucha en 127.0.0.1 y la autenticación Windows. No se
+configuran Edge ni las políticas del equipo. Si Windows no completa Negotiate o el
+navegador sigue pidiendo credenciales, conserva el rechazo y consulta al operador;
+no introduzcas otra cuenta para eludirlo ni desactives autenticación. Ver diagnóstico
+SSO y perfiles de red en docs/SSO_LOCAL_Y_RED.md del código de esta revisión.
 Para uso de sólo lectura, el operador debe preparar Data/config/access-policy.json con
 un administrador recuperable explícito y los SID lectores autorizados en library:rag-local.
 No concedas lectura a Everyone ni al conjunto de usuarios por comodidad. El destino debe

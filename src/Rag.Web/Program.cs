@@ -371,12 +371,9 @@ app.Use(async (context, next) =>
     }
     var origin = context.Request.Headers.Origin.ToString();
     var fetchSite = context.Request.Headers["Sec-Fetch-Site"].ToString();
-    if (!string.Equals(context.Request.Host.Value, authority, StringComparison.Ordinal)
-        || !networkRequest && (context.Connection.RemoteIpAddress is not { } remote || !IPAddress.IsLoopback(remote))
-        || origin.Length != 0 && !string.Equals(origin, "http://" + authority, StringComparison.Ordinal)
-        || fetchSite is "cross-site" or "same-site")
+    if (!LocalRequestBoundary.Admit(context, authority, networkRequest))
     {
-        // Boolean-only diagnosis for the opt-in synthetic runtime pilot. The gate is unchanged.
+        // Boolean-only diagnosis for the opt-in synthetic runtime pilot; never log raw Host/Origin.
         if(runtimeObservationsFile is not null)
             app.Logger.LogInformation("Local access denied: hostMatches={HostMatches}; remoteLoopback={RemoteLoopback}; originMatches={OriginMatches}; fetchSiteAllowed={FetchSiteAllowed}; rootRequest={RootRequest}",
                 string.Equals(context.Request.Host.Value,authority,StringComparison.Ordinal),
@@ -386,6 +383,7 @@ app.Use(async (context, next) =>
         context.Response.StatusCode = StatusCodes.Status403Forbidden;
         return;
     }
+    origin = context.Request.Headers.Origin.ToString();
     if (context.Request.Path.StartsWithSegments("/api/editorial")
         && HttpMethods.IsPost(context.Request.Method) && origin != "http://" + authority)
     {

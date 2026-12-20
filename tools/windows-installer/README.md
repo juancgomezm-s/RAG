@@ -19,6 +19,10 @@ crea únicamente la concesión de administrador para el SID del instalador; cons
 política existente y bloquea datos antiguos sin política. No crea cuentas ni contraseñas.
 Un lector de producción requiere concesión explícita a su identidad, separada del propietario
 administrativo inicial; la instalación por usuario y loopback no sustituyen esa validación.
+El launcher usa `localhost` para el navegador y su prueba de salud; el listener sigue
+en `127.0.0.1` y la URL numérica continúa admitida. Ver [SSO local y perfiles HTTPS](../../docs/SSO_LOCAL_Y_RED.md)
+para diagnóstico sin cambiar políticas, límites del instalador y los parámetros
+separados de casa, Tailscale y dominio. No se habilita red al instalar.
 Los totales contables del smoke son valores explícitos de un CSV ficticio, no una agregación
 financiera o síntesis validada. Ver las instrucciones de actualización/reversión del LEEME.
 

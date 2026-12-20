@@ -289,12 +289,13 @@ internal static class Program
     {
         try{
             using var http=Http();
-            var body=http.GetStringAsync($"http://127.0.0.1:{port}/release-info.json").GetAwaiter().GetResult();
+            var body=http.GetStringAsync(LocalBrowserOrigin(port)+"/release-info.json").GetAwaiter().GetResult();
             using var parsed=JsonDocument.Parse(body);
             return parsed.RootElement.GetProperty("commit").GetString()==Revision;
         }catch{return false;}
     }
-    static void OpenBrowser(int port) => Process.Start(new ProcessStartInfo($"http://127.0.0.1:{port}/"){UseShellExecute=true})?.Dispose();
+    static string LocalBrowserOrigin(int port) => $"http://localhost:{port}";
+    static void OpenBrowser(int port) => Process.Start(new ProcessStartInfo(LocalBrowserOrigin(port)+"/"){UseShellExecute=true})?.Dispose();
 
     static int Launch(string root,bool noBrowser,bool quiet)
     {
