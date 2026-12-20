@@ -28,5 +28,6 @@ module.exports=async function({root,cfg,get,auth,write,ev,until,check,cdp,out,or
  check('Edge-conditioned-standard-original-citation-opened',true);write('conditioned-rendered.json',await ev("document.querySelector('.conditioned-rule-candidates').innerText"));
  const citation='/api/managed-code/own/evidence/'+cfg.snapshotId+'/'+a.candidates[0].condition.citations[0].evidenceId;
  check('conditioned-citation-other-source-denied',(await get(citation,auth.denied)).status===403);
- return {query,citation};
+ const relationQuery=fs.existsSync(path.join(root,'conditioned-hypothesis.json'))?await require('./concept-edge.cjs')({root,cfg,get,auth,write,ev,until,check,cdp,out}):null;
+ return {query,citation,relationQuery};
 };

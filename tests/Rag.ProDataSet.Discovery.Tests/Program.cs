@@ -12,6 +12,11 @@ if(mode is "analyze" or "prepare" or "fixture"){
  if(mode!="prepare"){if(Directory.Exists(root))throw new Exception("Fresh output required");Directory.CreateDirectory(root);}
  // Index source + schema only. Do not read an answer, reference, rule name or narrative.
  var source=Path.Combine(record,"assembled");var schema=Path.Combine(source,"schema.df");
+ var sourceNames=mode=="fixture"?new[]{"entry.p","schema.df"}:new[]{"entry.p","OrderEntity.p","OrderSource.p","dsOrder.i","dsOrderTT.i","schema.df"};
+ var selected=Directory.GetFiles(source,"*",SearchOption.AllDirectories).Select(p=>Path.GetRelativePath(source,p).Replace('\\','/')).Order(StringComparer.Ordinal).ToArray();
+ if(!selected.SequenceEqual(sourceNames.Order(StringComparer.Ordinal)))throw new Exception("Discovery allowlist differs: do not ingest explanations, lab outputs, questions or answers");
+ var manifest=new{version="public-discovery-input/1",files=selected.Select(p=>new{path=p,sha256=Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(Path.Combine(source,p))))}).ToArray(),policy="Source and pinned schema only; excludes vendor prose, laboratory reports, saved explanations, questions and expected answers; ABL identifiers unchanged",heldOut=false};
+ File.WriteAllText(Path.Combine(root,"discovery-input-manifest.json"),Wire.Encode(new{manifest,seal=Wire.Hash(Wire.Encode(manifest))}));
  string? includeComparison=null;
  if(mode=="analyze"&&args.Length>3){
   var receiptFile=Path.GetFullPath(args[3]);var folder=Path.GetDirectoryName(receiptFile)!;using var proof=System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(receiptFile));var p=proof.RootElement;
@@ -24,6 +29,7 @@ if(mode is "analyze" or "prepare" or "fixture"){
  var w=new Workspace(Path.Combine(root,"state"));var prior=mode=="prepare"?Wire.Decode<RuleIngestionDossier>(File.ReadAllText(Path.Combine(root,"dossier-before-query.json"))):null;
  var snapshot=prior is null?w.Scan(source,"own",new AnalysisProfile{Name="Public source laboratory",LanguageVersion="11.7",EncodingName="iso-8859-1",SchemaVersion=Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(schema))),ProPath=["."],Defines=new(),IncludePathComparison=includeComparison},[".p",".i",".df"]).Snapshot:w.GetSnapshot(prior.SnapshotId);
  var recipe=new DiscoveryRecipe{Key="public-source-path-"+AblStructureAnalyzer.Version.Replace('/','-')+"-"+AblControlAnalyzer.Version.Replace('/','-')+"-"+AblDynamicAnalyzer.Version.Replace('/','-'),RootPath="entry.p",SchemaPaths=["schema.df"],Direction="outgoing",MaxTasksPerStage=1000};
+ if(!snapshot.Entries.Where(e=>!e.IsDirectory&&e.State==EntryState.Incluida).Select(e=>e.Path).Order(StringComparer.Ordinal).SequenceEqual(selected))throw new Exception("Indexed input differs from sealed discovery allowlist");
  var d=prior??w.AnalyzeRuleIngestion(snapshot.Id,recipe);
  if(prior is null)File.WriteAllText(Path.Combine(root,"dossier-before-query.json"),Wire.Encode(d));
  File.WriteAllText(Path.Combine(root,"walk.json"),Wire.Encode(w.ExploreResults().Select(x=>x.Result)));

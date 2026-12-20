@@ -99,3 +99,13 @@ NATIVE_CAPTURE FRESH_PUBLIC_REPLAY` exercises the real CLI conditioned-candidate
 admission. Build Rag.Cli first. `edge FRESH_PUBLIC_REPLAY` detects its marker and
 opens the existing ingestion dossier, candidate and original citation, with
 permission/revocation controls. See [the deliberately partial DES-014 contract](../../docs/F2_CANDIDATO_CONDICIONADO.md).
+
+After `observed-rules`, run `observed-hypotheses NEW_OUTPUT NATIVE_CAPTURE
+FRESH_PUBLIC_REPLAY` to materialize the source-named relation through the existing
+hypothesis/review flow. Its frozen package precedes the business question. `edge`
+detects `conditioned-hypothesis.json` and tests the existing panel, relation query,
+original citations, abstention and revocation. This is deterministic alias/intent
+resolution plus a structured relation, not semantic held-out recall. The own
+contradiction fixture explicitly pins a schema as required by discovery; the
+earlier missing-schema attempt failed in the harness before that contrast ran.
+See [scope and remaining DES-014/EVA-019 gates](../../docs/F2_RELACIONES_PROPUESTAS.md).

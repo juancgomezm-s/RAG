@@ -143,6 +143,14 @@ public static partial class Program
                     parsed.Allow("state","admission","packet");
                     result=workspace.ReadObservedRules(parsed.Required("admission"),parsed.Required("packet"),cancellation);
                     break;
+                case "rules observed-hypothesis":
+                    parsed.Allow("state","admission","packet");
+                    result=workspace.PrepareObservedHypothesis(parsed.Required("admission"),parsed.Required("packet"),cancellation);
+                    break;
+                case "rules observed-query":
+                    parsed.Allow("state","package","packet","question");
+                    result=workspace.RetrieveObservedHypothesis(parsed.Required("package"),parsed.Required("packet"),parsed.Required("question"),cancellation);
+                    break;
                 case "documents export pack":
                 case "documents export validate":
                 case "documents export preview":

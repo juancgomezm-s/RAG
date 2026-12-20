@@ -12,7 +12,10 @@ public sealed partial class WorkspaceStore
             var result = state.ExploreResults[plan.ExploreResultId]; var task = state.Tasks[plan.TaskId];
             var inputTask = state.Tasks[result.TaskId];
             var originMapId = plan.SuggestedBy?.MemberAssignmentMapId ?? plan.GeneratedBy?.MemberAssignmentMapId;
-            HypothesisProjection.ValidateSpec(plan.Spec, HypothesisProjection.AllowedEvidence(state, result, originMapId, historical: true));
+            var allowedHypothesisEvidence = HypothesisProjection.AllowedEvidence(state, result, originMapId, historical: true);
+            if (plan.SuggestedBy?.Version == ObservedHypothesisProjection.Version)
+                ObservedHypothesisProjection.Allow(state,result,plan.Spec,plan.SuggestedBy,allowedHypothesisEvidence);
+            HypothesisProjection.ValidateSpec(plan.Spec, allowedHypothesisEvidence);
             var expectedTaskDependencies = new List<string> { result.TaskId };
             if ((plan.SuggestedBy?.Version is RuleCandidateBuilder.MemberAssignmentVersion
                     or RuleCandidateBuilder.FinalizationVersion or RuleCandidateBuilder.Version)
@@ -96,6 +99,8 @@ public sealed partial class WorkspaceStore
                     Wire.Require(report.Complete && report.Id == origin.ReportId && Wire.Encode(selected) == Wire.Encode(plan.Spec),
                         "El reporte o seleccion de candidato de regla cambio.");
                 }
+                else if (origin.Version == ObservedHypothesisProjection.Version)
+                    Wire.Require(Wire.Encode(ObservedHypothesisProjection.Select(state,result,origin))==Wire.Encode(plan.Spec),"Relación candidata modificada.");
                 else Wire.Require(false, "Version de procedencia de sugerencia desconocida.");
             }
             if (plan.GeneratedBy is { } generated)

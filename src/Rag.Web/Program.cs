@@ -1226,6 +1226,8 @@ void MapManagedExplorationRoutes(RouteGroupBuilder group)
         Code(http,(w,c)=>w.IngestionDossier(id,generation,dossierId,profileId,c)));
     group.MapGet("/revisions/{id}/ingestion-dossiers/{dossierId}/observed-candidates",(HttpContext http,string id,long generation,string dossierId,string profileId,string? admissionId,CancellationToken cancellation)=>
         Code(http,(w,c)=>w.ObservedRules(id,generation,dossierId,profileId,admissionId,runtimeObservationsFile,c,cancellation)));
+    group.MapGet("/revisions/{id}/ingestion-dossiers/{dossierId}/observed-hypotheses",(HttpContext http,string id,long generation,string dossierId,string profileId,string admissionId,string? packageId,string? question,CancellationToken cancellation)=>
+        Code(http,(w,c)=>w.ObservedHypotheses(id,generation,dossierId,profileId,admissionId,packageId,question,runtimeObservationsFile,c,cancellation)));
     const string schemas="/revisions/{id}/schemas";
     group.MapGet(schemas,(HttpContext http,string id,long generation,int? offset,int? historyOffset)=>Code(http,(w,c)=>w.SchemaCatalog(id,generation,offset??0,historyOffset??0,c)));
     group.MapPost(schemas+"/build",(HttpContext http,string id)=>OperateLibrary<CodeSchemaBuild>(http,

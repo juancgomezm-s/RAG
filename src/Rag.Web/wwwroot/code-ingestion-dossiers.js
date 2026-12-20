@@ -39,6 +39,21 @@ async function showConditionedRuleCandidates(host,d,url,cite,signal,current){
      for(const [name,f] of [["Condición",c.condition],["Efecto",c.effect],["Alcance",c.scope],["Validez",c.validity]]){box.append(element("p",`${name} · ${f.state}: ${f.summary??"Desconocido"}`));for(const citation of f.citations){box.append(element("pre",citation.text??"Texto no conservado"));cite(citation,box);}}
      const activations=element("details");activations.append(element("summary","Activaciones observadas · "+c.activations.length));for(const x of c.activations)activations.append(element("p",`Sesión ${x.sessionId}; padre ${x.parentTraceLine}; entrada ${x.entryTraceLine}; retorno ${x.returnTraceLine}; términos ${x.terms}. No acredita otros caminos.`));box.append(activations,element("p",c.unknowns.join(", ")));body.append(box);
     }
+    const relationUrl=url.replace("/observed-candidates?","/observed-hypotheses?")+"&admissionId="+encodeURIComponent(item.id);
+    const relations=await api(relationUrl,{signal});if(!current()||request!==serial)return;
+    for(const p of relations.packages){const view=element("section",null,"observed-hypothesis");
+     view.append(element("h5","Relación propuesta · revisión pendiente"));
+     for(const candidate of p.model.candidates)view.append(element("p",candidate.concept+" · alias: "+candidate.aliases.join(", ")),element("p",candidate.summary));
+     const input=element("input");input.type="text";input.maxLength=240;const label=element("label","Pregunta sobre la acumulación de un concepto propuesto");label.append(input);
+     const answer=element("div");answer.setAttribute("role","status");let querySerial=0;
+     const ask=codeButton("Consultar relación propuesta",async()=>{const q=++querySerial;answer.replaceChildren();try{const r=await api(relationUrl+"&packageId="+encodeURIComponent(p.id)+"&question="+encodeURIComponent(input.value),{signal});if(!current()||request!==serial||q!==querySerial)return;
+      answer.append(element("p",r.state+" · "+r.reason),element("p",r.scopeStatement));
+      if(r.state==="Partial")for(const c of r.candidates)for(const f of c.fields.filter(f=>f.kind==="Effect"||f.kind==="Scope"))answer.append(element("p",f.proposal??"Desconocido"));
+      if(r.state==="Conflict")answer.append(element("p","Hay propuestas incompatibles o un contraste pendiente; no se elige una definición."));
+      for(const citation of r.citations)cite(citation,answer);
+     }catch(e){if(current()&&request===serial&&q===querySerial)answer.replaceChildren(element("p","Relación no disponible: "+e.message));}},false);
+     view.append(label,ask,answer);body.append(view);
+    }
    }catch(e){if(current()&&request===serial)body.replaceChildren(element("p","Candidato no disponible: "+e.message));}
   },false));section.append(row);}section.append(body);if(catalog.truncated)section.append(element("p","Vista limitada a 32 registros; no representa cobertura completa."));
  }catch(e){if(current())section.replaceChildren(element("p","Registro condicionado no disponible: "+e.message));}

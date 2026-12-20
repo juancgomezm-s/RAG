@@ -91,6 +91,8 @@ public sealed partial class Workspace
                 .All(exactEvidence.Contains), "La hipótesis generada cita evidencia fuera del contexto físico original.");
         }
         var allowed = HypothesisProjection.AllowedEvidence(state, result, assignmentMapId);
+        if (origin?.Version == ObservedHypothesisProjection.Version)
+            ObservedHypothesisProjection.Allow(state,result,spec,origin,allowed);
         HypothesisProjection.ValidateSpec(spec, allowed);
         if (supersedes is not null) Wire.Require(RequireHypothesis(state, supersedes).ExploreResultId == result.Id, "Solo se sustituye una versión del mismo recorrido.");
         Wire.Require(origin is null || generatedBy is null, "Una hipótesis no puede mezclar orígenes sugeridos y generados.");

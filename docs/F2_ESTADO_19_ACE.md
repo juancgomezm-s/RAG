@@ -2,6 +2,9 @@
 
 Actualización de ingeniería: [FIELD LIKE escalar y diagnóstico de impedimentos](F2_LIKE_ESCALARES.md).
 Conserva el dictamen de aceptación por criterio; no convierte el laboratorio en reserva.
+El corte de [relaciones propuestas](F2_RELACIONES_PROPUESTAS.md) añade alias léxico
+y consulta estructurada de acumulación antes de preguntar; DES-014 sigue parcial
+y EVA-019 pendiente. No se adjudica completo ningún ACE por este incremento.
 
 **F2 no aceptada.** Se completó el contraste de ingeniería descrito abajo sobre
 Main `09200692e9a5d3b1189383448fd8e0b3c3aec79b`; el cambio añade cobertura, sin

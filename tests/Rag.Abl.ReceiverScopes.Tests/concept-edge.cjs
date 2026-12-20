@@ -1,0 +1,27 @@
+'use strict';
+module.exports=async function({root,cfg,get,auth,write,ev,until,check,cdp,out}){
+ const fs=require('fs'),path=require('path');const frozen=JSON.parse(fs.readFileSync(path.join(root,'conditioned-hypothesis.json')));
+ const base='/api/managed-code/own/revisions/'+cfg.snapshotId+'/ingestion-dossiers/'+cfg.dossierId+'/observed-hypotheses?'+new URLSearchParams({generation:cfg.generation,profileId:cfg.profileId,admissionId:frozen.admissionId});
+ const catalog=await get(base),packages=JSON.parse(catalog.text).packages;
+ write('hypothesis-before-business-question.json',packages);
+ check('hypothesis-persisted-before-question-with-alias-not-approved',catalog.status===200&&packages.some(p=>p.id===frozen.packageId&&p.model.candidates[0].aliases.includes('Order Total')&&p.model.candidates[0].support==='Inferido'));
+ const question='How is the Order Total calculated?',query=base+'&'+new URLSearchParams({packageId:frozen.packageId,question});
+ const answer=await get(query),a=JSON.parse(answer.text);write('business-relation-api.json',{question,...a});
+ check('business-relation-via-hypothesis-not-source-text-search',answer.status===200&&a.state==='Partial'&&a.reason==='ProposedSourceRelationOnly'&&a.citations.length===4&&a.candidates[0].fields.some(f=>f.kind==='Effect'&&f.proposal.includes('ttOline.ExtendedPrice'))&&!answer.text.includes('4402.02'));
+ check('business-relation-no-evidence-or-unsupported-question-abstains',JSON.parse((await get(base+'&'+new URLSearchParams({packageId:frozen.packageId,question:'How is the Customer Discount calculated?'}))).text).state==='Unknown'&&JSON.parse((await get(base+'&'+new URLSearchParams({packageId:frozen.packageId,question:'Order Total'}))).text).state==='Unknown');
+ check('business-relation-anonymous-and-other-source-closed',(await get(query,'')).status===401&&(await get(query,auth.denied)).status===403);
+ check('business-relation-stale-profile-and-package-closed',(await get(query.replace(cfg.profileId,'0'.repeat(64)))).status!==200&&(await get(query.replace(frozen.packageId,'0'.repeat(64)))).status!==200);
+ await until("!!document.querySelector('.observed-hypothesis input')");
+ await ev(`(()=>{const s=document.querySelector('.observed-hypothesis');s.querySelector('input').value=${JSON.stringify(question)};s.querySelector('button').click();return true})()`);
+ await until("document.querySelector('.observed-hypothesis [role=status]').innerText.includes('Partial · ProposedSourceRelationOnly')");
+ check('Edge-existing-panel-business-question-cites-effect-and-condition',await ev("(()=>{const s=document.querySelector('.observed-hypothesis [role=status]');return s.innerText.includes('ttOline.ExtendedPrice')&&s.innerText.includes('ttOline.OrderNum = ttOrder.OrderNum')&&s.querySelectorAll('button').length===4})()"));
+ await ev("document.querySelector('.observed-hypothesis').scrollIntoView({block:'center',behavior:'instant'});true");
+ fs.writeFileSync(path.join(out,'business-relation.png'),Buffer.from((await cdp('Page.captureScreenshot',{format:'png'})).data,'base64'));write('business-relation-rendered.json',await ev("document.querySelector('.observed-hypothesis').innerText"));
+ await ev("document.querySelector('.observed-hypothesis [role=status] button').click();true");
+ await until("document.querySelector('#code-evidence-body').innerText.includes('FOR EACH ttOline WHERE ttOline.OrderNum = ttOrder.OrderNum:')");
+ check('Edge-business-relation-original-source-citation-opens',true);
+ await ev("(()=>{const s=document.querySelector('.observed-hypothesis');s.querySelector('input').value='How is the Customer Discount calculated?';s.querySelector('button').click();return true})()");
+ await until("document.querySelector('.observed-hypothesis [role=status]').innerText.includes('Unknown · UnsupportedQuestionOrConcept')");
+ check('Edge-unknown-clears-previous-relation-and-citations',await ev("(()=>{const s=document.querySelector('.observed-hypothesis [role=status]');return !s.innerText.includes('ttOline.ExtendedPrice')&&s.querySelectorAll('button').length===0})()"));
+ return query;
+};

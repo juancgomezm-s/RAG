@@ -2,6 +2,15 @@ using Rag.Core;
 namespace Rag.Web;
 internal sealed partial class CodeWorkbench
 {
+    public object ObservedHypotheses(string snapshotId,long generation,string dossierId,string profileId,string admissionId,string? packageId,string? question,string? packetFile,CodeSourceRevision? configuration,CancellationToken cancellation)
+    {
+        _=ObservedRules(snapshotId,generation,dossierId,profileId,admissionId,packetFile,configuration,cancellation);
+        var packages=_workspace!.ObservedHypotheses(admissionId);
+        object result;
+        if(packageId is null){Wire.Require(question is null,"La pregunta requiere un expediente congelado.");result=new{packages};}
+        else{Wire.Require(packages.Any(p=>p.Id==packageId)&&question is not null,"Paquete de otro registro o pregunta ausente.");result=_workspace.RetrieveObservedHypothesis(packageId,packetFile!,question!,cancellation);}
+        _=LineageScope(snapshotId,generation,configuration);return result;
+    }
     public object ObservedRules(string snapshotId,long generation,string dossierId,string profileId,string? admissionId,string? packetFile,CodeSourceRevision? configuration,CancellationToken cancellation)
     {
         var selected=LineageScope(snapshotId,generation,configuration);

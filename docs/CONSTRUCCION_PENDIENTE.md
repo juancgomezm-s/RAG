@@ -1,5 +1,10 @@
 # Construcción y validación pendiente — corte 5 de diciembre de 2026
 
+Actualización F2: [relaciones propuestas e hipótesis](F2_RELACIONES_PROPUESTAS.md)
+conserva cláusulas y alias léxicos antes de preguntar y permite consultar su
+acumulación en el panel existente. DES-014 sigue parcial y EVA-019 pendiente;
+no equivale a descubrimiento semántico reservado ni adjudica los 19 ACE.
+
 Inventario conciliado con Main tras FIELD LIKE /9 y expansión de TEMP-TABLE LIKE
 /10, y con los anexos actuales enlazados debajo. El plan histórico del17-nov y
 sus 19 ACE se consultaron en lectura: varias casillas PDF/F3–F6 describen el estado
