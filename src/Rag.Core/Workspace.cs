@@ -600,7 +600,12 @@ public sealed partial class Workspace
 
         Wire.Require(unit is not null && unit.State == EntryState.Incluida && unit.Sha256 is not null, "La evidencia requiere una unidad incluida con hash.");
 
-        Wire.Require(location.Csv is not null
+        Wire.Require(location.Xlsx is not null
+                ? producerTaskId is not null && DocumentTextExtraction.IsXlsx(unitPath)
+                    && origin == DocumentXlsxExtraction.Version && location.Csv is null && location.Docx is null && location.PdfPage is null
+                    && location.ByteOffset == 0 && location.ByteLength == 0 && location.Symbol is null
+                    && DocumentXlsxValidation.IsValidLocator(location.Xlsx)
+                : location.Csv is not null
 
             ? producerTaskId is not null && DocumentTextExtraction.IsCsv(unitPath)
 
@@ -614,7 +619,7 @@ public sealed partial class Workspace
 
                 ? producerTaskId is not null && DocumentTextExtraction.IsDocx(unitPath)
 
-                    && origin == DocumentDocxExtraction.Version && location.PdfPage is null && location.Csv is null
+                    && origin == DocumentDocxExtraction.Version && location.PdfPage is null && location.Csv is null && location.Xlsx is null
 
                     && location.ByteOffset == 0 && location.ByteLength == 0 && location.Symbol is null
 
@@ -622,11 +627,11 @@ public sealed partial class Workspace
 
                 : location.PdfPage is null
 
-                    ? location.Csv is null && location.ByteOffset >= 0 && location.ByteLength > 0 && location.ByteLength <= unit!.Bytes
+                    ? location.Csv is null && location.Xlsx is null && location.ByteOffset >= 0 && location.ByteLength > 0 && location.ByteLength <= unit!.Bytes
 
                         && location.ByteOffset <= unit.Bytes - location.ByteLength
 
-                    : location.Csv is null && producerTaskId is not null && DocumentPdfExtraction.ValidAnchor(location, unitPath, origin),
+                    : location.Csv is null && location.Xlsx is null && producerTaskId is not null && DocumentPdfExtraction.ValidAnchor(location, unitPath, origin),
 
             "Localizador de evidencia incompatible con la unidad.");
 

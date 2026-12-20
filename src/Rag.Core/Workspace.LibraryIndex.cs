@@ -35,10 +35,12 @@ public sealed partial class Workspace
             var extension = Path.GetExtension(fileName);
             var docx = DocumentTextExtraction.IsDocx(fileName);
             var csv = DocumentTextExtraction.IsCsv(fileName);
+            var xlsx = DocumentTextExtraction.IsXlsx(fileName);
             var spec = new DocumentCorpusSpec(versionId, [fileName], MaxFileBytes: LibraryMaximumBytes, MaxSegments: maxSegments)
             {
                 DocxExtractor = docx ? DocumentDocxExtraction.Extractor : null,
-                CsvExtractor = csv ? DocumentCsvExtraction.Extractor : null
+                CsvExtractor = csv ? DocumentCsvExtraction.Extractor : null,
+                XlsxExtractor = xlsx ? DocumentXlsxExtraction.Extractor : null
             };
             staging.Scan(folder, versionId, LibraryProfile, [extension], cancellation);
             var plan = staging.PrepareDocuments(versionId, spec);

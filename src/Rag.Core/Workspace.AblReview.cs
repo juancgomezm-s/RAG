@@ -151,7 +151,7 @@ public sealed partial class Workspace
             if(state.Evidence.TryGetValue(id,out var admitted)&&admitted.Origin==ObservedRuleContract.Version)
             {
                 Wire.Require(admitted.SnapshotId==snapshotId&&admitted.Support==Support.Extraido&&admitted.ProducerTaskId is null
-                    &&admitted.Location.PdfPage is null&&admitted.Location.Docx is null&&admitted.Location.Csv is null
+                    &&admitted.Location.PdfPage is null&&admitted.Location.Docx is null&&admitted.Location.Csv is null && admitted.Location.Xlsx is null
                     &&state.ObservedRuleAdmissions is not null&&state.ObservedRuleAdmissions.Values.Any(a=>a.SnapshotId==snapshotId
                         &&a.ProfileId==admitted.ProfileId&&a.Generation==admitted.Generation
                         &&a.Candidates.SelectMany(ObservedRuleContract.Citations).Any(c=>c.EvidenceId==id&&c.SourceSha256==admitted.SourceSha256

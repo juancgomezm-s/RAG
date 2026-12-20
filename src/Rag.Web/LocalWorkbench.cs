@@ -29,6 +29,8 @@ internal sealed record CitationView(string ResultId, string Id, string SourceId,
     public WikipediaOrigin? Wikipedia { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public DocumentCsvLocator? Csv { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DocumentXlsxLocator? Xlsx { get; init; }
 
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public DocumentDocxLocator? Docx { get; init; }
@@ -528,6 +530,8 @@ internal sealed partial class LocalWorkbench
             var location = resolved.Segment.Location;
             Wire.Require(resolved.Document.DocxExtractor is null || location.Docx is not null,
                 "La cita DOCX no conserva un localizador derivado verificable.");
+            Wire.Require((resolved.Document.XlsxExtractor is not null) == (location.Xlsx is not null)
+                && (location.Xlsx is null || resolved.XlsxOrigin is not null), "La cita XLSX no conserva un origen revalidado.");
             Wire.Require(resolved.Document.CsvExtractor is null || location.Csv is not null,
                 "La cita CSV no conserva un localizador derivado verificable.");
             Wire.Require(Path.GetExtension(resolved.Document.Path).Equals(".csv", StringComparison.OrdinalIgnoreCase)
@@ -535,17 +539,19 @@ internal sealed partial class LocalWorkbench
             Wire.Require(location.Csv is null || resolved.CsvOrigin is not null,
                 "La cita CSV no conserva un origen revalidado.");
             var view = new CitationView(resultId, evidenceId, _library, resolved.Document.Path, resolved.Document.VersionId,
-                location.Csv is null ? location.PdfPage : null, location.Csv is null ? location.ByteOffset : null,
-                location.Csv is null ? location.ByteLength : null, resolved.Segment.Text,
-                OriginalLink(resultId, evidenceId, location.PdfPage, location.Docx is not null, location.Csv is not null))
+                location.Csv is null && location.Xlsx is null ? location.PdfPage : null, location.Csv is null && location.Xlsx is null ? location.ByteOffset : null,
+                location.Csv is null && location.Xlsx is null ? location.ByteLength : null, resolved.Segment.Text,
+                OriginalLink(resultId, evidenceId, location.PdfPage, location.Docx is not null, location.Csv is not null, location.Xlsx is not null))
             {
                 Csv = location.Csv,
+                Xlsx = location.Xlsx,
                 Docx = location.Docx,
                 SourceSha256 = resolved.Document.Sha256,
                 Wikipedia = _workspace.ResolveWikipediaOrigin(_library, resultId, evidenceId, cancellation)
             };
             var original = includeOriginal
-                ? location.Csv is not null ? resolved.CsvBytes
+                ? location.Xlsx is not null ? resolved.XlsxBytes
+                    : location.Csv is not null ? resolved.CsvBytes
                     : location.Docx is not null ? resolved.DocxBytes
                     : location.PdfPage.HasValue ? resolved.PdfBytes : resolved.TextBytes
                 : null;
@@ -571,6 +577,18 @@ internal sealed partial class LocalWorkbench
             };
             return (view, includeOriginal ? resolved.OriginalBytes : null);
         }
+        if (evidence.Location.Xlsx is not null)
+        {
+            var resolved = _workspace.ResolveXlsxCitation(resultId, evidenceId, cancellation);
+            Wire.Require(resolved.SourceSha256 == evidence.SourceSha256 && resolved.Text == segment.Text
+                && resolved.Locator == evidence.Location.Xlsx, "El localizador XLSX ya no corresponde a la cita.");
+            var view = Citation(resultId, evidence, resolved.Text) with
+            {
+                Xlsx = resolved.Locator,
+                SourceSha256 = resolved.SourceSha256
+            };
+            return (view, includeOriginal ? resolved.OriginalBytes : null);
+        }
         if (evidence.Location.Csv is not null)
         {
             var resolved = _workspace.ResolveCsvCitation(resultId, evidenceId, cancellation);
@@ -584,7 +602,8 @@ internal sealed partial class LocalWorkbench
             return (view, includeOriginal ? resolved.OriginalBytes : null);
         }
         Wire.Require(!Path.GetExtension(evidence.UnitPath).Equals(".docx", StringComparison.OrdinalIgnoreCase)
-            && !Path.GetExtension(evidence.UnitPath).Equals(".csv", StringComparison.OrdinalIgnoreCase),
+            && !Path.GetExtension(evidence.UnitPath).Equals(".csv", StringComparison.OrdinalIgnoreCase)
+            && !Path.GetExtension(evidence.UnitPath).Equals(".xlsx", StringComparison.OrdinalIgnoreCase),
             "Un documento estructurado sin localizador derivado no puede servirse como texto plano.");
         var bytes = VerifiedBytes(snapshot.Root, entry, evidence.SourceSha256, cancellation);
         if (!page.HasValue)
@@ -611,11 +630,12 @@ internal sealed partial class LocalWorkbench
     {
         var location = evidence.Location;
         return new CitationView(resultId, evidence.Id, evidence.SourceId, evidence.UnitPath, evidence.SnapshotId,
-            location.Csv is null ? location.PdfPage : null, location.Csv is null ? location.ByteOffset : null,
-            location.Csv is null ? location.ByteLength : null, text,
-            OriginalLink(resultId, evidence.Id, location.PdfPage, location.Docx is not null, location.Csv is not null))
+            location.Csv is null && location.Xlsx is null ? location.PdfPage : null, location.Csv is null && location.Xlsx is null ? location.ByteOffset : null,
+            location.Csv is null && location.Xlsx is null ? location.ByteLength : null, text,
+            OriginalLink(resultId, evidence.Id, location.PdfPage, location.Docx is not null, location.Csv is not null, location.Xlsx is not null))
         {
             Csv = location.Csv,
+                Xlsx = location.Xlsx,
             Docx = location.Docx,
             SourceSha256 = evidence.SourceSha256
         };
@@ -627,14 +647,16 @@ internal sealed partial class LocalWorkbench
         // Extractors may retain a basename UnitPath. Resolve by evidence identity
         // in the selected publication to preserve the library's published path (including ZIP folders).
         var resolved = Evidence(publicationId, evidence.Id, cancellation).View;
-        Wire.Require(resolved.Csv == evidence.Location.Csv && resolved.Docx == evidence.Location.Docx
+        Wire.Require(resolved.Xlsx == evidence.Location.Xlsx && resolved.Csv == evidence.Location.Csv && resolved.Docx == evidence.Location.Docx
             && resolved.Page == evidence.Location.PdfPage
             && resolved.Text == text && resolved.SourceId == library,
             "La cita no coincide con la publicación y el localizador seleccionados.");
         return resolved;
     }
 
-    private static string OriginalLink(string resultId, string evidenceId, int? page, bool docx = false, bool csv = false) => csv
+    private static string OriginalLink(string resultId, string evidenceId, int? page, bool docx = false, bool csv = false, bool xlsx = false) => xlsx
+        ? FormattableString.Invariant($"/api/evidence/{resultId}/{evidenceId}/xlsx")
+        : csv
         ? FormattableString.Invariant($"/api/evidence/{resultId}/{evidenceId}/csv")
         : docx
         ? FormattableString.Invariant($"/api/evidence/{resultId}/{evidenceId}/docx")

@@ -67,7 +67,7 @@ internal static class DocumentProposalProjection
         Wire.Require(quote is not null && quote.CitationId is not null, "Falta cita de contexto.");
         var fragment = context.Fragments.SingleOrDefault(f => f.CitationId == quote.CitationId);
         Wire.Require(fragment is not null && quote.Text is { Length: >= 1 and <= 8192 }, "Cita ajena al contexto o texto vacío/fuera de límite.");
-        Wire.Require(fragment.Segment.Location.PdfPage is null && fragment.Segment.Location.Docx is null && fragment.Segment.Location.Csv is null,
+        Wire.Require(fragment.Segment.Location.PdfPage is null && fragment.Segment.Location.Docx is null && fragment.Segment.Location.Csv is null && fragment.Segment.Location.Xlsx is null,
             fragment.Segment.Location.Docx is not null
                 ? "La propuesta de cita literal DOCX requiere una capacidad explícita de propuesta DOCX, aún no disponible."
                 : fragment.Segment.Location.Csv is not null

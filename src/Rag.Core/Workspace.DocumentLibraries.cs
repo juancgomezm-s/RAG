@@ -5,7 +5,7 @@ public sealed partial class Workspace
     internal const int LibraryMaximumDocuments = 8;
     internal const int LibraryMaximumBytes = 1048576;
     private static readonly AnalysisProfile LibraryProfile = new() { Name = "biblioteca-documental", EncodingName = "utf-8" };
-    private static readonly string[] LibraryExtensions = [".csv", ".docx", ".md", ".txt", ".pdf"];
+    private static readonly string[] LibraryExtensions = [".csv", ".xlsx", ".docx", ".md", ".txt", ".pdf"];
     /// <summary>F7-H2: límites vigentes de una biblioteca, para declararlos antes de subir archivos.</summary>
     public static int LibraryDocumentLimit => LibraryMaximumDocuments;
     public static int LibraryFileByteLimit => LibraryMaximumBytes;
@@ -19,8 +19,14 @@ public sealed partial class Workspace
         && id.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');
     internal static string LibraryResourceId(string library, string path) => Wire.Id("library-resource/1", library, path);
     internal static string LibraryVersionId(string resource, string hash, string? relocatedPath = null, string? pdfExtractor = null,
-        string? docxExtractor = null, string? csvExtractor = null, LibraryIngestionBudgetProfile? ingestionBudget = null)
+        string? docxExtractor = null, string? csvExtractor = null, LibraryIngestionBudgetProfile? ingestionBudget = null, string? xlsxExtractor = null)
     {
+        if (xlsxExtractor is not null)
+        {
+            Wire.Require(xlsxExtractor == DocumentXlsxExtraction.Extractor && pdfExtractor is null && docxExtractor is null && csvExtractor is null
+                && (ingestionBudget is null || ValidIngestionBudgetProfile(ingestionBudget)), "Extractor XLSX no admitido.");
+            return Wire.Id("library-version/xlsx/1", resource, hash, relocatedPath ?? "", xlsxExtractor, ingestionBudget?.Id ?? "utf-8/2048/32");
+        }
         if (ingestionBudget is not null)
         {
             Wire.Require(ValidIngestionBudgetProfile(ingestionBudget)
@@ -303,16 +309,18 @@ public sealed partial class Workspace
             var extractor = prior is null ? source.PdfExtractor : prior.PdfExtractor;
             var docxExtractor = prior is null ? source.DocxExtractor : prior.DocxExtractor;
             var csvExtractor = prior is null ? source.CsvExtractor : prior.CsvExtractor;
+            var xlsxExtractor = prior is null ? source.XlsxExtractor : prior.XlsxExtractor;
             return source with
             {
                 IdentityPath = prior?.IdentityPath,
                 PdfExtractor = extractor,
                 DocxExtractor = docxExtractor,
                 CsvExtractor = csvExtractor,
+                XlsxExtractor = xlsxExtractor,
                 IngestionBudget = ingestionBudget,
                 VersionId = SameIngestionBudget(prior) && relocatedPath is null
                     ? prior!.VersionId
-                    : LibraryVersionId(source.ResourceId, source.Sha256, relocatedPath, extractor, docxExtractor, csvExtractor, ingestionBudget)
+                    : LibraryVersionId(source.ResourceId, source.Sha256, relocatedPath, extractor, docxExtractor, csvExtractor, ingestionBudget, xlsxExtractor)
             };
         }
 
@@ -361,12 +369,14 @@ public sealed partial class Workspace
                 ? structuredPdf ? DocumentPdfExtraction.StructuredExtractor : DocumentPdfExtraction.Extractor : null;
             var docxExtractor = DocumentTextExtraction.IsDocx(unit.Path) ? DocumentDocxExtraction.Extractor : null;
             var csvExtractor = DocumentTextExtraction.IsCsv(unit.Path) ? DocumentCsvExtraction.Extractor : null;
-            return new LibraryDocument(resource, LibraryVersionId(resource, unit.Sha256!, pdfExtractor: extractor, docxExtractor: docxExtractor, csvExtractor: csvExtractor),
+            var xlsxExtractor = DocumentTextExtraction.IsXlsx(unit.Path) ? DocumentXlsxExtraction.Extractor : null;
+            return new LibraryDocument(resource, LibraryVersionId(resource, unit.Sha256!, pdfExtractor: extractor, docxExtractor: docxExtractor, csvExtractor: csvExtractor, xlsxExtractor: xlsxExtractor),
                 unit.Path, unit.Bytes!.Value, unit.Sha256!)
             {
                 PdfExtractor = extractor == DocumentPdfExtraction.StructuredExtractor ? extractor : null,
                 DocxExtractor = docxExtractor,
-                CsvExtractor = csvExtractor
+                CsvExtractor = csvExtractor,
+                XlsxExtractor = xlsxExtractor
             };
         }).ToList();
     }
@@ -384,8 +394,9 @@ public sealed partial class Workspace
         var pdf = DocumentPdfExtraction.IsPdf(name);
         var docx = DocumentTextExtraction.IsDocx(name);
         var csv = DocumentTextExtraction.IsCsv(name);
+        var xlsx = DocumentTextExtraction.IsXlsx(name);
         byte[]? verifiedSourceBytes = null;
-        if ((pdf && extractPdfFromVerifiedBytes is not null) || docx || csv || !File.Exists(path))
+        if ((pdf && extractPdfFromVerifiedBytes is not null) || docx || csv || xlsx || !File.Exists(path))
             verifiedSourceBytes = ReadLibraryBytes(root, document, document.Path, cancellation);
         if (!File.Exists(path))
         {
@@ -405,7 +416,8 @@ public sealed partial class Workspace
         {
             PdfExtractor = pdf ? document.PdfExtractor ?? DocumentPdfExtraction.Extractor : null,
             DocxExtractor = docx ? document.DocxExtractor ?? DocumentDocxExtraction.Extractor : null,
-            CsvExtractor = csv ? document.CsvExtractor ?? DocumentCsvExtraction.Extractor : null
+            CsvExtractor = csv ? document.CsvExtractor ?? DocumentCsvExtraction.Extractor : null,
+            XlsxExtractor = xlsx ? document.XlsxExtractor ?? DocumentXlsxExtraction.Extractor : null
         };
         var carried = ReadRelocatedLibraryCheckpoint(staging, folder, document, name, extension, spec);
         if (carried is not null)

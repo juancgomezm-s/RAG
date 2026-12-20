@@ -65,6 +65,8 @@ public sealed partial class Workspace
                 throw new DocumentDocxInputException("DOCX_BUDGET_EXCEEDED");
             DocumentDocxValidation.RequireValidPackage(file.Bytes, cancellation);
         }
+        else if (extension == ".xlsx")
+            DocumentXlsxValidation.RequireValidContent(file.Bytes, cancellation);
         else if (extension == ".csv")
         {
             if (file.Bytes.Length > LibraryMaximumBytes)
@@ -77,7 +79,7 @@ public sealed partial class Workspace
             Wire.Require(file.Bytes.Length is > 0 and <= LibraryMaximumBytes, "Nombre, idioma o tamaño de archivo inválido.");
         if (extension == ".pdf")
             Wire.Require(allowPdf && file.Bytes.AsSpan().StartsWith("%PDF-"u8), "El PDF requiere Docling configurado y una cabecera PDF.");
-        else if (extension is not (".docx" or ".csv"))
+        else if (extension is not (".docx" or ".csv" or ".xlsx"))
         {
             Wire.Require(extension is ".md" or ".txt", "La fuente admite texto UTF-8, Markdown, CSV, DOCX local y PDF cuando Docling está configurado.");
             try { Wire.Require(!new UTF8Encoding(false, true).GetString(file.Bytes).Contains('\0'), "El archivo de texto contiene caracteres nulos."); }

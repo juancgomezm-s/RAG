@@ -236,6 +236,7 @@
     }
 
     function validLocation(hit) {
+      if (hit.xlsx != null) return /\.xlsx$/i.test(hit.unitPath || "") && typeof hit.xlsx.sheet === "string" && typeof hit.xlsx.range === "string" && Number.isSafeInteger(hit.xlsx.rowOrdinal) && hit.xlsx.rowOrdinal >= 2 && hit.csv == null && hit.docx == null && hit.pdfPage == null && hit.byteOffset == null && hit.byteLength == null;
       const csvPath = window.documentCsvEvidence?.isCsvPath(hit) === true;
       if (csvPath !== (hit.csv !== null && hit.csv !== undefined)) return false;
       if (hit.csv !== null && hit.csv !== undefined) {
@@ -290,6 +291,7 @@
     }
 
     function locationLabel(hit) {
+      if (hit.xlsx != null) return "Excel · hoja " + hit.xlsx.sheet + " · " + hit.xlsx.range;
       if ((hit.csv !== null && hit.csv !== undefined) || window.documentCsvEvidence?.isCsvPath(hit) === true)
         return window.documentCsvEvidence?.format(hit.csv, hit) ?? "Localizador CSV no disponible";
       if (hit.docx !== null && hit.docx !== undefined)

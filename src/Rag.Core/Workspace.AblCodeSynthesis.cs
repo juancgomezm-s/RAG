@@ -338,7 +338,7 @@ public sealed partial class Workspace
                 || evidence.ProfileId != report.ProfileId || evidence.Generation != report.Generation
                 || evidence.UnitPath != citation.UnitPath || evidence.SourceSha256 != citation.SourceSha256
                 || evidence.Location.ByteOffset != citation.ByteOffset || evidence.Location.ByteLength != citation.ByteLength
-                || evidence.Location.Docx is not null || evidence.Location.Csv is not null || evidence.Location.PdfPage is not null
+                || evidence.Location.Xlsx is not null || evidence.Location.Docx is not null || evidence.Location.Csv is not null || evidence.Location.PdfPage is not null
                 || (!physicalDeclarationEvidenceIds.Contains(citation.EvidenceId) && excerpt.Text != citation.Text)
                 || !excerpt.RangeSha256.Equals(citation.RangeSha256, StringComparison.OrdinalIgnoreCase))
                 continue;

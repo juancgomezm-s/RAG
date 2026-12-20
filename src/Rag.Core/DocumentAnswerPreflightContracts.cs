@@ -1,6 +1,6 @@
 namespace Rag.Core;
 
-public enum DocumentReferenceReadStatus { ByteRangeVerified = 1, PdfOriginalVerifiedPageDeclared, OriginalUnverified, ByteRangeMismatch, DocxOriginalVerifiedLocator, CsvOriginalVerifiedLocator }
+public enum DocumentReferenceReadStatus { ByteRangeVerified = 1, PdfOriginalVerifiedPageDeclared, OriginalUnverified, ByteRangeMismatch, DocxOriginalVerifiedLocator, CsvOriginalVerifiedLocator, XlsxOriginalVerifiedLocator }
 public sealed record DocumentBenchmarkOriginal(string CorpusResultId, string SourceId, string SnapshotId, string UnitPath,
     string ExpectedSha256, long ExpectedBytes, DocumentTextState TextState, EvidenceAuditObservation Observation);
 public sealed record DocumentBenchmarkReferenceRead(string EvidenceId, EvidenceLocation Location, DocumentReferenceReadStatus Status);

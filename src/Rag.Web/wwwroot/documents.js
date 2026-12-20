@@ -124,6 +124,7 @@
       if (u.outcome.kind !== "ok") { setBusy(false); status.textContent = u.outcome.message; return; }
       await render(`Subidos: ${u.value.uploaded.join(", ")}. Revisa la vista previa y publica.`);
     });
+    if (limits.extensions.includes(".xlsx")) drop.append(el("p", { class: "compact muted", text: "Excel (.xlsx): cabeceras en fila 1; texto, números y fechas. Sin fórmulas, macros, vínculos externos, hojas ocultas ni celdas combinadas. No calcula totales; las celdas sin valor no son cero." }));
     root.append(el("section", { class: "doc-section", "aria-labelledby": "doc-upload-title" }, el("h2", { id: "doc-upload-title", text: "Añadir documentos" }), drop));
     if (isAdmin && window.renderWikipediaImport) window.renderWikipediaImport({ el, root, status, blocked: unresolved,
       parentBusy: () => busy || unresolved, setBusy, refresh: render });

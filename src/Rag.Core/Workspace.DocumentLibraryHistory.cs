@@ -122,7 +122,7 @@ public sealed partial class Workspace
                     && document.IngestionBudget?.Id == proof.Manifest.IngestionBudget?.Id
                     && document.VersionId == LibraryVersionId(document.ResourceId, document.Sha256,
                         document.IdentityPath is null ? null : document.Path, document.PdfExtractor, document.DocxExtractor,
-                        document.CsvExtractor, document.IngestionBudget))
+                        document.CsvExtractor, document.IngestionBudget, document.XlsxExtractor))
                 && proof.Manifest.Completed.All(item => item is not null && LibraryDigest(item.ResultId)
                     && item.Document is not null && item.SegmentIds is not null && item.SegmentIds.All(LibraryDigest)
                     && item.SegmentIds.Count <= MaxSegmentsFor(item.Document)

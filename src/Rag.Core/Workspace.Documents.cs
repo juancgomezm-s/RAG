@@ -128,7 +128,9 @@ public sealed partial class Workspace
                     var chunks = file.Segments.Select(segment =>
                     {
                         var id = Wire.Id(resourceId, segment.Number.ToString(CultureInfo.InvariantCulture), Wire.Encode(segment.Location), segment.Sha256);
-                        var claim = segment.Location.Csv is not null
+                        var claim = segment.Location.Xlsx is not null
+                            ? "Texto derivado de hoja/rango XLSX " + id + "; no es un rango de bytes del original."
+                            : segment.Location.Csv is not null
                             ? "Texto derivado de fila CSV " + id + "; contiene cabeceras y celdas normalizadas, no es un rango literal de bytes del original."
                             : segment.Location.Docx is not null
                                 ? "Texto derivado de párrafo DOCX " + id + "; no es un rango literal de bytes del paquete original."

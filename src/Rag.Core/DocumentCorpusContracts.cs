@@ -13,10 +13,12 @@ public sealed record DocumentCorpusSpec(string Key, List<string> Units, int MaxF
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? CsvExtractor { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? XlsxExtractor { get; init; }
 }
 public sealed record DocumentCorpusPlan(string Id, string Version, string SnapshotId, long Generation, DocumentCorpusSpec Spec,
     string TaskId, long RegisteredRevision);
-public enum DocumentTextState { Ready, Empty, Unavailable, EncodingUnknown, EncodingMismatch, InvalidText, SegmentBudget, PdfNoText, UnsupportedDocx, UnsupportedCsv }
+public enum DocumentTextState { Ready, Empty, Unavailable, EncodingUnknown, EncodingMismatch, InvalidText, SegmentBudget, PdfNoText, UnsupportedDocx, UnsupportedCsv, UnsupportedXlsx }
 public sealed record DocumentSegment(string Id, int Number, string Text, EvidenceLocation Location, string Sha256, string EvidenceId)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -33,6 +35,8 @@ public sealed record DocumentResource(string Id, string UnitPath, string SourceS
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DocumentCsvOrigin? Csv { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DocumentXlsxOrigin? Xlsx { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? DiagnosticCode { get; init; }

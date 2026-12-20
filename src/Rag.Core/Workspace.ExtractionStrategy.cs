@@ -32,6 +32,9 @@ public sealed partial class Workspace
             128, 8192, 2048, "último espacio en blanco antes del límite; si no hay, el último carácter completo",
             "rango de bytes (desplazamiento y longitud) del original", "documento (ResourceId estable)", "fragmento", "documento", false,
             "sin estructura de tabla", "El texto del fragmento es exactamente el rango de bytes citado; no se normaliza."),
+        new("xlsx", [".xlsx"], DocumentXlsxExtraction.Extractor, ["table"], "bytes OOXML", 128, 8192, 2048,
+            "una fila por fragmento; cabecera explícita en fila 1", "hoja, parte OOXML, fila y rango", "documento (ResourceId estable)",
+            "fila de hoja", "documento", false, "texto, número y fecha sin ejecutar fórmulas", "Rechazo completo de fórmulas, macros, vínculos externos y estructuras no admitidas."),
         new("csv", [".csv"], DocumentCsvExtraction.Extractor, ["table"], "bytes UTF-8", 128, 8192, 2048,
             "una fila de datos por fragmento", "fila CSV (número de fila y huella de cabecera)", "documento (ResourceId estable)",
             "fila", "documento", false, "cabecera repetida como nombre de cada valor; filas en orden del original",
@@ -70,7 +73,9 @@ public sealed partial class Workspace
             var citation = ResolveDocumentLibraryCitation(libraryId, evidence);
             var location = citation.Segment.Location;
             SegmentFidelityRow row;
-            if (location.Csv is not null)
+            if (location.Xlsx is not null)
+                row = new(evidence, number, SegmentFidelity.ExtractedFromBinary, "hoja " + location.Xlsx.Sheet + " · " + location.Xlsx.Range, "Fila OOXML revalidada contra el original.");
+            else if (location.Csv is not null)
                 row = new(evidence, number, SegmentFidelity.DerivedFromStructure, "fila CSV", "Texto compuesto con la cabecera; revalidado contra el original.");
             else if (location.Docx is not null)
                 row = new(evidence, number, SegmentFidelity.ExtractedFromBinary, "bloque DOCX", "Texto del bloque OOXML.");
@@ -104,7 +109,7 @@ public sealed partial class Workspace
     {
         var extension = Path.GetExtension(document.Path).ToLowerInvariant();
         if (extension == ".pdf") return document.PdfExtractor == DocumentPdfExtraction.StructuredExtractor ? "pdf-estructurado" : "pdf-nativo";
-        return extension switch { ".csv" => "csv", ".docx" => "docx", _ => "texto-plano" };
+        return extension switch { ".xlsx" => "xlsx", ".csv" => "csv", ".docx" => "docx", _ => "texto-plano" };
     }
 
     /// <summary>ING-011: qué recursos cumplen una regla de elegibilidad, con el motivo de cada exclusión.</summary>

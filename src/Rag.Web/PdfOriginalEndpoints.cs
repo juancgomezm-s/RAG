@@ -16,7 +16,7 @@ internal static class PdfOriginalEndpoints
         {
             // Authorization and revision checks run before every full, conditional or range response.
             var citation=work.Evidence(resultId,evidenceId,token,includeOriginal:true);
-            Wire.Require(citation.View.Page.HasValue&&citation.View.Docx is null&&citation.View.Csv is null&&citation.Original is not null,"Esta cita no apunta a un PDF.");
+            Wire.Require(citation.View.Page.HasValue&&citation.View.Docx is null&&citation.View.Csv is null&&citation.View.Xlsx is null&&citation.Original is not null,"Esta cita no apunta a un PDF.");
             http.Response.Headers.CacheControl="no-store";http.Response.Headers.XContentTypeOptions="nosniff";
             if(download!=true)http.Response.Headers.ContentDisposition="inline";
             return Results.File(citation.Original,"application/pdf",fileDownloadName:download==true?"documento-citado.pdf":null,
@@ -25,7 +25,7 @@ internal static class PdfOriginalEndpoints
         app.MapGet("/evidence/{resultId}/{evidenceId}/pdf",(string resultId,string evidenceId,string? query,HttpContext http,CancellationToken token)=>
         {
             var citation=work.Evidence(resultId,evidenceId,token).View;
-            Wire.Require(citation.Page.HasValue&&citation.Docx is null&&citation.Csv is null,"Esta cita no apunta a un PDF.");
+            Wire.Require(citation.Page.HasValue&&citation.Docx is null&&citation.Csv is null&&citation.Xlsx is null,"Esta cita no apunta a un PDF.");
             var report=JsonSerializer.SerializeToElement(work.PdfFigures(resultId,evidenceId,query??"",token),Wire.Json);
             var figures=string.Join("",report.GetProperty("figures").EnumerateArray().Select(f=>
                 $"<figure><img src='{E(f.GetProperty("imageUrl").GetString())}' alt='{E(f.GetProperty("caption").GetString())}'><figcaption>Recorte autorizado de página {E(f.GetProperty("page"))}: {E(f.GetProperty("caption").GetString())}. No es la página completa.</figcaption></figure>"));

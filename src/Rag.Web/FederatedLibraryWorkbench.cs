@@ -24,7 +24,10 @@ internal sealed record FederatedLibraryHitView(
     bool Anchor, List<int> RequestedByRanks, int? PdfPage, long? ByteOffset, long? ByteLength,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DocumentDocxLocator? Docx,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DocumentCsvLocator? Csv,
-    string CitationHref);
+    string CitationHref)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public DocumentXlsxLocator? Xlsx { get; init; }
+}
 
 internal sealed record FederatedLibraryQueryGroup(
     string LibraryId, string? PublicationId, string Status, string? Code, string? Message,
@@ -38,7 +41,10 @@ internal sealed record FederatedLibraryCitationView(
     string UnitPath, string SourceSha256, string Text, int? PdfPage, long? ByteOffset, long? ByteLength,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DocumentDocxLocator? Docx,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DocumentCsvLocator? Csv,
-    string ContentType, string FileDownloadName, string OriginalHref);
+    string ContentType, string FileDownloadName, string OriginalHref)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public DocumentXlsxLocator? Xlsx { get; init; }
+}
 
 internal sealed class FederatedLibraryCitationUnavailableException()
     : InvalidOperationException("La cita ya no está disponible.");
@@ -209,22 +215,25 @@ internal sealed class FederatedLibraryWorkbench
         var location = segment.Location;
         var docx = location.Docx;
         var csv = location.Csv;
+        var xlsx = location.Xlsx;
+        Wire.Require(xlsx is null || resolved.XlsxOrigin is not null, "La cita XLSX no conserva origen revalidado.");
         Wire.Require((document.CsvExtractor is not null) == (csv is not null),
             "La cita CSV no coincide con el extractor del documento.");
         Wire.Require(Path.GetExtension(document.Path).Equals(".csv", StringComparison.OrdinalIgnoreCase)
             == (csv is not null), "La cita CSV no coincide con el archivo original resuelto.");
         Wire.Require(csv is null || resolved.CsvOrigin is not null,
             "La cita CSV no conserva un origen revalidado.");
-        var page = docx is null && csv is null ? location.PdfPage : null;
-        long? byteOffset = docx is null && csv is null && page is null ? location.ByteOffset : null;
-        long? byteLength = docx is null && csv is null && page is null ? location.ByteLength : null;
+        var page = docx is null && csv is null && xlsx is null ? location.PdfPage : null;
+        long? byteOffset = docx is null && csv is null && xlsx is null && page is null ? location.ByteOffset : null;
+        long? byteLength = docx is null && csv is null && xlsx is null && page is null ? location.ByteLength : null;
         var fileName = SafeFileName(document.Path);
         var contentType = ContentType(fileName);
         var originalHref = OriginalHref(libraryId, publicationId, evidenceId);
         var view = new FederatedLibraryCitationView(libraryId, publicationId, evidenceId, document.ResourceId,
             document.VersionId, document.Path, document.Sha256, segment.Text, page, byteOffset, byteLength,
-            docx, csv, contentType, fileName, originalHref);
+            docx, csv, contentType, fileName, originalHref) { Xlsx = xlsx };
         var original = !includeOriginal ? null
+            : xlsx is not null ? resolved.XlsxBytes
             : csv is not null ? resolved.CsvBytes
             : docx is not null ? resolved.DocxBytes
             : page.HasValue ? resolved.PdfBytes
@@ -395,6 +404,8 @@ internal sealed class FederatedLibraryWorkbench
             || resolved.Segment.EvidenceId != expected.EvidenceId || resolved.Segment.Id != expected.Id
             || resolved.Segment.Sha256 != expected.Sha256 || resolved.Segment.Text != expected.Text
             || Wire.Encode(resolved.Segment.Location) != Wire.Encode(expected.Location)
+            || (resolved.Document.XlsxExtractor is not null) != (resolved.Segment.Location.Xlsx is not null)
+            || Path.GetExtension(resolved.Document.Path).Equals(".xlsx", StringComparison.OrdinalIgnoreCase) != (resolved.Segment.Location.Xlsx is not null)
             || (resolved.Document.CsvExtractor is not null) != (resolved.Segment.Location.Csv is not null)
             || Path.GetExtension(resolved.Document.Path).Equals(".csv", StringComparison.OrdinalIgnoreCase)
                 != (resolved.Segment.Location.Csv is not null))
@@ -412,18 +423,20 @@ internal sealed class FederatedLibraryWorkbench
         var location = segment.Location;
         var docx = location.Docx;
         var csv = location.Csv;
+        var xlsx = location.Xlsx;
+        Wire.Require(xlsx is null || resolved.XlsxOrigin is not null, "La cita XLSX no conserva origen revalidado.");
         Wire.Require((resolved.Document.CsvExtractor is not null) == (csv is not null),
             "La cita CSV no coincide con el extractor del documento.");
         Wire.Require(Path.GetExtension(resolved.Document.Path).Equals(".csv", StringComparison.OrdinalIgnoreCase)
             == (csv is not null), "La cita CSV no coincide con el archivo original resuelto.");
         Wire.Require(csv is null || resolved.CsvOrigin is not null,
             "La cita CSV no conserva un origen revalidado.");
-        var page = docx is null && csv is null ? location.PdfPage : null;
-        long? byteOffset = docx is null && csv is null && page is null ? location.ByteOffset : null;
-        long? byteLength = docx is null && csv is null && page is null ? location.ByteLength : null;
+        var page = docx is null && csv is null && xlsx is null ? location.PdfPage : null;
+        long? byteOffset = docx is null && csv is null && xlsx is null && page is null ? location.ByteOffset : null;
+        long? byteLength = docx is null && csv is null && xlsx is null && page is null ? location.ByteLength : null;
         return new(rank, segment.EvidenceId, resolved.Document.ResourceId, resolved.Document.VersionId,
             resolved.Document.Path, segment.Text, anchor, requestedByRanks, page, byteOffset, byteLength, docx, csv,
-            CitationHref(libraryId, publicationId, segment.EvidenceId));
+            CitationHref(libraryId, publicationId, segment.EvidenceId)) { Xlsx = xlsx };
     }
 
     private string? CurrentPublication(string libraryId)
@@ -479,6 +492,7 @@ internal sealed class FederatedLibraryWorkbench
     {
         ".docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         ".csv" => "text/csv; charset=utf-8",
+        ".xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         ".pdf" => "application/pdf",
         ".txt" => "text/plain; charset=utf-8",
         ".md" => "text/markdown; charset=utf-8",

@@ -249,6 +249,25 @@ public sealed partial class Workspace
             bytes = ReadLibraryBytes(LibraryVersionRoot(selection.Document), selection.Document, Path.GetFileName(selection.Document.Path), cancellation);
         }
         catch (LibrarySourceChangedException ex) { throw new InvalidOperationException(ex.Message, ex); }
+        if (selection.Segment.Location.Xlsx is not null)
+        {
+            Wire.Require(selection.Document.XlsxExtractor == DocumentXlsxExtraction.Extractor
+                && selection.Plan.Spec.XlsxExtractor == DocumentXlsxExtraction.Extractor
+                && selection.Resource.Xlsx is not null,
+                "La cita XLSX no conserva el extractor registrado.");
+            var parsed = DocumentXlsxExtraction.Extract(selection.Snapshot.SourceId, selection.Resource.UnitPath, bytes,
+                selection.Document.Sha256, selection.Plan.Spec, cancellation);
+            Wire.Require((parsed.State is DocumentTextState.Ready or DocumentTextState.Empty) && parsed.Origin is not null
+                && Wire.Encode(parsed.Origin) == Wire.Encode(selection.Resource.Xlsx),
+                "El original XLSX de la biblioteca ya no coincide con la extracción citada.");
+            var verifiedSegment = parsed.Segments.SingleOrDefault(item => item.Location.Xlsx == selection.Segment.Location.Xlsx)
+                ?? throw new InvalidOperationException("El localizador XLSX de la biblioteca no se pudo revalidar.");
+            Wire.Require(verifiedSegment.Text == selection.Segment.Text
+                && verifiedSegment.Sha256 == selection.Segment.Sha256,
+                "El localizador XLSX de la biblioteca no coincide con el texto derivado citado.");
+            return new(generation, selection.Document, selection.Segment, null)
+            { XlsxBytes = bytes, XlsxOrigin = parsed.Origin };
+        }
         if (selection.Segment.Location.Csv is not null)
         {
             Wire.Require(selection.Document.CsvExtractor == DocumentCsvExtraction.Extractor

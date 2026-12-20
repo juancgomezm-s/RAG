@@ -36,7 +36,7 @@ public sealed partial class Workspace
                 {
                     var onlyBudgetChanged = document.Sha256 == prior.Sha256
                         && document.PdfExtractor == prior.PdfExtractor && document.DocxExtractor == prior.DocxExtractor
-                        && document.CsvExtractor == prior.CsvExtractor
+                        && document.CsvExtractor == prior.CsvExtractor && document.XlsxExtractor == prior.XlsxExtractor
                         && EffectiveIngestionBudget(document.IngestionBudget).Id != EffectiveIngestionBudget(prior.IngestionBudget).Id;
                     changes.Add(new(document.Path, onlyBudgetChanged ? "Presupuesto de ingesta modificado" : "Contenido modificado"));
                 }

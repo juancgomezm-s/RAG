@@ -95,6 +95,9 @@ public sealed partial class WorkspaceStore
                     && DocumentPdfExtraction.IsStructuredExtractor(document.PdfExtractor))
                 && (document.CsvExtractor is null || DocumentTextExtraction.IsCsv(document.Path)
                     && document.CsvExtractor == DocumentCsvExtraction.Extractor && document.PdfExtractor is null && document.DocxExtractor is null)
+                && (DocumentTextExtraction.IsXlsx(document.Path)
+                    ? document.XlsxExtractor == DocumentXlsxExtraction.Extractor && document.PdfExtractor is null && document.DocxExtractor is null && document.CsvExtractor is null
+                    : document.XlsxExtractor is null)
                 && (DocumentTextExtraction.IsCsv(document.Path)
                     ? document.CsvExtractor == DocumentCsvExtraction.Extractor && document.PdfExtractor is null && document.DocxExtractor is null
                     : document.CsvExtractor is null)
@@ -106,7 +109,7 @@ public sealed partial class WorkspaceStore
                 && document.IngestionBudget?.Id == sync.IngestionBudget?.Id
                 && document.VersionId == Workspace.LibraryVersionId(document.ResourceId, document.Sha256,
                     document.IdentityPath is null ? null : document.Path, document.PdfExtractor, document.DocxExtractor,
-                    document.CsvExtractor, document.IngestionBudget)
+                    document.CsvExtractor, document.IngestionBudget, document.XlsxExtractor)
                 && documents.TryAdd(document.ResourceId, document), "Documento duplicado o ajeno a la biblioteca.");
         }
         var completed = new HashSet<string>(StringComparer.Ordinal);

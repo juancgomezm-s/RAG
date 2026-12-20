@@ -16,6 +16,8 @@ public sealed record LibraryDocument(string ResourceId, string VersionId, string
 
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? CsvExtractor { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? XlsxExtractor { get; init; }
 }
 public sealed record LibraryCheckpoint(LibraryDocument Document, string ResultId, List<string> SegmentIds)
 {
@@ -135,7 +137,11 @@ public sealed record DocumentLibraryCitation(string Generation, LibraryDocument 
 
     [System.Text.Json.Serialization.JsonIgnore]
     public byte[]? CsvBytes { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public byte[]? XlsxBytes { get; init; }
 
     [System.Text.Json.Serialization.JsonIgnore]
     public DocumentCsvOrigin? CsvOrigin { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public DocumentXlsxOrigin? XlsxOrigin { get; init; }
 }

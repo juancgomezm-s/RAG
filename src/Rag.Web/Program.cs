@@ -926,10 +926,19 @@ app.MapGet("/api/evidence/{resultId}/{evidenceId}/csv", (string resultId, string
     return Results.File(evidence.Original!, contentType: "text/csv; charset=utf-8",
         fileDownloadName: SafeCsvDownloadName(evidence.View.UnitPath));
 });
+app.MapGet("/api/evidence/{resultId}/{evidenceId}/xlsx", (string resultId, string evidenceId, HttpContext http, CancellationToken cancellation) =>
+{
+    var evidence = workbench.Evidence(resultId, evidenceId, cancellation, includeOriginal: true);
+    Wire.Require(evidence.View.Xlsx is not null && evidence.Original is not null, "Esta cita no apunta a un XLSX verificable.");
+    http.Response.Headers.CacheControl = "no-store";
+    http.Response.Headers.XContentTypeOptions = "nosniff";
+    return Results.File(evidence.Original!, contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        fileDownloadName: "documento.xlsx");
+});
 app.MapGet("/api/evidence/{resultId}/{evidenceId}/text", (string resultId, string evidenceId, HttpContext http, CancellationToken cancellation) =>
 {
     var evidence = workbench.Evidence(resultId, evidenceId, cancellation, includeOriginal: true);
-    Wire.Require(!evidence.View.Page.HasValue && evidence.View.Docx is null && evidence.View.Csv is null, "Esta cita no apunta a texto plano.");
+    Wire.Require(!evidence.View.Page.HasValue && evidence.View.Docx is null && evidence.View.Csv is null && evidence.View.Xlsx is null, "Esta cita no apunta a texto plano.");
     http.Response.Headers.ContentDisposition = "inline";
     return Results.File(evidence.Original!, contentType: "text/plain; charset=utf-8");
 });

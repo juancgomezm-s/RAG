@@ -173,6 +173,8 @@ public sealed record EvidenceLocation(long ByteOffset, long ByteLength, string? 
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DocumentCsvLocator? Csv { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DocumentXlsxLocator? Xlsx { get; init; }
 }
 public sealed record EvidenceRecord(string Id, string SourceId, string SnapshotId, string ProfileId, long Generation,
     string UnitPath, string SourceSha256, EvidenceLocation Location, Support Support,

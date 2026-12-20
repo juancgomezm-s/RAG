@@ -180,6 +180,8 @@ public sealed partial class Workspace
             DocumentDocxValidation.RequireValidPackage(item.Payload, cancellation);
         else if (item.ContentType.Split(';', 2)[0].Trim().Equals("text/csv", StringComparison.OrdinalIgnoreCase))
             DocumentCsvValidation.RequireValidContent(item.Payload, cancellation);
+        else if (item.ContentType.Split(';', 2)[0].Trim().Equals("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", StringComparison.OrdinalIgnoreCase))
+            DocumentXlsxValidation.RequireValidContent(item.Payload, cancellation);
     }
 
     private string SnapshotImportSourceRoot(string sourceId)
@@ -198,6 +200,7 @@ public sealed partial class Workspace
             "text/plain" => ".txt",
             "text/markdown" => ".md",
             "text/csv" => ".csv",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" => ".xlsx",
             "application/pdf" => ".pdf",
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document" => ".docx",
             _ => throw new InvalidDataException("Tipo de contenido fuera de las extensiones admitidas por la biblioteca.")
@@ -207,10 +210,11 @@ public sealed partial class Workspace
         var resourceId = LibraryResourceId(libraryId, identityPath);
         var docxExtractor = extension == ".docx" ? DocumentDocxExtraction.Extractor : null;
         var csvExtractor = extension == ".csv" ? DocumentCsvExtraction.Extractor : null;
+        var xlsxExtractor = extension == ".xlsx" ? DocumentXlsxExtraction.Extractor : null;
         var versionId = LibraryVersionId(resourceId, item.ContentSha256, relativePath, docxExtractor: docxExtractor,
-            csvExtractor: csvExtractor, ingestionBudget: ingestionBudget);
+            csvExtractor: csvExtractor, ingestionBudget: ingestionBudget, xlsxExtractor: xlsxExtractor);
         return new(resourceId, versionId, relativePath, item.Payload.LongLength, item.ContentSha256)
-        { IdentityPath = identityPath, DocxExtractor = docxExtractor, CsvExtractor = csvExtractor, IngestionBudget = ingestionBudget };
+        { IdentityPath = identityPath, DocxExtractor = docxExtractor, CsvExtractor = csvExtractor, XlsxExtractor = xlsxExtractor, IngestionBudget = ingestionBudget };
     }
 
     private static void MaterializeSnapshotItem(string root, string relative, DocumentSnapshotItem item)

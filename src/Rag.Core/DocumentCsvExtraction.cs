@@ -39,7 +39,7 @@ internal static class DocumentCsvExtraction
     {
         cancellation.ThrowIfCancellationRequested();
         var sourceMismatch = Unsupported("CSV_SOURCE_HASH_MISMATCH");
-        if (spec is null) return Unsupported("CSV_INVALID_FORMAT");
+        if (spec is null || spec.XlsxExtractor is not null) return Unsupported("CSV_INVALID_FORMAT");
         if (verifiedBytes.Length > MaxSourceBytes || verifiedBytes.Length > spec.MaxFileBytes)
             return Unsupported("CSV_BUDGET_EXCEEDED");
         if (string.IsNullOrWhiteSpace(sourceId) || string.IsNullOrEmpty(unitPath)

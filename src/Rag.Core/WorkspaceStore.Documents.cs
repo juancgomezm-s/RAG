@@ -10,6 +10,7 @@ public sealed partial class WorkspaceStore
         var pdfEvidence = new HashSet<string>(StringComparer.Ordinal);
         var docxEvidence = new HashSet<string>(StringComparer.Ordinal);
         var csvEvidence = new HashSet<string>(StringComparer.Ordinal);
+        var xlsxEvidence = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (id, plan) in state.DocumentCorpusPlans)
         {
             DocumentTextExtraction.ValidateSpec(plan.Spec);
@@ -33,7 +34,7 @@ public sealed partial class WorkspaceStore
                 && result.Attempt >= 1 && result.Attempt <= task.Attempts && result.Resources is not null
                 && result.Resources.Select(file => file.UnitPath).SequenceEqual(plan.Spec.Units)
                 && result.Complete == result.Resources.All(DocumentTextExtraction.Accepted)
-                && result.Resources.Sum(r => r.Observation.BytesRead) <= (plan.Spec.DocxExtractor is null && plan.Spec.CsvExtractor is null ? plan.Spec.MaxTotalBytes : plan.Spec.MaxFileBytes)
+                && result.Resources.Sum(r => r.Observation.BytesRead) <= (plan.Spec.DocxExtractor is null && plan.Spec.CsvExtractor is null && plan.Spec.XlsxExtractor is null ? plan.Spec.MaxTotalBytes : plan.Spec.MaxFileBytes)
                 && result.Resources.Sum(r => (long)r.Segments.Count) <= plan.Spec.MaxSegments, "Informe documental incompleto o incoherente.");
             var attempt = result.Attempt.ToString(CultureInfo.InvariantCulture);
             Wire.Require(id == Wire.Id(task.Id, attempt, Wire.Encode(result.Resources)), "Identidad del resultado documental alterada.");
@@ -49,17 +50,19 @@ public sealed partial class WorkspaceStore
                 {
                     var docxDiagnostic = resource.DiagnosticCode is "DOCX_INVALID_PACKAGE" or "DOCX_UNSUPPORTED_STRUCTURE"
                         or "DOCX_BUDGET_EXCEEDED" or "DOCX_SOURCE_HASH_MISMATCH";
+                    var xlsxDiagnostic = resource.DiagnosticCode is "XLSX_INVALID_PACKAGE" or "XLSX_UNSUPPORTED_STRUCTURE" or "XLSX_EXTERNAL_REFERENCE" or "XLSX_BUDGET_EXCEEDED" or "XLSX_SOURCE_HASH_MISMATCH";
                     var csvDiagnostic = resource.DiagnosticCode is "CSV_INVALID_FORMAT" or "CSV_UNSUPPORTED_ENCODING"
                         or "CSV_BUDGET_EXCEEDED" or "CSV_SOURCE_HASH_MISMATCH";
-                    Wire.Require(resource.Segments.Count == 0 && resource.BomBytes == 0 && resource.Pdf is null && resource.Docx is null && resource.Csv is null
+                    Wire.Require(resource.Segments.Count == 0 && resource.BomBytes == 0 && resource.Pdf is null && resource.Docx is null && resource.Csv is null && resource.Xlsx is null
                         && (observation.Status == EvidenceAuditStatus.VerifiedAtRead
                             ? (plan.Spec.CsvExtractor is null && (resource.TextState is DocumentTextState.EncodingUnknown or DocumentTextState.EncodingMismatch or DocumentTextState.InvalidText or DocumentTextState.SegmentBudget))
                                 || (plan.Spec.PdfExtractor is not null && resource.TextState == DocumentTextState.PdfNoText)
                                 || (plan.Spec.DocxExtractor is not null && resource.TextState == DocumentTextState.UnsupportedDocx && docxDiagnostic)
                                 || (plan.Spec.CsvExtractor is not null && resource.TextState == DocumentTextState.UnsupportedCsv && csvDiagnostic)
+                                || (plan.Spec.XlsxExtractor is not null && resource.TextState == DocumentTextState.UnsupportedXlsx && xlsxDiagnostic)
                             : resource.TextState == DocumentTextState.Unavailable), "Recurso no aceptado publicó texto o estado incompatible.");
                     Wire.Require(resource.DiagnosticCode is null || plan.Spec.DocxExtractor is not null && docxDiagnostic
-                        || plan.Spec.CsvExtractor is not null && csvDiagnostic,
+                        || plan.Spec.CsvExtractor is not null && csvDiagnostic || plan.Spec.XlsxExtractor is not null && xlsxDiagnostic,
                         "Diagnóstico DOCX en un recurso incompatible.");
                     continue;
                 }
@@ -71,6 +74,11 @@ public sealed partial class WorkspaceStore
                     foreach (var segment in resource.Segments)
                         Wire.Require(docxEvidence.Add(segment.EvidenceId), "Evidencia DOCX repetida.");
                 }
+                else if (plan.Spec.XlsxExtractor is not null)
+                {
+                    ValidateDocumentXlsx(state, plan, result, resource);
+                    foreach (var segment in resource.Segments) Wire.Require(xlsxEvidence.Add(segment.EvidenceId), "Evidencia XLSX repetida.");
+                }
                 else if (plan.Spec.CsvExtractor is not null)
                 {
                     ValidateDocumentCsv(state, plan, result, resource);
@@ -79,7 +87,7 @@ public sealed partial class WorkspaceStore
                 }
                 else if (plan.Spec.PdfExtractor is null)
                 {
-                    Wire.Require(resource.Pdf is null && resource.Docx is null && resource.Csv is null, "Un recurso de texto contiene metadatos de formato ajeno.");
+                    Wire.Require(resource.Pdf is null && resource.Docx is null && resource.Csv is null && resource.Xlsx is null, "Un recurso de texto contiene metadatos de formato ajeno.");
                     ValidateDocumentText(state, plan, result, resource);
                 }
                 else
@@ -92,8 +100,40 @@ public sealed partial class WorkspaceStore
         }
         Wire.Require(state.Evidence.Values.All(e => (e.Location.PdfPage is null || pdfEvidence.Contains(e.Id))
             && (e.Location.Docx is null || docxEvidence.Contains(e.Id))
-            && (e.Location.Csv is null || csvEvidence.Contains(e.Id))),
+            && (e.Location.Csv is null || csvEvidence.Contains(e.Id))
+            && (e.Location.Xlsx is null || xlsxEvidence.Contains(e.Id))),
             "Evidencia PDF/DOCX/CSV sin fragmento productor.");
+    }
+
+
+    private static void ValidateDocumentXlsx(WorkspaceState state, DocumentCorpusPlan plan, DocumentCorpusResult result, DocumentResource resource)
+    {
+        var origin = resource.Xlsx ?? throw new InvalidOperationException("Origen XLSX ausente.");
+        var snapshot = state.Snapshots[plan.SnapshotId];
+        var stable = Wire.Id("document-source-unit/1", snapshot.SourceId, resource.UnitPath);
+        Wire.Require(resource.Pdf is null && resource.Docx is null && resource.Csv is null && resource.DiagnosticCode is null
+            && resource.BomBytes == 0 && plan.Spec.XlsxExtractor == DocumentXlsxExtraction.Extractor
+            && origin.Extractor == DocumentXlsxExtraction.Extractor && origin.StableResourceId == stable
+            && origin.ContentVersionId == Wire.Id(stable, resource.SourceSha256, origin.Extractor)
+            && origin.ExtractionSha256 == DocumentXlsxExtraction.ReportHash(resource.Segments)
+            && origin.SheetCount is >= 1 and <= 8 && origin.DataRowCount == resource.Segments.Count
+            && (resource.TextState == DocumentTextState.Empty ? resource.Segments.Count == 0 : resource.Segments.Count > 0), "Origen XLSX incompatible.");
+        long total = 0;
+        var locations = new HashSet<(string, int)>();
+        foreach (var segment in resource.Segments)
+        {
+            var location = segment.Location;
+            var locator = location.Xlsx;
+            int bytes = new System.Text.UTF8Encoding(false, true).GetByteCount(segment.Text);
+            total = checked(total + bytes);
+            Wire.Require(DocumentXlsxValidation.IsValidLocator(locator) && locations.Add((locator!.Part, locator.RowOrdinal))
+                && locator.TextUtf8Length == bytes && bytes <= plan.Spec.MaxSegmentBytes && total <= plan.Spec.MaxTotalBytes
+                && location.Csv is null && location.Docx is null && location.PdfPage is null && location.Symbol is null
+                && location.ByteOffset == 0 && location.ByteLength == 0
+                && Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(segment.Text))) == segment.Sha256,
+                "Localizador o fragmento XLSX inválido.");
+        }
+        ValidateDocumentFragments(state, plan, result, resource, resource.Segments);
     }
 
     private static void ValidateDocumentCsv(WorkspaceState state, DocumentCorpusPlan plan, DocumentCorpusResult result,
@@ -144,7 +184,7 @@ public sealed partial class WorkspaceStore
         var origin = resource.Docx ?? throw new InvalidOperationException("Origen DOCX ausente.");
         var snapshot = state.Snapshots[plan.SnapshotId];
         var stableResourceId = Wire.Id("document-source-unit/1", snapshot.SourceId, resource.UnitPath);
-        Wire.Require(resource.Pdf is null && resource.Csv is null && resource.DiagnosticCode is null && resource.BomBytes == 0
+        Wire.Require(resource.Pdf is null && resource.Csv is null && resource.Xlsx is null && resource.DiagnosticCode is null && resource.BomBytes == 0
             && (resource.TextState is DocumentTextState.Ready or DocumentTextState.Empty)
             && origin.Extractor == DocumentDocxExtraction.Extractor
             && origin.StableResourceId == stableResourceId
@@ -196,7 +236,7 @@ public sealed partial class WorkspaceStore
     private static void ValidateDocumentPdf(WorkspaceState state, DocumentCorpusPlan plan, DocumentCorpusResult result, DocumentResource resource)
     {
         var origin = resource.Pdf;
-        Wire.Require(origin is { PageCount: >= 1 and <= DocumentPdfExtraction.MaxPages } && resource.Docx is null && resource.Csv is null && resource.BomBytes == 0
+        Wire.Require(origin is { PageCount: >= 1 and <= DocumentPdfExtraction.MaxPages } && resource.Docx is null && resource.Csv is null && resource.Xlsx is null && resource.BomBytes == 0
             && resource.TextState == DocumentTextState.Ready && resource.Segments.All(s =>
                 DocumentPdfExtraction.ValidAnchor(s.Location, resource.UnitPath, plan.Version) && s.Location.PdfPage <= origin.PageCount),
             "Procedencia de página PDF inválida.");

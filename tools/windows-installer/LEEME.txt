@@ -74,7 +74,7 @@ Datos conservados al desinstalar
 
 Contabilidad, actualización y reversión
 -------------------------------------
-El flujo inicial admite documentos y CSV con evidencia citada. Sin modelo no promete síntesis;
+El flujo inicial admite documentos, CSV y el subconjunto XLSX local con evidencia citada. Sin modelo no promete síntesis;
 no es un motor contable ni ejecuta sumas o cierres financieros por deducirlos de una pregunta.
 Un total explícito en una fuente puede recuperarse y citarse; una agregación no acreditada
 debe contrastarse con el sistema contable. No cargues datos reales hasta verificar fuente,
@@ -144,3 +144,16 @@ La prueba de entrega usa una instalación limpia aislada en la Zephyrus, con run
 datos ficticios y sin SDK/Python en PATH. No sustituye una máquina nueva ni valida un cliente
 MCP físico externo. No se ha probado Windows Server 2016 ni se declara compatible: esta entrega
 se comprueba en Windows 11 x64, sin modificar otra instancia ni su alcance de red.
+
+Excel local (.xlsx)
+------------------
+Cabeceras textuales en fila 1; filas citadas por hoja, rango y celda. Texto, números y fechas
+almacenados; sin ejecutar fórmulas, macros o vínculos. Una fórmula con valor guardado también
+se rechaza. Una celda sin valor no es cero. No suma ni mezcla monedas o periodos.
+Límites: 1 MiB ZIP, 8 MiB expandido, 8 hojas visibles, 64 columnas y 5000 filas; también rige
+el presupuesto de fragmentos de Documentos (32 inicial). Sin celdas combinadas, hojas ocultas
+o protegidas, tablas/pivotes ni formatos no admitidos. Si falla una parte, no se publica el libro.
+Al abrir una cita se revalida el original. Los errores no se sortean modificando inventarios.
+Un binario anterior a XLSX no puede leer ese estado nuevo: la reversión necesita un estado
+compatible verificado, sin resucitar accesos revocados. Detalles: tests/Rag.Xlsx.Tests/README.md
+en el código correspondiente incluido. No acredita el uso de contabilidad real.

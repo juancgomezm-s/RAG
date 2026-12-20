@@ -257,21 +257,26 @@ public sealed partial class WorkspaceStore
             var unit = snapshot!.Entries.SingleOrDefault(x => x.Path == evidence.UnitPath);
             Wire.Require(unit is not null && unit.State == EntryState.Incluida && unit.Sha256 == evidence.SourceSha256,
                 "Evidencia sin unidad incluida de la revisión indicada.");
-            Wire.Require(evidence.Location.Csv is not null
+            Wire.Require(evidence.Location.Xlsx is not null
+                ? evidence.ProducerTaskId is not null && DocumentTextExtraction.IsXlsx(evidence.UnitPath)
+                    && evidence.Origin == DocumentXlsxExtraction.Version && evidence.Location.Csv is null && evidence.Location.Docx is null && evidence.Location.PdfPage is null
+                    && evidence.Location.ByteOffset == 0 && evidence.Location.ByteLength == 0 && evidence.Location.Symbol is null
+                    && DocumentXlsxValidation.IsValidLocator(evidence.Location.Xlsx)
+                : evidence.Location.Csv is not null
                 ? evidence.ProducerTaskId is not null && DocumentTextExtraction.IsCsv(evidence.UnitPath)
                     && evidence.Origin == DocumentCsvExtraction.Version && evidence.Location.Docx is null && evidence.Location.PdfPage is null
                     && evidence.Location.ByteOffset == 0 && evidence.Location.ByteLength == 0 && evidence.Location.Symbol is null
                     && DocumentCsvValidation.IsValidLocator(evidence.Location.Csv)
                 : evidence.Location.Docx is not null
                 ? evidence.ProducerTaskId is not null && DocumentTextExtraction.IsDocx(evidence.UnitPath)
-                    && evidence.Origin == DocumentDocxExtraction.Version && evidence.Location.PdfPage is null && evidence.Location.Csv is null
+                    && evidence.Origin == DocumentDocxExtraction.Version && evidence.Location.PdfPage is null && evidence.Location.Csv is null && evidence.Location.Xlsx is null
                     && evidence.Location.ByteOffset == 0 && evidence.Location.ByteLength == 0 && evidence.Location.Symbol is null
                     && DocumentDocxValidation.IsValidLocator(evidence.Location.Docx)
                 : evidence.Location.PdfPage is null
-                    ? evidence.Location.Csv is null && evidence.Location.Docx is null && evidence.Location.ByteOffset >= 0 && evidence.Location.ByteLength > 0
+                    ? evidence.Location.Csv is null && evidence.Location.Xlsx is null && evidence.Location.Docx is null && evidence.Location.ByteOffset >= 0 && evidence.Location.ByteLength > 0
                         && evidence.Location.ByteLength <= unit!.Bytes
                         && evidence.Location.ByteOffset <= unit.Bytes - evidence.Location.ByteLength
-                    : evidence.Location.Csv is null && evidence.Location.Docx is null && evidence.ProducerTaskId is not null
+                    : evidence.Location.Csv is null && evidence.Location.Xlsx is null && evidence.Location.Docx is null && evidence.ProducerTaskId is not null
                         && DocumentPdfExtraction.ValidAnchor(evidence.Location, evidence.UnitPath, evidence.Origin),
                 "Localizador fuera de la unidad.");
             Wire.Require(evidence.ProducerTaskId is null || state.Tasks.ContainsKey(evidence.ProducerTaskId), "Productor de evidencia inexistente.");

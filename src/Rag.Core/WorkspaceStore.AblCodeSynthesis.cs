@@ -241,7 +241,7 @@ public sealed partial class WorkspaceStore
                 && evidence.ProfileId == plan.ProfileId && evidence.Generation == plan.Generation
                 && evidence.UnitPath == citation.UnitPath && evidence.SourceSha256 == citation.SourceSha256
                 && evidence.Location.ByteOffset == citation.ByteOffset && evidence.Location.ByteLength == citation.ByteLength
-                && evidence.Location.Docx is null && evidence.Location.Csv is null && evidence.Location.PdfPage is null,
+                && evidence.Location.Docx is null && evidence.Location.Csv is null && evidence.Location.Xlsx is null && evidence.Location.PdfPage is null,
                 "Cita de síntesis sin ancla física/identidad de evidencia coherente.");
             var sourceUnit = snapshot.Entries.SingleOrDefault(entry => entry.Path == citation.UnitPath);
             Wire.Require(sourceUnit is { State: EntryState.Incluida, Bytes: not null }
