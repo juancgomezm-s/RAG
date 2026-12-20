@@ -1,5 +1,9 @@
 # F2: relaciones propuestas en Preguntar
 
+El [adaptador runtime opt-in posterior](F2_RUNTIME_EN_PREGUNTAR.md) añade el
+ProDataSet `/3` ya admitido, con captura unívoca o frontera explícita. El alcance
+LABEL descrito aquí permanece; no se generaliza ni se reinterpreta su historial.
+
 ## Recorrido soportado
 
 En la Web normal, abrir **Preguntar** y escribir una pregunta de derivación con

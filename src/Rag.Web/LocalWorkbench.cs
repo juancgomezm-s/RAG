@@ -58,6 +58,8 @@ internal sealed record SearchResult(string Mode, string Status, string Message, 
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     RetrievalTraceView? RetrievalTrace = null)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public QueryCodeEvidence? CodeContext {get;init;}
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public RetrievalConfigurationView? RetrievalConfiguration { get; init; }
 

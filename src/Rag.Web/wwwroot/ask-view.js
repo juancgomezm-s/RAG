@@ -62,7 +62,7 @@ function describeDocuments(turn, generation, citations) {
   if (turn.withheld) return { state: "withheld", title: turn.message || "La fuente citada ya no se puede verificar para esta versión o acceso.", answer: null, citations };
   if (turn.status === "Clarification") return {state:"clarification",title:turn.message||"Precisa la aplicación, versión o rol del recorrido.",answer:null,citations:[]};
   const answer = typeof turn.answer === "string" && turn.answer.trim() ? turn.answer : null;
-  if(answer && turn.status === "ProposedRelation") return {state:"proposed",title:turn.message || "Relación propuesta; explicación determinista, sin generación.",answer,citations};
+  if(answer && (turn.status === "ProposedRelation" || turn.status === "ObservedRelation")) return {state:"proposed",title:turn.message || "Relación propuesta; explicación determinista, sin generación.",answer,citations};
   if (answer) return { state: turn.status === "Partial" ? "partial" : "answer", title: turn.status === "Partial" ? "Respuesta parcial: los documentos solo cubren parte de la pregunta." : "Respuesta", answer, citations };
   if (turn.status === "UnverifiedMatches") return {state:"unverified",title:turn.message,answer:null,citations};
   if (citations.length > 0) {

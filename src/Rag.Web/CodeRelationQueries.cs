@@ -5,14 +5,19 @@ namespace Rag.Web;
 
 // Server-selected, already frozen source-label proposals. No task, ABL or model is run here.
 internal sealed record QueryCodeEvidence(string SourceId,int Configuration,string SnapshotId,long Generation,
-    string ProfileId,string DossierId,string PackageId,string Question,string AnswerSha256);
+    string ProfileId,string DossierId,string PackageId,string Question,string AnswerSha256)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public QueryRuntimePin? Runtime {get;init;}
+}
 internal sealed record QueryCodeRelation(QueryCodeEvidence Pin,ObservedHypothesisAnswer Answer);
-internal sealed class CodeRelationQueries(ManagedCodeSources sources,Func<string,bool> canRead)
+internal sealed class CodeRelationQueries(ManagedCodeSources sources,Func<string,bool> canRead,QueryRuntimeRelations? runtime=null)
 {
     internal static bool Unavailable(Exception e)=>e is InvalidOperationException or IOException or UnauthorizedAccessException or ArgumentException or KeyNotFoundException;
     internal SearchResult? Search(string question,CancellationToken ct)
     {
         if(question.Length>240||!Workspace.IsSourceRelationQuestionForm(question))return null;
+        if(runtime?.Search(question,sources,canRead,ct) is {} observed)return observed;
         var rows=sources.SpaceList().Where(s=>s.Active&&canRead(s.Id)).ToList();
         if(rows.Count>8)return Closed("El ámbito de relaciones supera el límite de consulta; el administrador debe acotarlo.");
         var matches=new List<QueryCodeRelation>();
@@ -45,9 +50,11 @@ internal sealed class CodeRelationQueries(ManagedCodeSources sources,Func<string
     internal bool Verify(QueryCodeEvidence pin,QueryTurnCitation? citation,CancellationToken ct)
     {
         if(!canRead(pin.SourceId))return false;
+        if(pin.Runtime is not null)return runtime?.Verify(pin,citation,sources,canRead,ct)==true;
         try{return sources.Use(pin.SourceId,pin.Configuration,(w,c)=>w.VerifyQueryRelation(pin,c,citation,ct))&&canRead(pin.SourceId);}
         catch(Exception e)when(Unavailable(e)){return false;}
     }
+    internal bool VerifyRuntimeTurn(QueryTurn turn)=>runtime?.VerifyTurn(turn,sources,canRead,default)==true;
     internal CodeEvidenceView Evidence(QueryTurnCitation citation,CancellationToken ct)
     {
         var pin=citation.Code!;Wire.Require(Verify(pin,citation,ct),"Evidencia no disponible.");
@@ -105,4 +112,6 @@ internal sealed partial class LocalWorkbench
     private CodeRelationQueries? _codeRelations;
     internal void UseCodeRelations(CodeRelationQueries queries)=>_codeRelations=queries;
     internal CodeEvidenceView QueryCodeCitation(QueryTurnCitation citation,CancellationToken ct)=>_codeRelations?.Evidence(citation,ct)??throw new InvalidOperationException("Evidencia no disponible.");
+    internal bool QueryCodeContextVisible(QueryCodeEvidence pin)=>_codeRelations?.Verify(pin,null,default)==true;
+    internal bool QueryRuntimeTurnVisible(QueryTurn turn)=>_codeRelations?.VerifyRuntimeTurn(turn)==true;
 }

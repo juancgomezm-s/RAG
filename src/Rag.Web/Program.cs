@@ -25,6 +25,7 @@ if (args.Contains("--help", StringComparer.Ordinal))
     Console.WriteLine("Operación de biblioteca: --manage-library true [--source DIR] [--python EXE --worker PY]");
     Console.WriteLine("Fuentes → Código: --code-root DIR (autoriza una carpeta local concreta)");
     Console.WriteLine("Observaciones runtime sintéticas de solo lectura: --code-runtime-observations JSON (sin ejecutar ABL desde Web)");
+    Console.WriteLine("Consulta runtime opt-in: --query-code-runtime JSON junto al paquete /3 anterior (contextos congelados por el host)");
     Console.WriteLine("QryInfo local separado de RUN: --code-query-observations JSON (solo lectura, sin ejecutar ABL)");
     Console.WriteLine("Mantenimiento de código: --managed-code-root DIR (autoriza altas de subcarpetas directas)");
     Console.WriteLine("Espacio de código: --code-workspace-root DIR (carpetas, cargas y repositorios separados)");
@@ -64,6 +65,7 @@ bool delayFixtureCitationDiff = false;
 int port;
 bool codeJobsEnabled = false;
 string? runtimeObservationsFile = null;
+QueryRuntimeRelations? queryRuntimeRelations = null;
 string? queryObservationsFile = null;
 bool pointsExampleEnabled = false;
 PointsVisualEvidence? pointsVisualEvidence = null;
@@ -96,7 +98,7 @@ try
                 or "--snapshot-fixture" or "--snapshot-fixture-provider-port"
                 or "--repository-catalog" or "--enable-repository-sync" or "--repository-fixture"
                 or "--code-analysis-source" or "--code-analysis-state-copy" or "--remote-database-fixture" or "--openedge-odbc-host" or "--http-api-host" or "--loyalty-http-demo" or "--editorial-fixture"
-                or "--connector-fixture" or "--enable-code-jobs" or "--points-example-visual-links" or "--code-runtime-observations" or "--code-query-observations" or "--code-analysis-mounts" or "--document-page-evidence" or "--identity" or "--access-policy" or "--business-operations-fixture" or "--business-scope" or "--business-source-age-minutes" or "--bind" or "--bind-port" or "--public-name" or "--allowed-clients" or "--https-certificate" or "--https-certificate-password-env" or "--activity-journal" or "--activity-retention-days" or "--business-package" or "--business-package-root" or "--ui" or "--mcp"
+                or "--connector-fixture" or "--enable-code-jobs" or "--points-example-visual-links" or "--code-runtime-observations" or "--query-code-runtime" or "--code-query-observations" or "--code-analysis-mounts" or "--document-page-evidence" or "--identity" or "--access-policy" or "--business-operations-fixture" or "--business-scope" or "--business-source-age-minutes" or "--bind" or "--bind-port" or "--public-name" or "--allowed-clients" or "--https-certificate" or "--https-certificate-password-env" or "--activity-journal" or "--activity-retention-days" or "--business-package" or "--business-package-root" or "--ui" or "--mcp"
                 or "--web-search" or "--web-search-endpoint" or "--web-search-key-env" or "--web-search-engine-env" or "--web-search-allowed-domains" or "--web-search-excluded-domains" or "--web-search-freshness" or "--web-search-max-results" or "--web-search-libraries"
             && !args[i + 1].StartsWith("--", StringComparison.Ordinal) && options.TryAdd(args[i], args[i + 1]),
             "Argumentos inválidos. Consulte --help.");
@@ -145,6 +147,7 @@ try
     }else Wire.Require(!options.ContainsKey("--business-package-root"),"Falta --business-package.");
     profileStateDirectory = state;
     runtimeObservationsFile = options.GetValueOrDefault("--code-runtime-observations");
+    queryRuntimeRelations = QueryRuntimeRelations.Load(options.GetValueOrDefault("--query-code-runtime"),runtimeObservationsFile);
     queryObservationsFile = options.GetValueOrDefault("--code-query-observations");
     if(options.TryGetValue("--enable-code-jobs",out var jobsOption)){Wire.Require(jobsOption=="true","--enable-code-jobs requiere true.");codeJobsEnabled=true;}
     Wire.Require(int.TryParse(options.GetValueOrDefault("--port", "5078"), NumberStyles.None, CultureInfo.InvariantCulture, out port)
@@ -706,7 +709,7 @@ workbench.UseCodeRelations(new CodeRelationQueries(managedCode,source=>
     if(accessPolicy is null)return true; // Existing loopback-only operator mode.
     var http=app.Services.GetRequiredService<IHttpContextAccessor>().HttpContext;
     return OperatingSystem.IsWindows()&&http is not null&&RequestIdentity.Principal(http) is {} principal&&accessPolicy.RoleFor(principal,"code:"+source)>=AccessRole.Reader;
-}));
+},queryRuntimeRelations));
 PointsSourceReadinessEndpoints.Map(app, pointsReadiness, authority, studioAdmin);
 if (profileStateDirectory is not null)
 {

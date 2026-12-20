@@ -26,6 +26,8 @@ internal sealed record QueryTurnCitation(string ResultId, string Id, string Unit
 internal sealed record QueryTurn(string RequestId, string Question, string? Mode, DateTimeOffset AskedUtc, string State, DateTimeOffset? FinishedUtc,
     string? Status, string? Message, string? Answer, List<QueryTurnCitation> Citations, string? Error)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public QueryCodeEvidence? CodeContext {get;init;}
     /// <summary>F5 UX-006/UX-025: agente y experiencia que respondieron el turno («agent:ID@versión», «experience:ID@versión»).</summary>
     public string? Agent { get; init; }
     public string? Experience { get; init; }
@@ -60,6 +62,12 @@ internal sealed class QuerySessionStore(string directory)
     /// </summary>
     public Func<Func<string, bool>>? Visibility { get; set; }
     public Func<Func<QueryTurnCitation, bool>>? EvidenceVisibility { get; set; }
+    public Func<QueryCodeEvidence,bool>? CodeContextVisibility {get;set;}
+    public Func<QueryTurn,bool>? RuntimeTurnVisibility {get;set;}
+    private static QueryTurn WithholdContext(QueryTurn turn)=>turn with{Answer=null,SourcePage=null,Web=null,Message=WithheldNotice,Withheld=true,CodeContext=null,Citations=turn.Citations.Select(_=>new QueryTurnCitation("","","",null,""){Withheld=true}).ToList()};
+    private QueryTurn RedactedContext(QueryTurn turn)=>turn.CodeContext is null||CodeContextVisibility?.Invoke(turn.CodeContext)==true?turn:
+        WithholdContext(turn);
+    private QueryTurn RedactedRuntime(QueryTurn turn)=>RuntimeTurnVisibility?.Invoke(turn)==true?turn:WithholdContext(turn);
 
     public const string WithheldNotice = "La fuente citada ya no se puede verificar para esta versión o acceso: la respuesta y las citas guardadas no se muestran.";
 
@@ -70,7 +78,7 @@ internal sealed class QuerySessionStore(string directory)
         if (turn.Citations.All(visible)) return turn;
         return turn with
         {
-            Answer = null, SourcePage = null, Message = WithheldNotice, Withheld = true,
+            Answer = null, SourcePage = null, Message = WithheldNotice, Withheld = true, CodeContext = null,
             Citations = turn.Citations.Select(c => visible(c) ? c : new QueryTurnCitation("","","",null,""){Withheld=true}).ToList()
         };
     }
@@ -78,13 +86,12 @@ internal sealed class QuerySessionStore(string directory)
     private QuerySession? Redacted(QuerySession? session)
     {
         if (session is null) return session;
-        if(EvidenceVisibility is not null){var verify=EvidenceVisibility();return session with{Turns=session.Turns.Select(t=>RedactEvidence(t,verify)).ToList()};}
-        if(Visibility is null)return session;
-        var visible = Visibility();
-        return session with { Turns = session.Turns.Select(t => Redact(t, visible)).ToList() };
+        var evidence=EvidenceVisibility?.Invoke();var visible=Visibility?.Invoke();
+        return session with{Turns=session.Turns.Select(t=>t.CodeContext?.Runtime is not null?RedactedRuntime(t):
+            evidence is not null?RedactEvidence(RedactedContext(t),evidence):visible is not null?Redact(RedactedContext(t),visible):RedactedContext(t)).ToList()};
     }
 
-    private QueryTurn RedactedTurn(QueryTurn turn) => EvidenceVisibility is not null?RedactEvidence(turn,EvidenceVisibility()):Visibility is null ? turn : Redact(turn, Visibility());
+    private QueryTurn RedactedTurn(QueryTurn turn) {if(turn.CodeContext?.Runtime is not null)return RedactedRuntime(turn);turn=RedactedContext(turn);return EvidenceVisibility is not null?RedactEvidence(turn,EvidenceVisibility()):Visibility is null ? turn : Redact(turn, Visibility());}
 
     private StoreState Load()
     {
@@ -245,7 +252,7 @@ internal sealed class QuerySessionStore(string directory)
                 }
                 return finished = t with
                 {
-                    State = state, FinishedUtc = DateTimeOffset.UtcNow, Status = result?.Status, Message = result?.Message, Answer = answer, Error = error, Web = result?.Web, SourcePage = card,
+                    State = state, FinishedUtc = DateTimeOffset.UtcNow, Status = result?.Status, Message = result?.Message, Answer = answer, Error = error, Web = result?.Web, SourcePage = card, CodeContext=result?.CodeContext,
                     Citations = citations.Take(MaxCitations).Select(c => new QueryTurnCitation(c.ResultId, c.Id, c.UnitPath, c.Page,
                         c.Text.Length > 600 ? c.Text[..600] : c.Text){Code=c.Code,Preview=PassagePreviews.Create(c.Text,t.Question,c.UnitPath),SourceSha256=c.SourceSha256,ContentVersionId=c.SnapshotId,Walkthrough=c.Walkthrough,SourcePage=c.SourcePage,QueryWordMatch=c.QueryWordMatch}).ToList()
                 };
@@ -262,6 +269,8 @@ internal static class QuerySessionEndpoints
     public static void Map(WebApplication app, LocalWorkbench workbench, QuerySessionStore store, string authority, SemaphoreSlim gate, Func<HttpContext, bool> isAdmin)
     {
         store.EvidenceVisibility=workbench.QueryCitationVisibility;
+        store.CodeContextVisibility=workbench.QueryCodeContextVisible;
+        store.RuntimeTurnVisibility=workbench.QueryRuntimeTurnVisible;
         app.MapGet("/api/sessions/{id}/turns/{requestId}/code-evidence/{evidenceId}", (string id,string requestId,string evidenceId,HttpContext http)=>
         {
             http.Response.Headers.CacheControl="no-store";

@@ -1,5 +1,10 @@
 # Construcción y validación pendiente — corte 5 de diciembre de 2026
 
+Consulta incorpora ahora [capturas runtime ProDataSet opt-in](F2_RUNTIME_EN_PREGUNTAR.md)
+en el turno estándar, con separación de relación propuesta/observación y sin
+ejecución o importes. Sigue pendiente aceptación independiente y significado no
+declarado; este caso público conocido no se convierte en reserva EVA-019.
+
 La [frontera de intención y matriz de 19 ACE](F2_FRONTERA_INTENCION_Y_PENDIENTES.md)
 separa la derivación del concepto de otra regla que sólo lo usa como base. El
 adaptador de [relaciones propuestas en Consulta](F2_RELACIONES_EN_CONSULTA.md)

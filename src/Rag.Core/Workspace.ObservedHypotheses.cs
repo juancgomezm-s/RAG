@@ -1,4 +1,5 @@
 namespace Rag.Core;
+public sealed record ObservedHypothesisContext(ObservedHypothesisAnswer Answer,ObservedRuleAdmission Admission);
 
 public sealed partial class Workspace
 {
@@ -26,6 +27,10 @@ public sealed partial class Workspace
             && origin.ReportId==admissionId && CurrentHypothesis(s,p)).OrderBy(p=>p.CreatedRevision).ToList();
     });
     public ObservedHypothesisAnswer RetrieveObservedHypothesis(string packageId,string packetFile,string question,CancellationToken cancellation=default)
+        => ReadObservedHypothesisContext(packageId,packetFile,question,cancellation).Answer;
+    // One fresh admission reconstruction, shared with a consumer that must also
+    // bind observed activation. The legacy answer-only API retains its contract.
+    public ObservedHypothesisContext ReadObservedHypothesisContext(string packageId,string packetFile,string question,CancellationToken cancellation=default)
     {
         HypothesisProjection.Text(question,240);
         var binding=_store.Read(s=>{var p=RequireHypothesis(s,packageId);var origin=s.HypothesisPlans[p.PlanId].SuggestedBy;
@@ -40,7 +45,7 @@ public sealed partial class Workspace
         var evidence=matches.SelectMany(c=>c.Fields).SelectMany(f=>f.SourceEvidenceIds).ToHashSet(StringComparer.Ordinal);
         var citations=admission.Candidates.SelectMany(ObservedRuleContract.Citations).Where(c=>evidence.Contains(c.EvidenceId)).DistinctBy(c=>c.EvidenceId).ToList();
         _=HypothesisGraph(packageId); // recheck current generation/profile after the physical evidence read
-        return new(conflicting?"Conflict":matches.Count==1?"Partial":"Unknown",conflicting?"ReviewRequired":matches.Count==1?"ProposedSourceRelationOnly":matches.Count==0?"UnsupportedQuestionOrConcept":"AmbiguousConcept",
-            packageId,matches,citations,contrasts,"Consulta determinista de relaciones propuestas mediante alias léxicos; no respuesta generativa ni aceptación semántica o empresarial. Activación limitada a las sesiones admitidas; excepciones y validez desconocidas.");
+        return new(new(conflicting?"Conflict":matches.Count==1?"Partial":"Unknown",conflicting?"ReviewRequired":matches.Count==1?"ProposedSourceRelationOnly":matches.Count==0?"UnsupportedQuestionOrConcept":"AmbiguousConcept",
+            packageId,matches,citations,contrasts,"Consulta determinista de relaciones propuestas mediante alias léxicos; no respuesta generativa ni aceptación semántica o empresarial. Activación limitada a las sesiones admitidas; excepciones y validez desconocidas."),admission);
     }
 }

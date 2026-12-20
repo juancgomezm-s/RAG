@@ -143,3 +143,23 @@ short-lived service grants, revoked in `finally`. The positive Edge run retires
 its synthetic source, so run Core controls first. The guards change the separate
 tax-es source profile. No calls to Ollama, production or an external source.
 See [the supported subset and history authorization](../../docs/F2_RELACIONES_EN_CONSULTA.md).
+
+After a fresh public discovery replay and the existing `observed-rules` /
+`observed-hypotheses` imports, run `runtime-query-prepare CUT NATIVE_CAPTURE`.
+`CUT/replay` is that replay. It creates isolated host catalogs sharing the same
+read-only analysis; no library or source-tree clone. Then run:
+
+```powershell
+dotnet artifacts/bin/Rag.Abl.ReceiverScopes.Tests/Release/net10.0/Rag.IntegrationTests.dll runtime-query-check CUT NATIVE_CAPTURE
+dotnet artifacts/bin/Rag.Abl.ReceiverScopes.Tests/Release/net10.0/Rag.IntegrationTests.dll runtime-query-guards CUT NATIVE_CAPTURE
+dotnet artifacts/bin/Rag.Abl.ReceiverScopes.Tests/Release/net10.0/Rag.IntegrationTests.dll edge CUT/normal
+dotnet artifacts/bin/Rag.Abl.ReceiverScopes.Tests/Release/net10.0/Rag.IntegrationTests.dll edge CUT/absent
+dotnet artifacts/bin/Rag.Abl.ReceiverScopes.Tests/Release/net10.0/Rag.IntegrationTests.dll edge CUT/ambiguous
+```
+
+`edge CUT/red` omits the query runtime opt-in, for a baseline before the adapter.
+Native captures and oracle remain unchanged. Runtime Edge waits at most 90 s per
+UI condition (other modes retain 24 s), records actual latency, and closes each
+host/browser before the next. Positive runs retire only their own source catalog.
+Guards use a separate catalog and metadata-only negative packets; no native data
+is changed or run. No generator or 5079. See [the runtime contract](../../docs/F2_RUNTIME_EN_PREGUNTAR.md).
