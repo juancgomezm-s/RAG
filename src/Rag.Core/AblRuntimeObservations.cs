@@ -29,6 +29,8 @@ public sealed record AblObservedCall(string Caller,string CallerRoutine,int Call
     public int? OriginalCallerLine { get; init; }
     public int? ReturnTraceLine { get; init; }
     public string? ReturnRangeSha256 { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public AblInstanceProof? Instance { get; init; }
 }
 public sealed record AblRuntimeSession(string Id,int ProcessId,string State,List<AblObservedCall> Calls,List<string> Gaps);
 public sealed record AblRuntimeReport(string SnapshotId,long Generation,string ProfileId,string State,bool Synthetic,
@@ -37,6 +39,8 @@ public sealed record AblRuntimeReport(string SnapshotId,long Generation,string P
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public AblCapturePreflight? CapturePreflight { get; init; }
     public string? LaboratoryReceiptSha256 { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public AblRuntimeDossierLink? Dossier { get; init; }
 }
 public static class AblRuntimeObservations
 {
@@ -53,6 +57,8 @@ public static class AblRuntimeObservations
         if(manifestFile is null)return new(snapshot.Id,generation,snapshot.Profile.Fingerprint,"NotConfigured",true,runId,null,null,[],Scope);
         manifestFile=Paths.Full(manifestFile);var bytes=Read(manifestFile,65536);
         using var document=System.Text.Json.JsonDocument.Parse(bytes);
+        if(document.RootElement.TryGetProperty("version",out var instanceVersion)&&instanceVersion.GetString()==AblInstanceObservations.Version)
+            return AblInstanceObservations.Read(manifestFile,bytes,snapshot,generation,runId,context);
         if(document.RootElement.TryGetProperty("version",out var laboratoryVersion)&&laboratoryVersion.GetString()==AblLaboratoryRuns.Version)
             return AblLaboratoryRuns.Read(manifestFile,bytes,snapshot,generation,runId);
         if(document.RootElement.TryGetProperty("version",out var version)&&version.GetString()==AblCapturedEvidence.Version)

@@ -73,3 +73,17 @@ browser close. It does not start Ollama or use 5079. Native identity controls
 remain local test evidence: they are not yet a new accepted runtime-import
 contract or automatic business-rule proof. DATASET contracts and callbacks
 remain separate pending product work.
+
+## Runtime admission (subsequent cut)
+
+`instances NEW_OUTPUT NATIVE_CAPTURE FRESH_PUBLIC_REPLAY` now generates the
+separate `abl-instance-laboratory/1` host packet, validates and imports the actual
+capture and runs adversarial derivatives. `edge FRESH_PUBLIC_REPLAY` detects its
+`runtime-packet.json` and exercises the existing runtime panel, original callsite,
+two instances, reassignment, no initialization, permissions and revocation.
+It never edits static results or reads expected totals as import criteria.
+
+The narrow DATASET reference observation cites actual and formal source; shape
+and static contracts remain pending. See [the supported contract](../../docs/F2_INSTANCIAS_RUNTIME.md).
+The preceding description of unimported native evidence describes the earlier
+scope-only cut, preserved for historical reports. No 5079 or Ollama operations.

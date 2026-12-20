@@ -201,3 +201,14 @@ DATASET referencia/copia están capturadas sin indexar el oráculo. Siguiente
 construcción: admitir ese vínculo runtime por sesión/ejecución con garantías,
 después contrato DATASET (4 Pending) y callbacks por separado. No se declara
 F2 aceptada. [Prueba reproducible](../tests/Rag.Abl.ReceiverScopes.Tests/README.md).
+
+### F2: instancia runtime enlazada, DATASET acotado
+
+El contrato opt-in `abl-instance-laboratory/1` enlaza los probes de la ejecución
+instrumentada a la llamada original y su declaración de receptor. Distingue dos
+instancias, reasignación y falta de inicialización; la incógnita estática permanece.
+El vínculo DATASET acredita sólo identidad por referencia durante la invocación,
+posición/modo de la forma soportada y la diferencia exterior observada con formal
+BY-VALUE. Shape/compatibilidad estática, mapa efectivo de DATA-SOURCE, callbacks,
+FILL y acumulación siguen como gates separados. No implica aceptación F2 ni
+cambio de 5079. [Contrato y límites](F2_INSTANCIAS_RUNTIME.md).

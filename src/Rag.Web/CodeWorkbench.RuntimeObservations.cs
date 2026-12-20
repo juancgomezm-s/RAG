@@ -11,7 +11,7 @@ internal sealed partial class CodeWorkbench
         ids.UnionWith(_workspace.AblGraphs().Where(m=>m.Current&&m.Result.SnapshotId==snapshotId&&m.Result.Generation==generation&&m.Result.ProfileId==report.ProfileId)
             .SelectMany(m=>m.Result.Edges).Where(e=>e.Kind==AblReferenceKind.RunExternal).Select(e=>e.EvidenceId));
         var evidence=_workspace.Evidence().Where(e=>ids.Contains(e.Id)&&!e.Obsolete&&e.ProfileId==report.ProfileId&&e.Generation==generation).ToList();
-        return report with{Runs=report.Runs.Select(run=>run with{Calls=run.Calls.Select(call=>
+        var result=report with{Runs=report.Runs.Select(run=>run with{Calls=run.Calls.Select(call=>
         {
             if(call.SourceAnchorState is not null && call.OriginalCallerLine is null)return call with{StaticCallEvidenceId=null};
             var originalLine=call.SourceAnchorState is null?call.CallerLine:call.OriginalCallerLine;
@@ -20,5 +20,7 @@ internal sealed partial class CodeWorkbench
                 &&source.Take((int)e.Location.ByteOffset).Count(b=>b==10)+1==originalLine).Select(e=>e.Id).Distinct().Take(2).ToList();
             return call with{StaticCallEvidenceId=matches.Count==1?matches[0]:null};
         }).ToList()}).ToList()};
+        _=LineageScope(snapshotId,generation,configuration);
+        return result;
     }
 }
