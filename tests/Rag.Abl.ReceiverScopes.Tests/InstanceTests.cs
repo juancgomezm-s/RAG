@@ -8,7 +8,7 @@ static class InstanceTests
 {
     static string Sha(byte[] bytes)=>Convert.ToHexStringLower(SHA256.HashData(bytes));
     static AblQueryArtifact Artifact(string root,string path)=>new(path,Sha(File.ReadAllBytes(Path.Combine(root,path))));
-    internal static void Run(string root,string native,string replay)
+    internal static void Run(string root,string native,string replay,bool schema=false,bool callbacks=false)
     {
         if(Directory.Exists(root))throw new Exception("Fresh output required");Directory.CreateDirectory(root);
         var checks=new List<object>();void Check(string name,bool pass){checks.Add(new{name,pass});File.WriteAllText(Path.Combine(root,"checks.json"),Wire.Encode(checks));if(!pass)throw new Exception(name);}
@@ -29,14 +29,15 @@ static class InstanceTests
         var site=new AblInstanceSite(caller,target,"fetchOrder","hSourceProc",line,sources.Single(s=>s.Path==caller).OriginalLines[line-1],Debug(originalLines[line-1]),
             Debug(originalLines.Single(l=>l.TrimStart().StartsWith("RUN OrderSource.p PERSISTENT SET",StringComparison.Ordinal))),Artifact(native,"capture/"+caller+".debug"),Artifact(native,"capture/"+caller+".pre"));
         var receipt=JsonNode.Parse(File.ReadAllText(Path.Combine(native,"receipt.json")))!;
-        var sessions=new List<AblInstanceSession>();foreach(var process in receipt["processes"]!.AsArray().Where(x=>x!["label"]!.GetValue<string>() is not ("copy" or "compile"))){
+        var sessions=new List<AblInstanceSession>();foreach(var process in receipt["processes"]!.AsArray().Where(x=>x!["label"]!.GetValue<string>() is not ("copy" or "compile")&&!x!["label"]!.GetValue<string>().StartsWith("schema",StringComparison.Ordinal))){
             var id=process!["label"]!.GetValue<string>();var trace=Artifact(native,"capture/"+id+".trace.log");var bytes=File.ReadAllBytes(Path.Combine(native,trace.File));var first=Encoding.UTF8.GetString(bytes).Split('\n')[0];
             sessions.Add(new(id,process["pid"]!.GetValue<int>(),int.Parse(Regex.Match(first,@"T-(\d+)").Groups[1].Value),AblQueryObservations.ExecutionKey(bytes),trace,Artifact(native,"capture/markers-"+id+".txt")));
         }
         var dossier=w.ReadRuleIngestion(launch["dossierId"]!.GetValue<string>());
-        var packet=new AblInstancePacket(AblInstanceObservations.Version,snapshot.Id,generation,snapshot.Profile.Fingerprint,Artifact(native,"receipt.json"),Artifact(native,"hashes.json"),sources,site,sessions)
+        var nativeCallbackCount=callbacks?sessions.Sum(s=>File.ReadAllLines(Path.Combine(native,s.Trace.File)).Count(l=>Regex.IsMatch(l,@"4GLTRACE\s+Run postOlineFill PERSIST \[fetchOrder - OrderSource.p @ -1\]$",RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100)))):0;
+        var packet=new AblInstancePacket(callbacks?AblInstanceObservations.CallbackVersion:schema?AblInstanceObservations.SchemaVersion:AblInstanceObservations.Version,snapshot.Id,generation,snapshot.Profile.Fingerprint,Artifact(native,"receipt.json"),Artifact(native,"hashes.json"),sources,site,sessions)
             {DossierId=dossier.Id,DossierSealSha256=Wire.Hash(Wire.Encode(dossier))};
-        var file=Path.Combine(native,"runtime-instance-linked.json");if(File.Exists(file)&&File.ReadAllText(file)!=Wire.Encode(packet))throw new Exception("Different packet already exists");if(!File.Exists(file))File.WriteAllText(file,Wire.Encode(packet));
+        var file=Path.Combine(native,callbacks?"runtime-callback-linked.json":schema?"runtime-schema-linked.json":"runtime-instance-linked.json");if(File.Exists(file)&&File.ReadAllText(file)!=Wire.Encode(packet))throw new Exception("Different packet already exists");if(!File.Exists(file))File.WriteAllText(file,Wire.Encode(packet));
         AblRuntimeReport Read(string path,string? id="normal")=>AblRuntimeObservations.Read(path,snapshot,generation,id,w);
         var all=new List<AblRuntimeReport>();foreach(var session in sessions){var report=Read(file,session.Id);all.Add(report);File.WriteAllText(Path.Combine(root,session.Id+".json"),Wire.Encode(report));
             Check(session.Id+"-product-import",report.Runs.Count==1&&report.Runs[0].Id==session.Id);}
@@ -79,11 +80,11 @@ static class InstanceTests
         Reject("foreign-execution",p=>p with{Sessions=p.Sessions.Select(s=>s.Id=="normal"?s with{ExecutionId=new string('a',64)}:s).ToList()});
         Reject("trace-tamper",p=>p with{Sessions=p.Sessions.Select(s=>s.Id=="normal"?s with{Trace=s.Trace with{Sha256=new string('0',64)}}:s).ToList()});
         Reject("cross-capture",p=>p with{Sessions=p.Sessions.Select(s=>s.Id=="normal"?s with{Trace=p.Sessions.Single(t=>t.Id=="second").Trace}:s).ToList()});
-        Reject("missing-original-anchor",p=>p with{Site=p.Site with{OriginalLine=1}});Reject("wrong-expanded-line",p=>p with{Site=p.Site with{NativeLine=54}});
+        Reject("missing-original-anchor",p=>p with{Site=p.Site with{OriginalLine=1}});Reject("wrong-expanded-line",p=>p with{Site=p.Site with{NativeLine=p.Site.NativeLine+1}});
         Reject("projection-changed",p=>p with{Sources=p.Sources.Select(s=>s.Path==caller?s with{OriginalLines=s.OriginalLines.Select(n=>n+1).ToList()}:s).ToList()});
         Reject("path-escape",p=>p with{Receipt=p.Receipt with{File="../receipt.json"}});Reject("wrong-receipt",p=>p with{Receipt=p.Hashes});
         // Adversarial derivatives are explicitly synthetic integrity tests, never native captures.
-        void TraceCase(string name,Func<string,string> transform,bool reject=true,bool changeRows=false){
+        void TraceCase(string name,Func<string,string> transform,bool reject=true,bool changeRows=false,Action<string>? artifacts=null){
             var dir=Path.Combine(root,"synthetic-tamper",name);Directory.CreateDirectory(dir);
             var hashes=JsonNode.Parse(File.ReadAllText(Path.Combine(native,"hashes.json")))!.AsArray();
             foreach(var h in hashes){var relative=h!["file"]!.GetValue<string>();var dest=Path.Combine(dir,relative);Directory.CreateDirectory(Path.GetDirectoryName(dest)!);File.Copy(Path.Combine(native,relative),dest);
@@ -92,6 +93,7 @@ static class InstanceTests
             var proof=Wire.Decode<JsonNode>(File.ReadAllText(Path.Combine(native,"receipt.json")));proof["root"]=dir;
             foreach(var process in proof["processes"]!.AsArray()) {var argv=process!["arguments"]!.AsArray();for(int i=0;i<argv.Count;i++)argv[i]=argv[i]!.GetValue<string>().Replace(native,dir,StringComparison.Ordinal);}
             File.WriteAllText(Path.Combine(dir,"receipt.json"),Wire.Encode(proof));
+            artifacts?.Invoke(dir);
             foreach(var h in hashes){var relative=h!["file"]!.GetValue<string>();h["sha256"]=Artifact(dir,relative).Sha256;}File.WriteAllText(Path.Combine(dir,"hashes.json"),hashes.ToJsonString());
             var altered=packet with{Receipt=Artifact(dir,"receipt.json"),Hashes=Artifact(dir,"hashes.json"),Sessions=packet.Sessions.Select(s=>s with{Trace=Artifact(dir,s.Trace.File),Markers=Artifact(dir,s.Markers.File),ExecutionId=AblQueryObservations.ExecutionKey(File.ReadAllBytes(Path.Combine(dir,s.Trace.File)))}).ToList()};
             var manifest=Path.Combine(dir,"packet.json");File.WriteAllText(manifest,Wire.Encode(altered));bool rejected=false;AblRuntimeReport? report=null;try{report=Read(manifest);}catch(InvalidOperationException){rejected=true;}
@@ -107,9 +109,44 @@ static class InstanceTests
         TraceCase("entry-foreign-dataset",t=>Regex.Replace(t,@"(RAGOBS\|enter\|\d+\|\d+\|)\d+", "${1}999999"));
         TraceCase("stage-order-inverted",t=>{var lines=t.Split('\n');int a=Array.FindIndex(lines,l=>l.Contains("RAGOBS|before|",StringComparison.Ordinal)),b=Array.FindIndex(lines,l=>l.Contains("RAGOBS|enter|",StringComparison.Ordinal));(lines[a],lines[b])=(lines[b],lines[a]);return string.Join('\n',lines);});
         TraceCase("pid-in-one-event",t=>Regex.Replace(t,@"P-\d+(.*RAGOBS\s+RAGOBS\|enter)","P-999999$1"));
-        TraceCase("native-call-anchor-mismatch",t=>t.Replace("[fetchOrder - OrderEntity.p @ 53]","[fetchOrder - OrderEntity.p @ 54]",StringComparison.Ordinal));
+        TraceCase("native-call-anchor-mismatch",t=>t.Replace("[fetchOrder - OrderEntity.p @ "+site.NativeLine+"]","[fetchOrder - OrderEntity.p @ "+(site.NativeLine+1)+"]",StringComparison.Ordinal));
         TraceCase("unknown-probe-after-success-is-incomplete",t=>{var probe=t.Split('\n').Single(l=>l.Contains("RAGOBS|after|",StringComparison.Ordinal));return t.Replace(probe,probe+"\n"+Regex.Replace(probe,@"RAGOBS\|after\|.*$","?"),StringComparison.Ordinal);});
         TraceCase("totals-and-rows-are-not-identity-input",t=>t,false,true);
+        if(!schema){
+            var legacy=JsonNode.Parse(Wire.Encode(normal.Calls.Single().Instance))!.AsObject();
+            Check("v1-wire-contract-has-no-unrequested-schema-or-callback-members",!legacy.ContainsKey("callbacks")&&!legacy["dataset"]!.AsObject().ContainsKey("schema"));
+        }
+        if(schema){
+            var definitions=all.SelectMany(r=>r.Runs).SelectMany(r=>r.Calls).Select(c=>c.Instance!.Dataset!.Schema!).ToList();
+            Check("all-eight-bound-to-native-signature-and-pinned-declarations",definitions.Count==8&&definitions.All(d=>d.State=="CompatibleNativeCompiledSchema"&&d.Declarations.Count==2&&d.Stages.Count==3));
+            Check("all-maps-bound-to-current-buffer-not-table-name-alone",definitions.All(d=>d.SourceMaps.Count==3&&d.SourceMaps.Select(m=>m.BufferInstance).Distinct().Count()==3));
+            Check("default-ExtendedPrice-with-unknown-attached-pairlist",definitions.All(d=>d.SourceMaps.Single(m=>m.Buffer=="ttOline") is {AttachedPairlistState:"Unknown; default complete map remains usable"} m&&m.Pairs.Any(p=>p.Field=="ExtendedPrice"&&p.SourceTable=="OrderLine"&&p.SourceField=="ExtendedPrice"&&p.Mapping=="CompleteMapDefault")));
+            Check("explicit-customer-name-map",definitions.All(d=>d.SourceMaps.Single(m=>m.Buffer=="ttOrder").Pairs.Any(p=>p.Field=="CustName"&&p.SourceTable=="Customer"&&p.SourceField=="Name"&&p.Mapping=="ExplicitPairlist")));
+            Check("distractor-item-buffer-not-ExtendedPrice",definitions.All(d=>!d.SourceMaps.Single(m=>m.Buffer=="ttItem").Pairs.Any(p=>p.Field=="ExtendedPrice")));
+            var control=File.ReadAllBytes(Path.Combine(native,"capture/control-integer.xsd"));
+            Check("native-same-shape-compares-compatible",AblDatasetSchemaObservations.Compatible(control,control));
+            Check("native-same-names-different-type-incompatible",!AblDatasetSchemaObservations.Compatible(control,File.ReadAllBytes(Path.Combine(native,"capture/control-character.xsd"))));
+            Check("native-same-names-different-extent-incompatible",!AblDatasetSchemaObservations.Compatible(control,File.ReadAllBytes(Path.Combine(native,"capture/control-extent.xsd"))));
+            Reject("v2-cannot-downgrade-into-v1",p=>p with{Version=AblInstanceObservations.Version});
+            TraceCase("shape-event-missing",t=>string.Join('\n',t.Split('\n').Where(l=>!l.Contains("RAGSHAPE|callee|",StringComparison.Ordinal))));
+            TraceCase("shape-foreign-owner",t=>Regex.Replace(t,@"(RAGSHAPE\|callee\|)\d+","${1}99999"));
+            TraceCase("shape-capture-crossed-session",t=>t,artifacts:dir=>{var f=Directory.GetFiles(Path.Combine(dir,"capture"),"shape-normal-callee-*.txt").Single();File.WriteAllText(f,File.ReadAllText(f).Replace("SESSION|normal","SESSION|second",StringComparison.Ordinal));});
+            TraceCase("distractor-buffer-map-rejected",t=>t,artifacts:dir=>{var f=Directory.GetFiles(Path.Combine(dir,"capture"),"shape-normal-callee-*.txt").Single();var ls=File.ReadAllLines(f);int a=Array.FindIndex(ls,l=>l.StartsWith("MAP|2|",StringComparison.Ordinal)),b=Array.FindIndex(ls,l=>l.StartsWith("MAP|3|",StringComparison.Ordinal));ls[a]="MAP|2|"+ls[b][6..];File.WriteAllLines(f,ls);});
+            TraceCase("foreign-schema-rejected-even-after-repin",t=>t,artifacts:dir=>{var f=Directory.GetFiles(Path.Combine(dir,"capture"),"shape-normal-callee-*.xsd").Single();File.Copy(Path.Combine(dir,"capture/control-character.xsd"),f,true);});
+        }
+        if(callbacks){
+            Check("observed-accumulators-match-independent-native-entries-not-registration",nativeCallbackCount>0&&all.All(r=>r.Dossier!.ObservedAccumulators==nativeCallbackCount)&&all.SelectMany(r=>r.Runs).SelectMany(r=>r.Calls).Sum(c=>c.Instance!.Callbacks!.Count)==nativeCallbackCount);
+            Check("repeated-parent-not-assumed-callback-execution",all.Single(r=>r.SelectedRunId=="instances").Runs.Single().Calls[2].Instance!.Callbacks is {Count:0});
+            var cb=normal.Calls.Single().Instance!.Callbacks!.Single();
+            Check("six-terms-with-source-body-no-invented-invocation-line",cb.Terms==6&&cb.NativeCallerLine==-1&&cb.OriginalInvocationLine is null&&cb.Body.Quote.Contains("dTotal = dTotal + ttOline.ExtendedPrice",StringComparison.Ordinal));
+            Check("frozen-oracle-commitment-not-input",cb.TotalCommitment==Wire.Hash("4402.02")&&all.Single(r=>r.SelectedRunId=="second").Runs.Single().Calls.Single().Instance!.Callbacks!.Single().TotalCommitment==Wire.Hash("2812.98"));
+            Check("absent-order-no-callback-not-zero-proof",all.Single(r=>r.SelectedRunId=="absent").Runs.Single().Calls.Single().Instance!.Callbacks is {Count:0});
+            TraceCase("callback-term-from-other-parent",t=>t.Replace("RAGCB|term|1003|1002|1|1|1|","RAGCB|term|1003|1002|1|2|1|",StringComparison.Ordinal));
+            TraceCase("callback-effect-tamper",t=>t.Replace("RAGCB|effect|1003|1002|1|4402.02","RAGCB|effect|1003|1002|1|4402.03",StringComparison.Ordinal));
+            TraceCase("callback-missing-entry",t=>string.Join('\n',t.Split('\n').Where(l=>!l.Contains("RAGCB|enter|",StringComparison.Ordinal))));
+            TraceCase("callback-native-parent-wrong",t=>t.Replace("Run postOlineFill PERSIST [fetchOrder - OrderSource.p @ -1]","Run postOlineFill PERSIST [otherRoutine - OrderSource.p @ -1]",StringComparison.Ordinal));
+            TraceCase("callback-return-missing",t=>string.Join('\n',t.Split('\n').Where(l=>!l.Contains("Return from postOlineFill [OrderSource.p]",StringComparison.Ordinal))));
+        }
         Check("static-state-and-dossier-unchanged",Sha(File.ReadAllBytes(stateFile))==before);
         File.WriteAllText(Path.Combine(replay,"runtime-packet.json"),Wire.Encode(new{file}));
         var discovery=JsonNode.Parse(File.ReadAllText(Path.Combine(replay,"discovery.json")))!;

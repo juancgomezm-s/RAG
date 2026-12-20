@@ -57,7 +57,7 @@ public static class AblRuntimeObservations
         if(manifestFile is null)return new(snapshot.Id,generation,snapshot.Profile.Fingerprint,"NotConfigured",true,runId,null,null,[],Scope);
         manifestFile=Paths.Full(manifestFile);var bytes=Read(manifestFile,65536);
         using var document=System.Text.Json.JsonDocument.Parse(bytes);
-        if(document.RootElement.TryGetProperty("version",out var instanceVersion)&&instanceVersion.GetString()==AblInstanceObservations.Version)
+        if(document.RootElement.TryGetProperty("version",out var instanceVersion)&&instanceVersion.GetString() is AblInstanceObservations.Version or AblInstanceObservations.SchemaVersion or AblInstanceObservations.CallbackVersion)
             return AblInstanceObservations.Read(manifestFile,bytes,snapshot,generation,runId,context);
         if(document.RootElement.TryGetProperty("version",out var laboratoryVersion)&&laboratoryVersion.GetString()==AblLaboratoryRuns.Version)
             return AblLaboratoryRuns.Read(manifestFile,bytes,snapshot,generation,runId);

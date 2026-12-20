@@ -21,13 +21,23 @@ public sealed record AblInstancePacket(string Version, string SnapshotId, long G
 }
 public sealed record AblRuntimeDossierLink(string DossierId, string DossierSealSha256, string ReportSha256,
     string CheckpointId, int StaticCompletedStages, int LaboratoryDispatches, int LaboratoryDatasetReferences,
-    string SemanticState);
+    string SemanticState)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? CompatibleNativeSchemas {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? EffectiveBufferMaps {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? ObservedAccumulators {get;init;}
+}
 public sealed record AblInstanceStage(string Kind, int TraceLine, long Utf8Offset, int Utf8Length, string Sha256);
 public sealed record AblInstanceProof(string ExecutionId, string OwnerInstance, string ReceiverInstance,
     string CreationOwnerInstance, string ReceiverDeclarationId, string DatasetInstance, string DatasetObservation,
     List<AblInstanceStage> Stages)
 {
     public AblObservedDataset? Dataset {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<AblObservedCallback>? Callbacks {get;init;}
 }
 
 // Separate from zero-database v1/v2 and the older external-RUN laboratory contract.
@@ -35,6 +45,8 @@ public sealed record AblInstanceProof(string ExecutionId, string OwnerInstance, 
 public static class AblInstanceObservations
 {
     public const string Version = "abl-instance-laboratory/1";
+    public const string SchemaVersion = "abl-instance-laboratory/2";
+    public const string CallbackVersion = "abl-instance-laboratory/3";
     public const string Scope = "Ejecución instrumentada de laboratorio OpenEdge 11.7, -RO -1 según recibo local. " +
         "Identidades efímeras sólo dentro de esta ejecución; no prueban identidad estática, orden general, reglas, lecturas, escrituras ni callbacks. " +
         "La proyección conserva las líneas originales y declara el derivado ejecutado con instrumentación y controles adicionales; no afirma equivalencia de programas. " +
@@ -70,7 +82,8 @@ public static class AblInstanceObservations
     internal static AblRuntimeReport Read(string file, byte[] bytes, Snapshot snapshot, long generation, string? runId, Workspace? workspace)
     {
         Need(workspace is not null); var folder = Path.GetDirectoryName(file)!; var p = Decode<AblInstancePacket>(bytes);
-        Need(p.Version == Version && p.SnapshotId == snapshot.Id && p.Generation == generation && p.ProfileId == snapshot.Profile.Fingerprint
+        var withCallbacks=p.Version==CallbackVersion;var withSchema=p.Version==SchemaVersion||withCallbacks;
+        Need((p.Version == Version || withSchema) && p.SnapshotId == snapshot.Id && p.Generation == generation && p.ProfileId == snapshot.Profile.Fingerprint
             && !snapshot.IsPartial && snapshot.Profile.LanguageVersion == "11.7" && snapshot.Profile.EncodingName == "iso-8859-1"
             && snapshot.Profile.ProPath is not null && snapshot.Profile.ProPath.SequenceEqual(new[]{"."}) && snapshot.Profile.Defines is {Count:0} && Hash(snapshot.Profile.SchemaVersion));
         Need(Hash(p.DossierId) && Hash(p.DossierSealSha256));
@@ -80,7 +93,7 @@ public static class AblInstanceObservations
         var discovery=workspace.ShowDiscovery(dossier.DiscoveryPlanId);
         Need(discovery.Current && discovery.Checkpoint is not null && discovery.Checkpoint.Id==dossier.CheckpointId);
         var receiptBytes = Artifact(folder, p.Receipt, 65536); var receipt = Decode<Receipt>(receiptBytes);
-        Need(receipt.Version == "prodataset-instrumented-lab/1" && receipt.Status == "Captured" && receipt.Instrumented && receipt.TestHooks
+        Need(receipt.Version == (withCallbacks?"prodataset-instrumented-lab/3":withSchema?"prodataset-instrumented-lab/2":"prodataset-instrumented-lab/1") && receipt.Status == "Captured" && receipt.Instrumented && receipt.TestHooks
             && receipt.Source == "installed Sports2000" && !receipt.Live5079Touched && !receipt.AcceptsF2 && receipt.FileVersion == "11.7.0.1388"
             && receipt.ExeSha256 == AblLaboratoryRuns.CompilerSha256 && Paths.Full(receipt.Root) == folder);
         var hashes = Decode<List<FileHash>>(Artifact(folder, p.Hashes, 65536));
@@ -120,8 +133,11 @@ public static class AblInstanceObservations
             && new[]{site.Routine,site.Receiver}.All(n => n is {Length: >0 and <=64} && n.All(c => char.IsAsciiLetterOrDigit(c) || c=='_')));
         foreach(var required in new[]{"capture/"+Path.ChangeExtension(site.Caller,"r"),"capture/"+Path.ChangeExtension(site.Target,"r"),"capture/qa-driver.r",
             "capture/"+site.Caller+".xref","capture/"+site.Target+".pre","capture/"+site.Target+".debug","capture/"+site.Target+".xref","capture/isolated.ini"})Need(pins.ContainsKey(required));
-        Need(Encoding.ASCII.GetString(Pinned(new("capture/compile.txt",pins["capture/compile.txt"]),16384)).Replace("\r","").TrimEnd('\n').Split('\n')
-            .SequenceEqual(new[]{site.Target+"|ERROR=no",site.Caller+"|ERROR=no","qa-driver.p|ERROR=no","COMPLETE=YES"}));
+        var compileLines=new List<string>{site.Target+"|ERROR=no",site.Caller+"|ERROR=no","qa-driver.p|ERROR=no"};
+        if(withSchema){compileLines.Add("qa-dataset-probe.p|ERROR=no");foreach(var required in new[]{"source/qa-dataset-probe.p","capture/qa-dataset-probe.r","capture/qa-dataset-probe.p.pre","capture/qa-dataset-probe.p.debug","capture/qa-dataset-probe.p.xref"})Need(pins.ContainsKey(required));
+            Need(pins["source/qa-dataset-probe.p"]=="e15386e36770553b7525d1b9ac67cf1f753d7bd3319ba6ad7edff1a5aa0bd01c");}
+        compileLines.Add("COMPLETE=YES");
+        Need(Encoding.ASCII.GetString(Pinned(new("capture/compile.txt",pins["capture/compile.txt"]),16384)).Replace("\r","").TrimEnd('\n').Split('\n').SequenceEqual(compileLines));
         var unit=workspace!.DynamicUnits().SingleOrDefault(u=>u.Current && u.Result.SnapshotId==snapshot.Id && u.Result.Generation==generation
             && u.Result.ProfileId==p.ProfileId && u.Result.UnitPath==site.Caller)?.Result;
         Need(unit is not null && unit.Analysis.ReceiverScopes is {RuntimeVerified:false});
@@ -155,7 +171,7 @@ public static class AblInstanceObservations
         Need(executed[site.Target].Count(l=>l.Trim()==Log("enter","SOURCE-PROCEDURE","THIS-PROCEDURE",dataset))==1);
         Need(p.Sessions is {Count: >0 and <=8} && p.Sessions.Select(s=>s.Id).Distinct().Count()==p.Sessions.Count
             && p.Sessions.Select(s=>s.ExecutionId).Distinct().Count()==p.Sessions.Count && (runId is null || p.Sessions.Any(s=>s.Id==runId)));
-        var result=new List<AblRuntimeSession>(); string? nativePropath=null;int dispatchCount=0,datasetCount=0;
+        var result=new List<AblRuntimeSession>(); string? nativePropath=null;int dispatchCount=0,datasetCount=0,schemaCount=0,mapCount=0,callbackCount=0;
         foreach(var session in p.Sessions)
         {
             Need(session.Id is {Length: >0 and <=32} && session.Id.All(char.IsAsciiLetterOrDigit) && session.ThreadId>0 && Hash(session.ExecutionId));
@@ -198,8 +214,13 @@ public static class AblInstanceObservations
                 var e=new Event(match.Groups["phase"].Value,match.Groups["owner"].Value,match.Groups["receiver"].Value,match.Groups["dataset"].Value,i);
                 Need(ulong.TryParse(e.Owner,out var ownerValue)&&ownerValue>0 && ulong.TryParse(e.Receiver,out var receiverValue)&&receiverValue>0
                     && (e.Dataset.Length==0 || ulong.TryParse(e.Dataset,out var datasetValue)&&datasetValue>0));
-                if(e.Phase=="created") { Need(pending is null && e.Dataset.Length==0 && i>=2 && creationPattern.IsMatch(bodies[i-2])
-                    && bodies[i-1]=="4GLTRACE       Return from Main Block ["+site.Target+"]" && !creation.ContainsKey(e.Receiver)); creation.Add(e.Receiver,(e,i-2,i-1)); }
+                if(e.Phase=="created") {
+                    int createdAt=i-2;
+                    if(withSchema){var candidates=Enumerable.Range(Math.Max(0,i-12),Math.Min(12,i)).Where(n=>creationPattern.IsMatch(bodies[n])).ToList();Need(candidates.Count>0);createdAt=candidates[^1];
+                        Need(bodies.Skip(createdAt+1).Take(i-createdAt-2).Count(b=>b.Contains("4GLTRACE       Run ",StringComparison.Ordinal))==1
+                            &&bodies[createdAt+1].Contains("Run qa-dataset-probe.p ",StringComparison.Ordinal));}
+                    Need(pending is null && e.Dataset.Length==0 && i>=2 && creationPattern.IsMatch(bodies[createdAt])
+                    && bodies[i-1]=="4GLTRACE       Return from Main Block ["+site.Target+"]" && !creation.ContainsKey(e.Receiver)); creation.Add(e.Receiver,(e,createdAt,i-1)); }
                 else if(e.Phase=="before") { Need(pending is null && e.Dataset.Length>0 && creation.ContainsKey(e.Receiver) && creation.Values.Any(c=>c.Event.Owner==e.Owner)
                     && i+2<bodies.Count && runPattern.IsMatch(bodies[i+1])); pending=e; dispatch=i+1; entry=-1; }
                 else if(e.Phase=="enter") { Need(pending is not null && i==dispatch+1 && entry<0 && e.Owner==pending.Owner && e.Receiver==pending.Receiver && e.Dataset==pending.Dataset); entry=i; }
@@ -225,17 +246,30 @@ public static class AblInstanceObservations
             }
             Need(pending is null && accepted.Count<=64 && bodies.Count(b=>runPattern.IsMatch(b))==accepted.Count);
             Need(!bodies.Any(b=>b.StartsWith("RAGOBS",StringComparison.Ordinal)&&b.Trim()=="RAGOBS         ?") || accepted.Count==0 && creation.Count==0);
-            var gaps=new List<string>{"StaticHandleIdentityUnknown","DatasetContractPending","SourceMapAndCallbacksPending"};
+            if(withSchema){for(int c=0;c<accepted.Count;c++){var observed=accepted[c];Need(observed.Instance?.Dataset is not null);
+                var schema=AblDatasetSchemaObservations.Read(observed,site,dataset,session.Id,trace,snapshot,workspace,unit.Analysis.ReceiverScopes!.IncludeMapId,pins,Pinned,
+                    value=>Wire.Hash(session.ExecutionId+"|"+session.Trace.Sha256+"|"+session.ProcessId+"|"+value));
+                accepted[c]=observed with{Instance=observed.Instance! with{Dataset=observed.Instance!.Dataset! with{Schema=schema}}};}}
+            if(withCallbacks){for(int c=0;c<accepted.Count;c++){var callbacks=AblCallbackObservations.Read(accepted[c],site,sourceContent[site.Target],Pinned(new("source/"+site.Target,pins["source/"+site.Target]),65536),trace,
+                    value=>Wire.Hash(session.ExecutionId+"|"+session.Trace.Sha256+"|"+session.ProcessId+"|"+value));
+                accepted[c]=accepted[c] with{Instance=accepted[c].Instance! with{Callbacks=callbacks}};}
+                Need(lines.Count(l=>l.Contains(" RAGCB ",StringComparison.Ordinal))==accepted.Sum(c=>c.Instance!.Callbacks!.Sum(b=>b.Terms+2)));}
+            else Need(!lines.Any(l=>l.Contains(" RAGCB ",StringComparison.Ordinal)));
+            var gaps=withSchema?new List<string>{"StaticHandleIdentityUnknown","StaticDatasetContractsStillPending","PhysicalReadWriteAttributionUnverified",withCallbacks?"EventTriggerMechanismUnverified":"CallbacksNotAdmitted"}
+                :new List<string>{"StaticHandleIdentityUnknown","DatasetContractPending","SourceMapAndCallbacksPending"};
             if(accepted.Count==0)gaps.Add("NoCompletedInstrumentedDispatch; no equivale a cero filas ni a ausencia de llamadas");
             dispatchCount+=accepted.Count;datasetCount+=accepted.Count(c=>c.Instance?.Dataset is not null);
+            schemaCount+=accepted.Count(c=>c.Instance?.Dataset?.Schema?.State=="CompatibleNativeCompiledSchema");mapCount+=accepted.Sum(c=>c.Instance?.Dataset?.Schema?.SourceMaps.Count??0);
+            callbackCount+=accepted.Sum(c=>c.Instance?.Callbacks?.Count??0);
             result.Add(new(session.Id,session.ProcessId,accepted.Count>0?"ObservedInstrumentedDispatch":"NoObservedDispatch",runId is null?[]:accepted,gaps));
         }
         // Recheck sources after artifact validation; caller revalidates authorization/configuration too.
         foreach(var source in p.Sources) _=Artifact(snapshot.Root,new(source.Path,inventory[source.Path].Sha256!),65536);
         Need(workspace.DynamicUnits().Any(u=>u.Current && u.Result.Id==unit.Id));
         Need(Wire.Hash(Wire.Encode(workspace.ReadRuleIngestion(dossier.Id)))==p.DossierSealSha256);
-        return new(snapshot.Id,generation,p.ProfileId,"Available",true,runId,"11.7",Wire.Hash(nativePropath!),runId is null?result:result.Where(r=>r.Id==runId).ToList(),Scope)
+        return new(snapshot.Id,generation,p.ProfileId,"Available",true,runId,"11.7",Wire.Hash(nativePropath!),runId is null?result:result.Where(r=>r.Id==runId).ToList(),Scope+(withSchema?" La extensión contrasta firma compilada y mapa efectivo por separado; no atribuye lecturas físicas." : "")+(withCallbacks?" La acumulación temporal se admite sólo con entrada/términos/efecto/retorno dentro del padre; no por registro." : ""))
             {LaboratoryReceiptSha256=Sha(receiptBytes),Dossier=new(dossier.Id,p.DossierSealSha256!,dossier.ReportSha256!,dossier.CheckpointId!,discovery.Checkpoint!.CompletedStages,
-                dispatchCount,datasetCount,"Static report unchanged; no automatic traversal, callback or rule closure")};
+                dispatchCount,datasetCount,"Static report unchanged; no automatic traversal, callback or rule closure")
+                {CompatibleNativeSchemas=withSchema?schemaCount:null,EffectiveBufferMaps=withSchema?mapCount:null,ObservedAccumulators=withCallbacks?callbackCount:null}};
     }
 }

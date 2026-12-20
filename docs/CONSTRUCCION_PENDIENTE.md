@@ -212,3 +212,15 @@ posición/modo de la forma soportada y la diferencia exterior observada con form
 BY-VALUE. Shape/compatibilidad estática, mapa efectivo de DATA-SOURCE, callbacks,
 FILL y acumulación siguen como gates separados. No implica aceptación F2 ni
 cambio de 5079. [Contrato y límites](F2_INSTANCIAS_RUNTIME.md).
+
+### F2: esquema/mapa efectivo y acumulación de laboratorio
+
+Los contratos runtime /2 y /3 enlazan firma compilada antes del alias, esquema del
+argumento/callee, declaraciones físicas y catálogo fijado; separan identidad de
+compatibilidad y de lectura. Mapa por buffer con default/pares explícitos y una
+rutina acumuladora temporal observada por padre/términos/retorno; registro no se
+cuenta como ejecución. 4 etapas estáticas y 4 contratos Pending no se reescriben;
+8 llamadas añaden 8 comparaciones de esquema, 24 mapas y 6 acumulaciones del caso.
+Quedan equivalencia de declaraciones distintas/arrays, firmas generales,
+atribución física y otros operadores/dispatch; no aceptación F2 ni PASOE.
+[Alcance y reproducción](F2_DATASET_MAPA_CALLBACK.md).

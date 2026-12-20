@@ -11,6 +11,8 @@ public sealed record AblObservedDataset(string State, int Position, string Actua
 {
     public string? OuterMarkerSha256 {get;init;}
     public string? OuterDriverSha256 {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public AblDatasetSchemaProof? Schema {get;init;}
 }
 
 internal static class AblObservedDatasets

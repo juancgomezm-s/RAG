@@ -87,3 +87,9 @@ The narrow DATASET reference observation cites actual and formal source; shape
 and static contracts remain pending. See [the supported contract](../../docs/F2_INSTANCIAS_RUNTIME.md).
 The preceding description of unimported native evidence describes the earlier
 scope-only cut, preserved for historical reports. No 5079 or Ollama operations.
+
+Schema/map capture is explicit with `Invoke-ProDataSet.ps1 -SchemaMap` and mode
+`instances-schema NEW_OUTPUT NATIVE_CAPTURE FRESH_PUBLIC_REPLAY`. Add `-Callbacks`
+and use `instances-callback` for the closed temporary-accumulator subset.
+Default invocation is unchanged /1; /2 and /3 cannot be downgraded into it.
+See [native schema/map/callback limits](../../docs/F2_DATASET_MAPA_CALLBACK.md).

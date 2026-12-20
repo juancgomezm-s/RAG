@@ -1,5 +1,6 @@
-param([Parameter(Mandatory=$true)][string]$InstallationRoot,[Parameter(Mandatory=$true)][string]$RecordRoot,[Parameter(Mandatory=$true)][string]$OutputDirectory)
+param([Parameter(Mandatory=$true)][string]$InstallationRoot,[Parameter(Mandatory=$true)][string]$RecordRoot,[Parameter(Mandatory=$true)][string]$OutputDirectory,[switch]$SchemaMap,[switch]$Callbacks)
 $ErrorActionPreference='Stop'
+if($Callbacks -and -not $SchemaMap){throw 'Callbacks require explicit schema/map capture'}
 $root=[IO.Path]::GetFullPath($OutputDirectory);$record=[IO.Path]::GetFullPath($RecordRoot);$dlc=[IO.Path]::GetFullPath($InstallationRoot)
 if(-not [IO.Path]::IsPathFullyQualified($OutputDirectory) -or $root.StartsWith('\\') -or (Test-Path -LiteralPath $root)){throw 'Fresh absolute local QA output required'}
 $exe=Join-Path $dlc 'bin\_progres.exe';$dbutil=Join-Path $dlc 'bin\_dbutil.exe'
@@ -42,6 +43,31 @@ $data=Replace-One $data '  DEFINE INPUT-OUTPUT PARAMETER DATASET    FOR dsOrder.
   LOG-MANAGER:WRITE-MESSAGE("RAGOBS|enter|" + STRING(SOURCE-PROCEDURE) + "|" + STRING(THIS-PROCEDURE) + "|" + STRING(DATASET dsOrder:HANDLE),"RAGOBS").
 '@
 Source 'OrderSource.p' $data
+if($SchemaMap){
+ $entity=Replace-One $entity 'DEFINE VARIABLE hDataSet' "DEFINE VARIABLE qaSequence AS INTEGER NO-UNDO.`nDEFINE VARIABLE qaSchemaHandle AS HANDLE NO-UNDO.`nDEFINE VARIABLE hDataSet"
+ $before='  LOG-MANAGER:WRITE-MESSAGE("RAGOBS|before|"'
+ $entity=Replace-One $entity $before ("  qaSequence = qaSequence + 1.`n  qaSchemaHandle = DATASET dsOrder:HANDLE.`n  RUN qa-dataset-probe.p(INPUT qaSchemaHandle, INPUT ~qcaller~q, INPUT THIS-PROCEDURE, INPUT qaSequence).`n".Replace('~q','"')+$before)
+ $data=Replace-One $data 'DEFINE QUERY qOrder' "DEFINE VARIABLE qaSequence AS INTEGER NO-UNDO.`nDEFINE VARIABLE qaSchemaHandle AS HANDLE NO-UNDO.`nDEFINE QUERY qOrder"
+ $enter='  LOG-MANAGER:WRITE-MESSAGE("RAGOBS|enter|" + STRING(SOURCE-PROCEDURE) + "|" + STRING(THIS-PROCEDURE) + "|" + STRING(DATASET dsOrder:HANDLE),"RAGOBS").'
+ $data=Replace-One $data $enter ($enter+"`n  qaSequence = qaSequence + 1.`n  qaSchemaHandle = DATASET dsOrder:HANDLE.`n  RUN qa-dataset-probe.p(INPUT qaSchemaHandle, INPUT ~qcallee~q, INPUT THIS-PROCEDURE, INPUT qaSequence).".Replace('~q','"'))
+ $data=Replace-One $data 'PROCEDURE fetchOrder:' ("qaSequence = qaSequence + 1.`nqaSchemaHandle = DATASET dsOrder:HANDLE.`nRUN qa-dataset-probe.p(INPUT qaSchemaHandle, INPUT ~qdefinition~q, INPUT THIS-PROCEDURE, INPUT qaSequence).`n`nPROCEDURE fetchOrder:".Replace('~q','"'))
+ if($Callbacks){
+  $data=Replace-One $data '  FOR EACH ttOline WHERE ttOline.OrderNum = ttOrder.OrderNum:' @'
+  LOG-MANAGER:WRITE-MESSAGE("RAGCB|enter|" + STRING(THIS-PROCEDURE) + "|" + STRING(DATASET dsOrder:HANDLE) + "|" + STRING(ttOrder.OrderNum),"RAGCB").
+  FOR EACH ttOline WHERE ttOline.OrderNum = ttOrder.OrderNum:
+'@
+  $data=Replace-One $data '    dTotal = dTotal + ttOline.ExtendedPrice.' @'
+    dTotal = dTotal + ttOline.ExtendedPrice.
+    LOG-MANAGER:WRITE-MESSAGE("RAGCB|term|" + STRING(THIS-PROCEDURE) + "|" + STRING(DATASET dsOrder:HANDLE) + "|" + STRING(ttOrder.OrderNum) + "|" + STRING(ttOline.OrderNum) + "|" + STRING(ttOline.LineNum) + "|" + STRING(ttOline.ExtendedPrice) + "|" + STRING(dTotal),"RAGCB").
+'@
+  $data=Replace-One $data '  ttOrder.OrderTotal = dTotal.' @'
+  ttOrder.OrderTotal = dTotal.
+  LOG-MANAGER:WRITE-MESSAGE("RAGCB|effect|" + STRING(THIS-PROCEDURE) + "|" + STRING(DATASET dsOrder:HANDLE) + "|" + STRING(ttOrder.OrderNum) + "|" + STRING(ttOrder.OrderTotal),"RAGCB").
+'@
+ }
+ Source 'OrderEntity.p' $entity;Source 'OrderSource.p' $data
+ Source 'qa-dataset-probe.p' ([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'dataset-probe.p')))
+}
 Source 'qa-driver.p' @'
 {dsOrderTT.i}
 {dsOrder.i}
@@ -103,9 +129,26 @@ END.
 PUT UNFORMATTED "COMPLETE=YES" SKIP.
 OUTPUT CLOSE. QUIT.
 '@
+if($SchemaMap){$compile=[IO.File]::ReadAllText((Join-Path $source 'qa-compile.p'));$compile=$compile.Replace('1 TO 3:','1 TO 4:').Replace('OrderSource.p,OrderEntity.p,qa-driver.p','OrderSource.p,OrderEntity.p,qa-driver.p,qa-dataset-probe.p');Source 'qa-compile.p' $compile}
+if($SchemaMap){foreach($variant in @('integer','character','extent')){
+ $type=if($variant -eq 'character'){'CHARACTER'}elseif($variant -eq 'extent'){'INTEGER EXTENT 2'}else{'INTEGER'}
+ $program=@'
+/* Own native negative control: same names, different type/extent; no rows. */
+DEFINE TEMP-TABLE sample NO-UNDO FIELD Code AS FIELD_TYPE.
+DEFINE DATASET dsSample FOR sample.
+DEFINE VARIABLE ok AS LOGICAL NO-UNDO.
+ok = DATASET dsSample:WRITE-XMLSCHEMA("FILE","control-VARIANT.xsd",FALSE,"UTF-8").
+OUTPUT TO "control-VARIANT.txt".
+PUT UNFORMATTED "SCHEMA=" ok SKIP "NUM-DBS=" NUM-DBS SKIP "COMPLETE=YES" SKIP.
+OUTPUT CLOSE. QUIT.
+'@
+ Source ('qa-schema-'+$variant+'.p') ($program.Replace('FIELD_TYPE',$type).Replace('VARIANT',$variant))
+}}
 $pf=Join-Path $capture 'isolated.pf';$ini=Join-Path $capture 'isolated.ini';[IO.File]::WriteAllText($pf,'-cpinternal ISO8859-1 -cpstream ISO8859-1 -cpcoll Basic -cpcase Basic',$ascii)
 $propath="$source,$capture,$dlc\tty,$dlc\tty\netlib.pl";$settings=@("DLC=$dlc","PROMSGS=$dlc\promsgs","PROCFG=$dlc\progress.cfg","PROSTARTUP=$pf","PROPATH=$propath");[IO.File]::WriteAllLines($ini,@('[Startup]')+$settings+@('[WinChar Startup]')+$settings,$ascii)
 $receipt=[ordered]@{version='prodataset-instrumented-lab/1';root=$root;source='installed Sports2000';instrumented=$true;testHooks=$true;oracleSha256=(Get-FileHash -LiteralPath $reference).Hash.ToLowerInvariant();exeSha256=(Get-FileHash -LiteralPath $exe).Hash.ToLowerInvariant();fileVersion=(Get-Item -LiteralPath $exe).VersionInfo.FileVersion;processes=@();live5079Touched=$false;acceptsF2=$false}
+if($SchemaMap){$receipt.version='prodataset-instrumented-lab/2'}
+if($Callbacks){$receipt.version='prodataset-instrumented-lab/3'}
 function Save {$receipt|ConvertTo-Json -Depth 10|Set-Content -LiteralPath (Join-Path $root 'receipt.json') -Encoding utf8}
 function Invoke-Owned([string]$label,[string]$binary,[string[]]$effective){
  $psi=[Diagnostics.ProcessStartInfo]::new($binary);$psi.WorkingDirectory=$capture;$psi.UseShellExecute=$false;$psi.CreateNoWindow=$true;$psi.WindowStyle='Hidden';$psi.RedirectStandardOutput=$true;$psi.RedirectStandardError=$true
@@ -120,6 +163,7 @@ try {
  $common=@('-b','-basekey','INI','-ininame',$ini,'-pf',$pf,'-T',(Join-Path $capture 'temp'),'-db',$db,'-ld','sports2000','-RO','-1')
  Invoke-Owned 'compile' $exe ($common+@('-p',(Join-Path $source 'qa-compile.p')))
  if((Get-Content -LiteralPath (Join-Path $capture 'compile.txt')) -notcontains 'COMPLETE=YES'){throw 'Native compile failed'}
+ if($SchemaMap){foreach($variant in @('integer','character','extent')){Invoke-Owned ('schema'+$variant) $exe ($common+@('-p',('qa-schema-'+$variant+'.p')));if((Get-Content -LiteralPath (Join-Path $capture ('control-'+$variant+'.txt'))) -notcontains 'SCHEMA=yes'){throw 'Schema control failed'}}}
  foreach($case in @('normal','second','absent','instances','reassign','noinit','copyrequest')){
   $order=switch($case){'second'{2};'absent'{99999999};default{1}}
   Invoke-Owned $case $exe ($common+@('-p','qa-driver.r','-param',($order.ToString()+','+$case),'-clientlog',(Join-Path $capture ($case+'.trace.log')),'-logginglevel','3','-logentrytypes','4GLTrace:3,4GLMessages'))
