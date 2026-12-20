@@ -12,7 +12,11 @@ public sealed record AblDynamicExpression(string Id, string Kind, string? Symbol
 public sealed record AblDynamicHint(string Id, string ValueExpressionId, string ReferenceName, string ReferenceKind, EvidenceLocation Location);
 public sealed record AblDynamicCall(string Id, string Kind, EvidenceLocation Location, string TargetExpressionId, string? ReceiverExpressionId, bool ContextUnknown);
 public sealed record AblDynamicDraft(bool Complete, int RemainingCalls, List<AblDynamicExpression> Expressions, List<AblDynamicHint> Hints,
-    List<AblDynamicCall> Calls, List<AblDiagnostic> Diagnostics, AblLimits TextLimits, AblDynamicLimits Limits);
+    List<AblDynamicCall> Calls, List<AblDiagnostic> Diagnostics, AblLimits TextLimits, AblDynamicLimits Limits)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public AblInstanceHandleFlow? InstanceHandleFlow {get;init;}
+}
 public sealed record AblDynamicResult(string Id, string TaskId, int Attempt, string SnapshotId, string ProfileId, long Generation,
     string UnitPath, string SourceSha256, string AdapterVersion, string ModuleResultId, string ModuleMapId, DateTimeOffset CreatedUtc,
     AblDynamicDraft Analysis, Dictionary<string, string> EvidenceByItem);

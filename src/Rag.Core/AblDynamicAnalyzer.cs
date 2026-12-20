@@ -5,9 +5,12 @@ namespace Rag.Core;
 
 public sealed class AblDynamicAnalyzer
 {
-    public const string Version = "abl-dynamic-origin/1";
-    internal const string ExtractKind = "abl.dynamic.v1";
-    internal const string MapKind = "abl.dynamic-map.v1";
+    public const string Version = "abl-dynamic-origin/2";
+    public const string LegacyVersion = "abl-dynamic-origin/1";
+    internal const string ExtractKind = "abl.dynamic.v2";
+    internal const string MapKind = "abl.dynamic-map.v2";
+    internal const string LegacyExtractKind = "abl.dynamic.v1";
+    internal const string LegacyMapKind = "abl.dynamic-map.v1";
     internal static bool Simple(string name) => name.Length is > 0 and <= 128 && (char.IsLetter(name[0]) || name[0] == '_')
         && name.All(c => char.IsLetterOrDigit(c) || c is '_' or '-');
     internal static (string? Name, string? Kind) Reference(Snapshot snapshot, IReadOnlySet<string> routineNames, string value)
@@ -20,16 +23,21 @@ public sealed class AblDynamicAnalyzer
         return Simple(value) && routineNames.Contains(value) ? (value, "Routine") : (null, null);
     }
     public AblDynamicDraft Analyze(Snapshot snapshot, InventoryEntry unit, AblStructureResult structure, AblValueResult values,
-        IReadOnlySet<string> routineNames, AblLimits? textLimits = null, AblDynamicLimits? limits = null, CancellationToken cancellation = default)
+        IReadOnlySet<string> routineNames, AblLimits? textLimits = null, AblDynamicLimits? limits = null, CancellationToken cancellation = default, string? adapterVersion = null)
     {
         textLimits ??= new(); limits ??= new(); textLimits.Validate(); limits.Validate();
         Wire.Require(structure.SnapshotId == snapshot.Id && structure.ProfileId == snapshot.Profile.Fingerprint && structure.UnitPath == unit.Path
             && structure.SourceSha256 == unit.Sha256 && values.SnapshotId == snapshot.Id && values.UnitPath == unit.Path && structure.Analysis.Complete && values.Analysis.Complete,
             "Entradas de dinámica parciales/de otra revisión.");
-        Worker? worker = null;
+        adapterVersion ??= Version;
+        Wire.Require(adapterVersion is Version or LegacyVersion, "Version de dinamica no soportada.");
+        Worker? worker = null; IReadOnlyList<T>? sourceTokens = null; Func<int,int,EvidenceLocation>? sourceLocate = null;
         var lexical = new AblAnalyzer().AnalyzeWithTokens(snapshot, unit, textLimits, cancellation,
-            (tokens, locate, complete) => { worker = new(snapshot, structure, values, routineNames, tokens, locate, limits, cancellation); worker.Run(complete); });
-        return worker is null ? new(false, 0, [], [], [], lexical.Diagnostics, textLimits, limits) : worker.Result(lexical);
+            (tokens, locate, complete) => { worker = new(snapshot, structure, values, routineNames, tokens, locate, limits, cancellation); worker.Run(complete);
+                if(complete) { sourceTokens=tokens; sourceLocate=locate; } });
+        AblDynamicDraft result=worker is null ? new(false, 0, [], [], [], lexical.Diagnostics, textLimits, limits) : worker.Result(lexical);
+        return adapterVersion == Version && result.Complete && sourceTokens is not null
+            ? result with { InstanceHandleFlow=AblInstanceHandleFlowAnalyzer.Analyze(snapshot,structure,result,sourceTokens,sourceLocate!,cancellation) } : result;
     }
     private sealed class Budget : Exception { }
     private sealed class Worker(Snapshot snapshot, AblStructureResult structure, AblValueResult values, IReadOnlySet<string> names,

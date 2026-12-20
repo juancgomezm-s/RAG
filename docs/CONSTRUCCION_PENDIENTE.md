@@ -179,3 +179,14 @@ entre rutinas, contrato/transferencia DATASET con vínculo verificable y despué
 callback/data-source/acumulación; no resolver por coincidencia de nombres.
 Contraste nativo propio sin BD y Edge documentados en [ProDataSet](F2_PRODATASET_PUBLICO.md).
 No confundir este origen estático con una etapa extra ni con aceptación F2.
+
+### F2: contexto condicionado en el núcleo, sin identidad de instancia
+
+`abl-dynamic-origin/2` conserva origen de creación entre rutinas por un recorrido
+local literal comprobable, con citas, sin promover dispatch ni contratos. El
+informe v1 permanece histórico. ProDataSet sigue en 4 etapas/Partial: hSourceProc
+carece de ámbito/preprocesador acreditado en esta capa y de orden local probado
+para su entrada externa. No se infiere ausencia de alias/reinicialización/escape.
+Siguiente requisito: mapeo físico de includes y entrada/instancia entre módulos;
+DATASET, callback y acumulación siguen separados. No es aceptación F2 ni cambio
+de 5079. [Alcance](F2_PRODATASET_PUBLICO.md).

@@ -36,6 +36,24 @@ internal static class AblDynamicGraph
                 if (expression.DeclarationId is not null) Link(Wire.Id(module.ValueResultId, expression.DeclarationId), "DynamicDeclarationOrigin");
                 if (expression.BaseExpressionId is not null) Link(Wire.Id(module.ValueResultId, expression.BaseExpressionId), "DynamicBaseExpressionOrigin");
             }
+            foreach(var fact in unit.Analysis.InstanceHandleFlow?.Facts ?? [])
+            {
+                var creation=Node(fact.Id+":creation");
+                nodes.Add(new(creation,"PersistentProcedureCreation",fact.ReferenceName,unit.UnitPath,unit.EvidenceByItem[fact.Id+":creation"]));
+                references[creation]=(fact.ReferenceName,"ProcedureCreation");
+                var declaration=Node(fact.Id+":declaration");
+                nodes.Add(new(declaration,"InstanceHandleDeclaration",null,unit.UnitPath,unit.EvidenceByItem[fact.Id+":declaration"]));
+                void FlowLink(string from,string to,string kind,string anchor) => links.Add(new(Wire.Id(unit.Id,fact.Id,from,to,kind),from,to,kind,"",anchor,unit.Id,NameTransfer:false));
+                FlowLink(declaration,creation,"InstanceHandleStorage",fact.Id+":creation");
+                var prior=creation;
+                for(var i=0;i<fact.InvocationPath.Count;i++)
+                {
+                    var local=fact.Id+":hop:"+i;var hop=Node(local);
+                    nodes.Add(new(hop,"ConditionalLocalInvocation",null,unit.UnitPath,unit.EvidenceByItem[local]));
+                    FlowLink(prior,hop,"ConditionalInstanceContext",local); prior=hop;
+                }
+                FlowLink(prior,Node(fact.ReceiverExpressionId),"PotentialInstanceHandleOrigin",fact.Id+":creation");
+            }
         }
         return new(nodes, links, references, modules.Cycles.SelectMany(c => c).ToHashSet(StringComparer.Ordinal));
     }
@@ -52,6 +70,7 @@ internal static class AblDynamicGraph
             if (seen.Count >= maxVisits) { truncated = true; reasons.Add("ORIGIN_VISITS_EXHAUSTED"); break; }
             seen.Add((next.Id, next.Eligible)); visited.Add(next.Id); var node = nodes[next.Id]; var pass = next.Eligible;
             if (node.Kind is "Constructed" or "Binary" or "Unary" or "Unknown" or "Opaque") { pass = false; reasons.Add("CONSTRUCTION_OR_EXPRESSION_NOT_EVALUATED"); }
+            if(node.Kind == "PersistentProcedureCreation") {pass=false;reasons.Add("PROCEDURE_INSTANCE_IDENTITY_UNVERIFIED");}
             if (context.CycleNodes.Contains(next.Id)) reasons.Add("POTENTIAL_GRAPH_CYCLE");
             var prior = incoming.GetValueOrDefault(next.Id) ?? [];
             if (context.References.TryGetValue(next.Id, out var reference)) origins.Add(new(next.Id, pass, reference.Name, reference.Kind, node.UnitPath, node.EvidenceId));
@@ -72,7 +91,9 @@ internal static class AblDynamicGraph
     {
         limits.Validate();
         if (units.Sum(u => (long)u.Analysis.Calls.Count) > limits.MaxCalls || units.Sum(u => (long)u.Analysis.Expressions.Count) > limits.MaxExpressions
-            || units.Sum(u => (long)u.Analysis.Hints.Count) > limits.MaxHints) throw new AblDynamicBudgetException("Presupuesto agregado de dinámica agotado.");
+            || units.Sum(u => (long)u.Analysis.Hints.Count) > limits.MaxHints
+            || units.Sum(u => (long)u.Analysis.Expressions.Count + (u.Analysis.InstanceHandleFlow?.Facts.Sum(f => (long)f.InvocationPath.Count+2) ?? 0)) > limits.MaxExpressions)
+            throw new AblDynamicBudgetException("Presupuesto agregado de dinámica agotado.");
         var context = ContextFor(state, units, modules); var resolutions = new List<AblDynamicResolution>(); var visits = 0; var candidateCount = 0;
         var moduleUnits = modules.UnitResultIds.Select(id => state.ModuleUnits[id]).ToList(); var moduleByPath = moduleUnits.ToDictionary(u => u.UnitPath, StringComparer.Ordinal);
         var routines = moduleUnits.SelectMany(u => state.StructureUnits[state.CallContracts[state.Values[u.ValueResultId].ContractResultId].StructureResultId]
@@ -93,6 +114,8 @@ internal static class AblDynamicGraph
             var candidates = new List<AblDynamicCandidate>(); var reasons = targetWalk.Reasons.Concat(receiverWalk?.Reasons ?? []).ToHashSet(StringComparer.Ordinal);
             reasons.Add("RUNTIME_PATHS_ORDER_AND_CONTEXT_UNKNOWN"); reasons.Add("DYNAMIC_PARAMETERS_NOT_CHECKED");
             if (call.ContextUnknown) reasons.Add("SOURCE_CONTEXT_UNKNOWN"); if (receiver is not null) reasons.Add("RECEIVER_DISPATCH_UNKNOWN");
+            if(receiver is not null && unit.Analysis.InstanceHandleFlow is { } flow)
+                foreach(var diagnostic in flow.Diagnostics) reasons.Add(diagnostic.Code);
             if (call.Kind == "UnsupportedDynamicRun") reasons.Add("CALL_FORM_UNKNOWN");
             foreach (var group in targetWalk.Origins.Where(o => call.Kind != "UnsupportedDynamicRun" && o.EligibleAsName && o.ReferenceName is not null).GroupBy(o => (o.ReferenceName!, o.ReferenceKind!)))
             {

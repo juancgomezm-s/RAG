@@ -43,6 +43,39 @@ public sealed partial class Workspace
         foreach (var call in draft.Calls) Wire.Require(call.Kind is "RunValue" or "RunValueHandle" or "RunHandle" or "DynamicFunction" or "UnsupportedDynamicRun"
             && Valid(call.Location) && expressions.ContainsKey(call.TargetExpressionId) && Contains(call.Location, expressions[call.TargetExpressionId].Location)
             && (call.ReceiverExpressionId is null || expressions.ContainsKey(call.ReceiverExpressionId) && Contains(call.Location, expressions[call.ReceiverExpressionId].Location)), "Llamada dinámica sin expresiones/rangos propios.");
+        if(draft.InstanceHandleFlow is { } flow)
+        {
+            Wire.Require(flow.Version==AblInstanceHandleFlowAnalyzer.Version && !flow.RuntimeVerified && flow.Steps is >=0 and <=257
+                && flow.Facts is not null && flow.Diagnostics is not null && flow.Facts.Count<=64
+                && (flow.ScanComplete || flow.Facts.Count==0 && flow.Diagnostics.Count>0),"Propagacion de handle sin frontera segura.");
+            foreach(var diagnostic in flow.Diagnostics) Wire.Require(diagnostic.Location is null || Valid(diagnostic.Location),"Diagnostico de handle fuera de bytes.");
+            foreach(var fact in flow.Facts)
+            {
+                var use=draft.Calls.SingleOrDefault(c=>c.Id==fact.CallId);
+                var creation=structure.Analysis.Calls.SingleOrDefault(c=>c.Id==fact.CreationCallId);
+                Wire.Require(structure.Analysis.LocalBindingSafe && snapshot.Profile.Unknowns().Count==0 && use is {Kind:"RunHandle"}
+                    && use.ReceiverExpressionId==fact.ReceiverExpressionId && expressions.TryGetValue(fact.ReceiverExpressionId,out var receiver)
+                    && receiver.DeclarationId==fact.DeclarationId && declarations.TryGetValue(fact.DeclarationId,out var decl)
+                    && decl.ScopeId==AblStructureAnalyzer.MainScope && decl.Location==fact.DeclarationLocation && decl.Kind==AblDeclarationKind.Variable
+                    && decl.TypeName?.Equals("HANDLE",StringComparison.OrdinalIgnoreCase)==true && decl.DetailsComplete
+                    && structure.Analysis.Declarations.Count(d=>d.Name.Equals(decl.Name,StringComparison.OrdinalIgnoreCase))==1
+                    && creation is {Kind:AblCallKind.Run,ScopeId:AblStructureAnalyzer.MainScope}
+                    && creation.Location==fact.CreationLocation && creation.Name==fact.ReferenceName
+                    && AblDynamicAnalyzer.Reference(snapshot,names,fact.ReferenceName).Kind=="File"
+                    && fact.InvocationPath is not null && fact.InvocationPath.Count<=8
+                    && fact.Id==Wire.Id(flow.Version,use.Id,creation.Id,Wire.Encode(fact.InvocationPath)),"Origen de handle sin declaracion, creacion o receptor propios.");
+                var scope=AblStructureAnalyzer.MainScope;var prior=fact.CreationLocation.ByteOffset;
+                foreach(var hop in fact.InvocationPath)
+                {
+                    var call=structure.Analysis.Calls.SingleOrDefault(c=>c.Id==hop.CallId);
+                    Wire.Require(call is {Kind:AblCallKind.Run,Binding:AblLocalBinding.UniqueLocalDefinition} && call.ScopeId==scope
+                        && call.RoutineId==hop.RoutineId && call.Location==hop.Location && Valid(hop.Location)
+                        && (scope!=AblStructureAnalyzer.MainScope || hop.Location.ByteOffset>prior),"Salto local sin recorrido sustentado.");
+                    scope=hop.RoutineId;
+                }
+                Wire.Require(expressions[fact.ReceiverExpressionId].ScopeId==scope,"Receptor fuera del recorrido local.");
+            }
+        }
         var items = DynamicItems(draft).ToList(); Wire.Require(items.Select(i => i.Id).Distinct().Count() == items.Count, "Evidencia dinámica duplicada.");
         Wire.Require(draft.Complete || draft.Diagnostics.Count > 0, "Dinámica parcial sin causa.");
         foreach (var diagnostic in draft.Diagnostics) Wire.Require(diagnostic.Location is null || Valid(diagnostic.Location), "Diagnóstico dinámico fuera de bytes.");
@@ -59,8 +92,10 @@ public sealed partial class WorkspaceStore
             Wire.Require(state.ModuleUnits.TryGetValue(result.ModuleResultId, out var module), "Dinámica sin módulo base."); Wire.Require(state.ModuleMaps.TryGetValue(result.ModuleMapId, out var map), "Dinámica sin mapa base.");
             var valueInput = state.Values[module.ValueResultId]; var callInput = state.CallContracts[valueInput.ContractResultId];
             var structure = state.StructureUnits[callInput.StructureResultId];
-            Wire.Require(task.Kind == AblDynamicAnalyzer.ExtractKind && task.SnapshotId == result.SnapshotId && task.ProfileId == result.ProfileId && task.Generation == result.Generation
-                && task.UnitPath == result.UnitPath && result.Attempt >= 1 && result.Attempt <= task.Attempts && result.AdapterVersion == AblDynamicAnalyzer.Version
+            var legacy=result.AdapterVersion==AblDynamicAnalyzer.LegacyVersion;
+            Wire.Require(task.Kind == (legacy?AblDynamicAnalyzer.LegacyExtractKind:AblDynamicAnalyzer.ExtractKind) && task.SnapshotId == result.SnapshotId && task.ProfileId == result.ProfileId && task.Generation == result.Generation
+                && task.UnitPath == result.UnitPath && result.Attempt >= 1 && result.Attempt <= task.Attempts && result.AdapterVersion is AblDynamicAnalyzer.Version or AblDynamicAnalyzer.LegacyVersion
+                && (!legacy || result.Analysis.InstanceHandleFlow is null)
                 && Workspace.DependencyIdentity(task, [module.TaskId, map.TaskId], structure.AdapterVersion == AblStructureAnalyzer.LegacyVersion, result.UnitPath)
                 && map.UnitResultIds.Contains(module.Id) && map.SnapshotId == result.SnapshotId && map.ProfileId == result.ProfileId && map.Generation == result.Generation
                 && module.UnitPath == result.UnitPath && module.SourceSha256 == result.SourceSha256 && module.Analysis.Complete, "Dinámica mezcla procedencia/intento/entradas parciales.");
@@ -86,13 +121,13 @@ public sealed partial class WorkspaceStore
             var contractMap = state.ContractMaps[valueMap.ContractMapId];
             var structureMap = state.StructureMaps[contractMap.StructureMapId];
             var expectedDependencies = map.UnitResultIds.Select(unitId => state.DynamicUnits[unitId].TaskId).Append(modules.TaskId).ToArray();
-            Wire.Require(task.Kind == AblDynamicAnalyzer.MapKind && task.SnapshotId == map.SnapshotId && task.ProfileId == map.ProfileId && task.Generation == map.Generation
-                && map.Attempt >= 1 && map.Attempt <= task.Attempts && map.AdapterVersion == AblDynamicAnalyzer.Version
+            Wire.Require(task.Kind == (map.AdapterVersion==AblDynamicAnalyzer.LegacyVersion?AblDynamicAnalyzer.LegacyMapKind:AblDynamicAnalyzer.MapKind) && task.SnapshotId == map.SnapshotId && task.ProfileId == map.ProfileId && task.Generation == map.Generation
+                && map.Attempt >= 1 && map.Attempt <= task.Attempts && map.AdapterVersion is AblDynamicAnalyzer.Version or AblDynamicAnalyzer.LegacyVersion
                 && Workspace.DependencyIdentity(task, expectedDependencies, structureMap.AdapterVersion == AblStructureAnalyzer.LegacyVersion, "inventario")
                 && modules.SnapshotId == map.SnapshotId && modules.ProfileId == map.ProfileId && modules.Generation == map.Generation
                 && map.UnitResultIds.Distinct().Count() == map.UnitResultIds.Count && task.DependsOn.Count == map.UnitResultIds.Count + 1, "Mapa dinámico mezcla procedencia o entradas.");
             var units = map.UnitResultIds.Select(unitId => state.DynamicUnits[unitId]).ToList();
-            Wire.Require(units.All(u => u.Analysis.Complete && u.ModuleMapId == modules.Id && task.DependsOn.Contains(u.TaskId))
+            Wire.Require(units.All(u => u.AdapterVersion==map.AdapterVersion && u.Analysis.Complete && u.ModuleMapId == modules.Id && task.DependsOn.Contains(u.TaskId))
                 && units.Select(u => u.ModuleResultId).Order(StringComparer.Ordinal).SequenceEqual(modules.UnitResultIds.Order(StringComparer.Ordinal)), "Mapa dinámico con entradas incompletas/ajenas.");
             var expected = AblDynamicGraph.Build(state, units, modules, map.Limits);
             var normalized = map.Graph with { Links = map.Graph.Links.Select(l => l.UnitResultId is null ? l : l with { EvidenceId = "" }).ToList(),

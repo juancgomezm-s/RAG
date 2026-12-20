@@ -25,6 +25,7 @@ public sealed partial class Workspace
         or AblSchemaAnalyzer.LegacyExtractKind or AblSchemaAnalyzer.LegacyMapKind
 
         or AblIncludeAnalyzer.ExtractKind or AblIncludeAnalyzer.MapKind or AblDynamicAnalyzer.ExtractKind or AblDynamicAnalyzer.MapKind
+        or AblDynamicAnalyzer.LegacyExtractKind or AblDynamicAnalyzer.LegacyMapKind
 
         or AblDataAnalyzer.ExtractKind or AblDataAnalyzer.MapKind or AblExploreGraphBuilder.GraphKind or AblExploreGraphBuilder.WalkKind or AblObjectRelationMapBuilder.TaskKind or AblBufferFieldMapBuilder.TaskKind
 

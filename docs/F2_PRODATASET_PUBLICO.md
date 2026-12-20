@@ -221,3 +221,33 @@ Controles propios: 32/32, F2 62/62, includes/RUN 25/25. Edge real: 16/16 en fixt
 propia con cita original y permisos/retiro; 18/18 en el caso público con la vista
 nueva, expediente desconocido y cita de la creación. Se preservaron oráculo y
 salidas históricas; no se cambió 5079, modelos, biblioteca o red ni se aprobó F2.
+
+## Contexto de handle entre rutinas: subconjunto condicionado
+
+El núcleo `abl-dynamic-origin/2` conserva ahora una procedencia tipada de creación
+en el receptor cuando hay variable HANDLE única del procedimiento, creación
+literal en el principal y cadena local literal explícita hasta su uso. No es
+otra vista: utiliza **Rastrear receptor** existente. Cita declaración, creación
+y saltos; nunca es un nombre elegible ni una identidad/dispatch runtime. No cambia
+candidatos de destino ni contratos. Alias, escape, reinicialización, ámbito
+inseguro y entrada externa sin orden acreditado conservan Unknown. Un uso invalida
+el contexto para usos posteriores por efectos no demostrados.
+[Contrato y reproducción](../tests/Rag.Abl.InstanceHandleFlow.Tests/README.md).
+
+Contraste propio AVM Windows 11.7 sin BD: recorrido ordenado positivo, uso externo
+antes/después de inicializar, reinicialización y dos instancias del mismo archivo.
+El error interno 2125 no se confunde con ERROR-STATUS del RUN externo. El positivo
+indexa exactamente los bytes del propietario nativo, sin resultado esperado.
+
+El ProDataSet sellado **no queda resuelto**: mismos fuente, perfil y oráculo,
+**4 etapas, Partial, 2 candidatos desconocidos, cero hechos**. La primera guarda
+de OrderEntity.p es ámbito/preprocesador no acreditado en esta capa:
+`HANDLE_FLOW_SCOPE_OR_PREPROCESSOR_UNPROVEN`. fetchOrder entra desde otro
+procedimiento, sin cadena local explícita que pruebe el orden. También existen
+evento de cierre y llamadas dinámicas fuera del subconjunto. No se supone que
+no reinicialicen, escapen o alteren la validez de hSourceProc.
+
+Pendiente: conectar el mapeo físico de includes a ese ámbito y acreditar la
+entrada/instancia entre procedimientos. DATASET permanece separado con **4
+contratos Pending**, callbacks/FILL/acumulación sin vínculo semántico demostrado.
+No se reinterpreta el informe v1 ni se convierte inventario en reglas aceptadas.

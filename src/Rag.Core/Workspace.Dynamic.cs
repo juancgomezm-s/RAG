@@ -59,6 +59,12 @@ public sealed partial class Workspace
         foreach (var expression in draft.Expressions) yield return (expression.Id, expression.Location);
         foreach (var hint in draft.Hints) yield return (hint.Id, hint.Location);
         foreach (var call in draft.Calls) yield return (call.Id, call.Location);
+        foreach (var fact in draft.InstanceHandleFlow?.Facts ?? [])
+        {
+            yield return (fact.Id + ":declaration",fact.DeclarationLocation);
+            yield return (fact.Id + ":creation",fact.CreationLocation);
+            for(var i=0;i<fact.InvocationPath.Count;i++) yield return (fact.Id + ":hop:" + i,fact.InvocationPath[i].Location);
+        }
     }
     public AblDynamicResult CompleteDynamic(string id, string token, AblDynamicDraft draft) => _store.Update(state =>
     {
@@ -76,10 +82,10 @@ public sealed partial class Workspace
             unit.Path, [task.Id], 10, draft.Diagnostics[i].Message);
         SetAblOutcome(task, draft.Complete ? WorkState.Resuelta : WorkState.Parcial, $"{AblDynamicAnalyzer.Version}: {draft.Calls.Count} llamadas, {draft.Expressions.Count} expresiones; {resultId}.", evidence.Values.ToList()); return result;
     });
-    private static bool CurrentDynamic(WorkspaceState state, AblDynamicResult result) => CurrentAbl(state, result.TaskId, result.Attempt)
+    private static bool CurrentDynamic(WorkspaceState state, AblDynamicResult result) => result.AdapterVersion == AblDynamicAnalyzer.Version && CurrentAbl(state, result.TaskId, result.Attempt)
         && state.ModuleUnits.TryGetValue(result.ModuleResultId, out var unit) && CurrentModule(state, unit)
         && state.ModuleMaps.TryGetValue(result.ModuleMapId, out var map) && CurrentModuleMap(state, map);
-    private static bool CurrentDynamicMap(WorkspaceState state, AblDynamicMap map) => CurrentAbl(state, map.TaskId, map.Attempt)
+    private static bool CurrentDynamicMap(WorkspaceState state, AblDynamicMap map) => map.AdapterVersion == AblDynamicAnalyzer.Version && CurrentAbl(state, map.TaskId, map.Attempt)
         && map.UnitResultIds.All(id => CurrentDynamic(state, state.DynamicUnits[id])) && state.ModuleMaps.TryGetValue(map.ModuleMapId, out var modules) && CurrentModuleMap(state, modules);
     public List<AblResultView<AblDynamicResult>> DynamicUnits(bool all = false) => _store.Read(state => state.DynamicUnits.Values.OrderBy(u => u.UnitPath, StringComparer.Ordinal).ThenBy(u => u.CreatedUtc)
         .Select(u => new AblResultView<AblDynamicResult>(u, CurrentDynamic(state, u))).Where(u => all || u.Current).ToList());
@@ -148,7 +154,8 @@ public sealed partial class Workspace
         var context = AblDynamicGraph.ContextFor(state, map.UnitResultIds.Select(id => state.DynamicUnits[id]).ToList(), state.ModuleMaps[map.ModuleMapId]);
         context = new(map.Graph.Nodes, map.Graph.Links, context.References, context.CycleNodes);
         var walk = AblDynamicGraph.Walk(context, root, role == "target", maxDepth, maxVisits);
-        return new(map.Id, resolution.Id, role, walk.NodeIds.Select(id => context.NodeIndex[id]).ToList(), walk.Links, walk.Origins, walk.Truncated, walk.Reasons,
+        var reasons=role=="receiver" ? walk.Reasons.Concat(resolution.UnresolvedReasons.Where(r=>r.StartsWith("HANDLE_FLOW_",StringComparison.Ordinal))).Distinct().Order(StringComparer.Ordinal).ToList() : walk.Reasons;
+        return new(map.Id, resolution.Id, role, walk.NodeIds.Select(id => context.NodeIndex[id]).ToList(), walk.Links, walk.Origins, walk.Truncated, reasons,
             "Dependencias potenciales y orígenes con elegibilidad nominal; sin valores, concatenación evaluada, reaching definitions, despacho de handles o contextos de invocación exactos.");
     });
 }
