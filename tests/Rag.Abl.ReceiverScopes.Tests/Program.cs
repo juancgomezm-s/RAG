@@ -5,6 +5,8 @@ using System.Text.RegularExpressions;
 using Rag.Core;
 using Rag.Web;
 var mode=args[0];var root=Path.GetFullPath(args[1]);
+if(mode=="meaning-prepare"){SourceMeaningTests.Prepare(root);return;}
+if(mode=="meaning-check"){SourceMeaningTests.Check(root);return;}
 if(mode=="observed-hypotheses"){ObservedHypothesisTests.Run(root,Path.GetFullPath(args[2]),Path.GetFullPath(args[3]));return;}
 if(mode=="observed-rules"){ObservedRuleTests.Run(root,Path.GetFullPath(args[2]),Path.GetFullPath(args[3]));return;}
 if(mode=="instances"){InstanceTests.Run(root,Path.GetFullPath(args[2]),Path.GetFullPath(args[3]));return;}
@@ -14,7 +16,7 @@ if(mode is "edge" or "retire"){
  if(!OperatingSystem.IsWindows())throw new Exception("Owned Windows Edge required");
  using var launch=JsonDocument.Parse(File.ReadAllBytes(Path.Combine(root,"launch.json")));var config=launch.RootElement;
  var statePath=config.GetProperty("state").GetString()!;var analysis=config.GetProperty("analysis").GetString()!;
- if(mode=="retire"){var snapshot=new Workspace(analysis).GetSnapshot(config.GetProperty("snapshotId").GetString()!);new ManagedCodeSources(statePath,config.GetProperty("scope").GetString(),null,null,"own",analysis).Change(new("own","assembled","Local test source",false,snapshot.Profile,1,Guid.NewGuid()),default);return;}
+ if(mode=="retire"){var snapshot=new Workspace(analysis).GetSnapshot(config.GetProperty("snapshotId").GetString()!);new ManagedCodeSources(statePath,config.GetProperty("scope").GetString(),null,null,"own",analysis).Change(new("own",Path.GetRelativePath(config.GetProperty("scope").GetString()!,snapshot.Root).Replace(Path.DirectorySeparatorChar,'/'),"Local test source",false,snapshot.Profile,1,Guid.NewGuid()),default);return;}
  var store=new ServiceCredentialStore(statePath);var(a,allow)=store.Issue(new("scope-reader",[new("code:own","reader"),new("library:qa","reader")],1),"own-qa",DateTimeOffset.UtcNow);var(d,deny)=store.Issue(new("other-reader",[new("code:other","reader"),new("library:qa","reader")],1),"own-qa",DateTimeOffset.UtcNow);
  var policy=Path.Combine(root,"policy.json");File.WriteAllText(policy,Wire.Encode(new{version="access-policy/1",grants=new[]{new{principal=System.Security.Principal.WindowsIdentity.GetCurrent().User!.Value,role="administrator",space="*"}}}));
  using var p=new System.Diagnostics.Process{StartInfo=new("node"){UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true}};p.StartInfo.ArgumentList.Add("tests/Rag.Abl.ReceiverScopes.Tests/edge.cjs");p.StartInfo.ArgumentList.Add(root);

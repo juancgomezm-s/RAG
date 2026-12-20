@@ -17,20 +17,24 @@ async function closeProfile(){const f=path.join(out,'edge-profile','DevToolsActi
  const log=fs.openSync(path.join(out,'host.log'),'w');host=cp.spawn('dotnet',[path.join(repo,'artifacts/bin/Rag.Web/Release/net10.0/Rag.Web.dll'),'--state',cfg.state,'--source',docs,'--manage-library','true','--library','qa','--provider',provider,'--port',String(port),'--managed-code-root',cfg.scope,'--code-analysis-source','own','--code-analysis-state-copy',cfg.analysis,'--identity','windows','--access-policy',auth.policy,...(runtime?['--code-runtime-observations',runtime]:[])],{cwd:repo,windowsHide:true,stdio:['ignore',log,log]});fs.closeSync(log);
  let ready=false;for(let n=0;n<240;n++){if(host.exitCode!==null)throw Error('Host exited');try{if((await fetch(origin+'/api/product')).status===401){ready=true;break}}catch{}await wait(100)}check('anonymous-closed',ready);
  const base='/api/managed-code/own/revisions/'+cfg.snapshotId+'/dynamic-calls';const get=async(u,token=auth.allowed)=>{const r=await fetch(origin+u,{headers:token?{Authorization:'Bearer '+token}:{}});return{status:r.status,text:await r.text()}};
+ const stateFile=path.join(cfg.analysis,'workspace.json'),before=hash(stateFile);
+ let query,citation;if(!cfg.sourceMeaning){
  const catalog=JSON.parse((await get(base+'?generation='+cfg.generation)).text),map=catalog.maps[0];
  const rows=JSON.parse((await get(base+'/'+map.id+'?generation='+cfg.generation+'&take=25&offset=0')).text);
  const call=rows.items.find(r=>r.unitPath==='OrderEntity.p'&&r.kind==='RunHandle');if(!call)throw Error('Own receiver missing');
- const query=base+'/'+map.id+'/'+call.id+'/trace?'+new URLSearchParams({generation:cfg.generation,role:'receiver',maxDepth:20});
- const stateFile=path.join(cfg.analysis,'workspace.json'),before=hash(stateFile);const first=await get(query),report=JSON.parse(first.text).trace;write('api.json',report);
+ query=base+'/'+map.id+'/'+call.id+'/trace?'+new URLSearchParams({generation:cfg.generation,role:'receiver',maxDepth:20});
+ const first=await get(query),report=JSON.parse(first.text).trace;write('api.json',report);
  const creation=report.origins.find(o=>report.nodes.some(n=>n.id===o.nodeId&&n.kind==='Variable'&&n.symbol==='hSourceProc'));
  check('scope-bound-not-runtime-dispatch',first.status===200&&!!creation&&!creation.eligibleAsName&&report.reasons.includes('RECEIVER_DECLARATION_SCOPE_PROJECTED')&&!report.origins.some(o=>o.referenceKind==='ProcedureCreation'));
  check('no-host-path-in-report',!first.text.includes(cfg.scope)&&!first.text.includes(cfg.analysis));check('reader-other-source-denied',(await get(query,auth.denied)).status===403);check('anonymous-trace-denied',(await get(query,'')).status===401);check('foreign-map-denied',(await get(query.replace(map.id,'0'.repeat(64)))).status!==200);check('stale-generation-denied',(await get(query.replace('generation='+cfg.generation,'generation='+(cfg.generation+1)))).status!==200);
- const evidence=creation.evidenceId,citation='/api/managed-code/own/evidence/'+cfg.snapshotId+'/'+evidence;
+ const evidence=creation.evidenceId;citation='/api/managed-code/own/evidence/'+cfg.snapshotId+'/'+evidence;
  check('citation-other-source-denied',(await get(citation,auth.denied)).status===403);
  for(const node of report.nodes.filter(n=>n.kind==='Variable'&&n.symbol==='hSourceProc'))check('source-citation-'+node.kind,(await get('/api/managed-code/own/evidence/'+cfg.snapshotId+'/'+node.evidenceId)).status===200);
+ }
  browser=cp.spawn(path.join(process.env['ProgramFiles(x86)'],'Microsoft/Edge/Application/msedge.exe'),['--headless=new','--no-first-run','--no-default-browser-check','--remote-debugging-port=0','--remote-debugging-address=127.0.0.1','--user-data-dir='+path.join(out,'edge-profile'),'about:blank'],{windowsHide:true,stdio:'ignore'});
  const active=path.join(out,'edge-profile','DevToolsActivePort');for(let n=0;n<160&&!fs.existsSync(active);n++)await wait(100);const tabs=await(await fetch('http://127.0.0.1:'+fs.readFileSync(active,'utf8').split('\n')[0]+'/json/list')).json();ws=new WebSocket(tabs.find(t=>t.type==='page').webSocketDebuggerUrl);await new Promise((r,j)=>{ws.onopen=r;ws.onerror=j});ws.onmessage=e=>{const m=JSON.parse(e.data),p=pending.get(m.id);if(p){pending.delete(m.id);m.error?p.reject(Error(m.error.message)):p.resolve(m.result)}else if(m.method==='Runtime.exceptionThrown')errors.push(m.params.exceptionDetails.text)};
  await cdp('Runtime.enable');await cdp('Page.enable');await cdp('Network.enable');await cdp('Network.setExtraHTTPHeaders',{headers:{Authorization:'Bearer '+auth.allowed}});await cdp('Emulation.setDeviceMetricsOverride',{width:1440,height:1100,deviceScaleFactor:1,mobile:false});
+ if(cfg.sourceMeaning){await require('./source-meaning-edge.cjs')({root,cfg,get,auth,write,ev,until,check,cdp,out,origin,repo});check('no-browser-errors',errors.length===0);write('result.json',{passed:checks.length,origin,browser:await cdp('Browser.getVersion'),modelCalls:0,acceptsF2:false});return;}
  const code=origin+'/index.html#codigo?'+new URLSearchParams({source:'own',revision:cfg.snapshotId,configuration:'1',lineage:'1'});await cdp('Page.navigate',{url:code});await until("[...document.querySelectorAll('button')].some(b=>b.textContent==='Consultar llamadas dinámicas')");
  const select=label=>`[...document.querySelectorAll('label')].find(l=>l.firstChild?.textContent===${JSON.stringify(label)}).querySelector('select')`;
  await until(`(${select('Mapa dinámico')}).options.length>1`);

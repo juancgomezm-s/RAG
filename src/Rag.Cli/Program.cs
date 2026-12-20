@@ -151,6 +151,12 @@ public static partial class Program
                     parsed.Allow("state","package","packet","question");
                     result=workspace.RetrieveObservedHypothesis(parsed.Required("package"),parsed.Required("packet"),parsed.Required("question"),cancellation);
                     break;
+                case "rules meaning-prepare":
+                    parsed.Allow("state","dossier");
+                    result=workspace.PrepareSourceMeaning(parsed.Required("dossier"),cancellation);break;
+                case "rules meaning-show":
+                    parsed.Allow("state","dossier","package","question");
+                    result=workspace.SourceMeaning(parsed.Required("dossier"),parsed.Optional("package"),parsed.Optional("question"),cancellation);break;
                 case "documents export pack":
                 case "documents export validate":
                 case "documents export preview":

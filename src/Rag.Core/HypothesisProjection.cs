@@ -26,6 +26,11 @@ internal static class HypothesisProjection
             foreach (var id in b.TargetEvidenceIds) ids.Add(id);
         }
         var control = state.ControlMaps[data.ControlMapId];
+        // Explicit source labels on typed declarations of visited units are evidence
+        // for a proposed name, never authority for business validity or execution.
+        foreach(var unit in state.StructureUnits.Values.Where(u=>u.SnapshotId==graph.SnapshotId&&u.ProfileId==state.Tasks[result.TaskId].ProfileId&&u.Generation==state.Tasks[result.TaskId].Generation&&paths.Contains(u.UnitPath)))
+            foreach(var d in unit.Analysis.DataDeclarations??[])
+                if(d.Kind==AblDataDeclarationKind.Field&&d.Options?.Any(o=>o.Kind=="LABEL"&&o.ValueKind=="string")==true&&unit.EvidenceByItem.TryGetValue(d.Id,out var labelEvidence))ids.Add(labelEvidence);
         foreach (var n in control.Nodes.Where(n => paths.Contains(state.Controls[n.UnitResultId].UnitPath)))
         { if (n.EvidenceId is not null) ids.Add(n.EvidenceId); if (n.GuardEvidenceId is not null) ids.Add(n.GuardEvidenceId); }
         if (memberAssignmentMapId is not null)

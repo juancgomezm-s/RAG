@@ -18,10 +18,25 @@ async function showCodeIngestionDossiers(host,params,revision,signal){
     else detail.append(element("p","Expediente histórico v1: no acredita propagación por cambios ni punto fijo."));
     for(const c of d.report.candidates){const card=element("article",null,"code-card");card.append(element("h4",c.unitPath),element("p",`Estado candidato: ${c.state}; guardas textuales: ${c.guards.length}.`));
      for(const [name,fact] of [["Condición",c.condition],["Acción",c.action]]){card.append(element("p",`${name} · ${fact.state}: ${fact.summary??"Desconocido"}`));for(const citation of fact.citations){card.append(element("pre",citation.text??"Texto no conservado"));cite(citation,card);}}detail.append(card);}
+    await showSourceMeaning(detail,url("/"+encodeURIComponent(d.id)+"/source-meaning",{profileId:catalog.profileId}),cite,signal,()=>request===serial&&!signal.aborted);
     await showConditionedRuleCandidates(detail,d,url("/"+encodeURIComponent(d.id)+"/observed-candidates",{profileId:catalog.profileId}),cite,signal,()=>request===serial&&!signal.aborted);
    }catch(e){if(!signal.aborted&&request===serial){detail.replaceChildren();detail.append(element("p",e.message));}}
   },false));list.append(row);}
  }catch(e){if(!signal.aborted)status.textContent=e.message;}
+}
+
+async function showSourceMeaning(host,url,cite,signal,current){
+ const section=element("section",null,"source-meaning");host.append(section);let serial=0;
+ try{const value=await api(url,{signal});if(!current())return;section.append(element("h4","Relaciones por etiquetas de fuente · propuestas"));
+  if(!value.packages.length){section.append(element("p","Sin significado propuesto y congelado respaldado por etiquetas en este corte. No se deduce del nombre técnico."));return;}
+  for(const p of value.packages){const card=element("article",null,"code-card");for(const c of p.model.candidates)card.append(element("p",c.concept+" · pendiente de revisión"));
+   const input=element("input");input.maxLength=240;const label=element("label","Pregunta de negocio sobre la acumulación");label.append(input);const answer=element("div");answer.setAttribute("role","status");
+   card.append(label,codeButton("Consultar significado propuesto",async()=>{const request=++serial;answer.replaceChildren();try{const result=await api(url+"&packageId="+encodeURIComponent(p.id)+"&question="+encodeURIComponent(input.value),{signal});if(!current()||request!==serial)return;const a=result.answer;answer.append(element("p",a.state+" · "+a.reason),element("p",a.scopeStatement));
+    if(a.state==="Partial")for(const c of a.candidates)for(const f of c.fields.filter(f=>f.kind==="Effect"))answer.append(element("p",f.proposal));
+    if(a.state==="Conflict")answer.append(element("p","Hay significados o propuestas en conflicto; se requiere revisión, sin elegir una definición."));
+    for(const citation of a.citations)cite(citation,answer);
+   }catch(e){if(current()&&request===serial)answer.replaceChildren(element("p","Significado no disponible: "+e.message));}},false),answer);section.append(card);}
+ }catch(e){if(current())section.replaceChildren(element("p","Significado no disponible: "+e.message));}
 }
 
 async function showConditionedRuleCandidates(host,d,url,cite,signal,current){

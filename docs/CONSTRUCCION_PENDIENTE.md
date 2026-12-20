@@ -1,5 +1,10 @@
 # Construcción y validación pendiente — corte 5 de diciembre de 2026
 
+El [puente de significado por LABEL](F2_SIGNIFICADO_DESDE_FUENTE.md) permite
+preguntas en español sin identificador técnico en un subconjunto explícito,
+con propuesta/citas y abstención por falta o ambigüedad de evidencia. No acredita
+significado no declarado, ejecución general ni aceptación reservada EVA-019.
+
 Actualización F2: [relaciones propuestas e hipótesis](F2_RELACIONES_PROPUESTAS.md)
 conserva cláusulas y alias léxicos antes de preguntar y permite consultar su
 acumulación en el panel existente. DES-014 sigue parcial y EVA-019 pendiente;

@@ -109,3 +109,10 @@ resolution plus a structured relation, not semantic held-out recall. The own
 contradiction fixture explicitly pins a schema as required by discovery; the
 earlier missing-schema attempt failed in the harness before that contrast ran.
 See [scope and remaining DES-014/EVA-019 gates](../../docs/F2_RELACIONES_PROPUESTAS.md).
+
+`meaning-prepare NEW_ROOT` freezes own source-label hypotheses without a question.
+Then author `questions.json` with positive/none/renamed/conflict/duplicate/missing-schema
+questions and run `meaning-check ROOT`, followed by `edge ROOT`. This reuses the
+owned Web/Edge and credential harness. No native or inference run; aliases must
+come from original LABEL bytes, never a hardcoded identifier translation.
+See [source meaning and reserved-evaluation separation](../../docs/F2_SIGNIFICADO_DESDE_FUENTE.md).

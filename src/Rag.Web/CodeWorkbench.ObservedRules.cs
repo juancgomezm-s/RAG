@@ -2,6 +2,12 @@ using Rag.Core;
 namespace Rag.Web;
 internal sealed partial class CodeWorkbench
 {
+    public object SourceMeaning(string snapshotId,long generation,string dossierId,string profileId,string? packageId,string? question,CodeSourceRevision? configuration,CancellationToken cancellation)
+    {
+        var selected=LineageScope(snapshotId,generation,configuration);Wire.Require(profileId==selected.Snapshot.Profile.Fingerprint,"Perfil cambiado.");
+        var d=_workspace!.ReadRuleIngestion(dossierId);Wire.Require(d.SnapshotId==snapshotId&&d.Generation==generation&&d.ProfileId==profileId,"Expediente de otro ámbito.");
+        var result=_workspace.SourceMeaning(dossierId,packageId,question,cancellation);_=LineageScope(snapshotId,generation,configuration);return result;
+    }
     public object ObservedHypotheses(string snapshotId,long generation,string dossierId,string profileId,string admissionId,string? packageId,string? question,string? packetFile,CodeSourceRevision? configuration,CancellationToken cancellation)
     {
         _=ObservedRules(snapshotId,generation,dossierId,profileId,admissionId,packetFile,configuration,cancellation);
