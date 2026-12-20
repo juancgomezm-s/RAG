@@ -24,16 +24,26 @@ module.exports=async function({cfg,get,auth,write,ev,until,check,cdp,out}){
  }
  if(observed.instance.callbacks){check('runtime-six-accumulations',v.dossier.observedAccumulators===6);check('Edge-callback-body-and-parent',await ev("document.querySelector('#code-body').innerText.includes('ObservedTemporaryAccumulatorWithinParent')&&document.querySelector('#code-body').innerText.includes('términos 6')&&document.querySelector('#code-body').innerText.includes('línea original de invocación no acreditada')"));}
  if(observed.instance.callbacks){
-  await ev("(()=>{const s=[...document.querySelectorAll('summary')].find(s=>s.textContent.includes('cuerpo fuente'));s.parentElement.open=true;s.scrollIntoView({block:'start'});return true})()");
+  const explanation=observed.instance.callbacks[0].explanation;
+  check('runtime-explanation-derived-not-oracle-total',explanation?.claims.length===4&&!JSON.stringify(explanation).includes('4402.02'));
+  check('Edge-explanation-claims-are-visible',await ev(`(()=>{const s=document.querySelector('.runtime-deterministic-explanation');return s&&${JSON.stringify(explanation?.claims.map(c=>c.text))}.every(t=>s.innerText.includes(t))})()`));
+  await ev("(()=>{const s=document.querySelector('.runtime-deterministic-explanation'),d=s.querySelector('details');d.open=true;s.querySelector('h5').scrollIntoView({block:'center',behavior:'instant'});return true})()");
+  write('normal-explanation-geometry.json',await ev("document.querySelector('.runtime-deterministic-explanation h5').getBoundingClientRect().toJSON()"));
+  await until("(()=>{const r=document.querySelector('.runtime-deterministic-explanation h5').getBoundingClientRect();return r.top>=0&&r.bottom<innerHeight})()");
+  check('Edge-parent-selection-source-clause-opened',await ev("document.querySelector('.runtime-deterministic-explanation details[open] pre').innerText==='FOR EACH ttOline WHERE ttOline.OrderNum = ttOrder.OrderNum:'"));
+  write('normal-explanation.json',{text:await ev("document.querySelector('.runtime-deterministic-explanation').innerText"),explanation});
+  fs.writeFileSync(path.join(out,'normal-explanation.png'),Buffer.from((await cdp('Page.captureScreenshot',{format:'png'})).data,'base64'));
+  await ev("(()=>{const s=[...document.querySelectorAll('summary')].find(s=>s.textContent.includes('cuerpo fuente'));s.parentElement.open=true;s.scrollIntoView({block:'center',behavior:'instant'});return true})()");
   await until("[...document.querySelectorAll('details[open] pre')].some(p=>p.innerText.includes('dTotal = dTotal + ttOline.ExtendedPrice.'))");
   check('Edge-callback-source-body-opened',true);
   fs.writeFileSync(path.join(out,'runtime-callback.png'),Buffer.from((await cdp('Page.captureScreenshot',{format:'png'})).data,'base64'));
  }
  await ev("(()=>{const s=[...document.querySelectorAll('summary')].find(s=>s.textContent.startsWith('OrderSource.p:13'));s.parentElement.open=true;return true})()");
  check('Edge-dataset-formal-source-content-visible',await ev("[...document.querySelectorAll('details[open] pre')].some(p=>p.innerText.includes('INPUT-OUTPUT PARAMETER DATASET')&&p.innerText.includes('FOR dsOrder.'))"));
- await ev("[...document.querySelectorAll('h4')].find(h=>h.textContent.startsWith('Observación normal')).scrollIntoView({block:'start'});true");
+ await ev("[...document.querySelectorAll('h4')].find(h=>h.textContent.startsWith('Observación normal')).scrollIntoView({block:'center',behavior:'instant'});true");
  check('Edge-runtime-heading-in-viewport',await ev("(()=>{const r=[...document.querySelectorAll('h4')].find(h=>h.textContent.startsWith('Observación normal')).getBoundingClientRect();return r.top>=0&&r.top<innerHeight})()"));
  fs.writeFileSync(path.join(out,'runtime-session.png'),Buffer.from((await cdp('Page.captureScreenshot',{format:'png'})).data,'base64'));
+ await ev("[...document.querySelectorAll('h5')].find(h=>h.textContent.startsWith('DATASET')).scrollIntoView({block:'center',behavior:'instant'});true");
  await until("(()=>{const r=[...document.querySelectorAll('h5')].find(h=>h.textContent.startsWith('DATASET')).getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight})()");
  check('Edge-dataset-heading-in-viewport',true);
  fs.writeFileSync(path.join(out,'runtime-dataset.png'),Buffer.from((await cdp('Page.captureScreenshot',{format:'png'})).data,'base64'));
@@ -45,6 +55,13 @@ module.exports=async function({cfg,get,auth,write,ev,until,check,cdp,out}){
  if(observed.instance.callbacks){
   await selectRun('absent');
   check('Edge-absent-callback-not-zero-and-no-stale-terms',await ev("document.querySelector('#code-body').innerText.includes('Sin callback observado en este padre capturado. No acredita suma cero ni ausencia global.')&&!document.querySelector('#code-body').innerText.includes('ObservedTemporaryAccumulatorWithinParent')"));
+  check('Edge-absent-explanation-abstains-without-positive-residue',await ev("(()=>{const s=document.querySelector('.runtime-deterministic-explanation');return s.innerText.includes('No se puede afirmar un total, ni siquiera cero.')&&!s.querySelector('details')&&!s.innerText.includes('6 términos')})()"));
+  write('absent-explanation.json',{text:await ev("document.querySelector('.runtime-deterministic-explanation').innerText")});
+  await ev("document.querySelector('.runtime-deterministic-explanation h5').scrollIntoView({block:'center',behavior:'instant'});true");
+  await until("(()=>{const r=document.querySelector('.runtime-deterministic-explanation h5').getBoundingClientRect();return r.top>=0&&r.bottom<innerHeight})()");
+  fs.writeFileSync(path.join(out,'absent-explanation.png'),Buffer.from((await cdp('Page.captureScreenshot',{format:'png'})).data,'base64'));
  }
+ write('runtime-final-selection.json',await ev("document.querySelector('#code-body').innerText"));
+ fs.writeFileSync(path.join(out,'runtime-final-selection.png'),Buffer.from((await cdp('Page.captureScreenshot',{format:'png'})).data,'base64'));
  return query;
 };

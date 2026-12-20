@@ -26,6 +26,20 @@ async function showCodeRuntimeObservations(host,params,revision,signal){
    const run=v.runs[0];tree.replaceChildren(element("h4","Observación "+runId+" · "+run.state),element("p","Esta sesión no acredita otros selectores, ausencia global, permisos, alias efectivos o paridad con PASOE/TAS."),element("p","Runtime "+v.runtimeVersion+" · PROPATH nativo SHA256 "+v.nativePropathSha256));
    if(!run.calls.length)tree.append(element("p","No hay entradas admitidas de llamada. No significa que no se ejecutó código."));
    const list=element("ol"),rows=new Map();for(const call of run.calls){const row=element("li"),location=call.sourceAnchorState?("línea nativa expandida "+call.callerLine+(call.originalCallerLine?"; línea original acreditada "+call.originalCallerLine:"; línea original no acreditada")):"línea "+call.callerLine;row.append(element("strong",call.caller+" → "+call.targetName),element("p","Destino observado en esta sesión; llamador "+call.callerRoutine+", "+location+". "+(call.depth==null?"Nesting no corroborado.":"Nivel de árbol "+call.depth+".")),element("p",call.binding+" · "+(call.returnObserved?"Retorno nativo observado; sin inferir efectos de negocio.":"Sin retorno corroborado; no se afirma finalización.")));
+    if(call.instance?.callbacks){
+     const explanation=element("section");explanation.className="runtime-deterministic-explanation";
+     explanation.append(element("h5","Explicación de esta llamada · determinista"));
+     if(!call.instance.callbacks.length)explanation.append(element("p","En esta llamada no hay una acumulación acreditada. No se puede afirmar un total, ni siquiera cero. La llamada y el esquema se observaron; eso no prueba que el callback se ejecutara."));
+     for(const callback of call.instance.callbacks){const e=callback.explanation;if(!e?.claims?.length){explanation.append(element("p","No hay explicación verificable para esta acumulación. Revisa la evidencia disponible sin inferir una regla."));continue;}
+      explanation.append(element("p",e.claims.map(c=>c.text).join(" ")),element("p",e.boundary));
+      for(const [index,claim] of e.claims.entries()){const c=claim.source,proof=element("details");proof.append(element("summary","["+(index+1)+"] "+c.unitPath+":"+c.line+" · "+claim.kind),element("pre",c.quote),element("p","SHA256 fuente "+c.sourceSha256+" · rango "+c.rangeSha256));
+       for(const s of claim.stages??[])proof.append(element("p","Traza "+s.traceLine+" · SHA256 "+s.sha256));
+       for(const m of claim.mapPairs??[])proof.append(element("p",m.buffer+"."+m.field+" <- "+m.sourceTable+"."+m.sourceField+" · "+m.mapping));
+       explanation.append(proof);
+      }
+     }
+     row.append(explanation);
+    }
     if(call.callerRepositoryId)row.append(element("p","Repositorio del llamador: "+call.callerRepositoryId+" · "+call.caller+" · SHA256 "+call.callerSourceSha256));
     if(call.targetRepositoryId)row.append(element("p","Repositorio del destino: "+call.targetRepositoryId+" · "+call.targetUnitPath+" · SHA256 "+call.targetSourceSha256));
     if(call.instance){const instance=call.instance;row.append(element("p","Instancia observada de esta ejecución: "+instance.receiverInstance),element("p","Propietario al crear: "+instance.creationOwnerInstance+" · llamador actual: "+instance.ownerInstance),element("p","Etapas acreditadas: "+instance.stages.length+" · identidad estática desconocida; contrato DATASET pendiente."));const stages=element("details");stages.append(element("summary","Correlación de instancia instrumentada"),element("p","Ejecución "+instance.executionId),element("p",instance.datasetObservation));for(const s of instance.stages)stages.append(element("p",s.kind+" · traza "+s.traceLine+" · UTF-8 "+s.utf8Offset+" + "+s.utf8Length+" · SHA256 "+s.sha256));row.append(stages);}

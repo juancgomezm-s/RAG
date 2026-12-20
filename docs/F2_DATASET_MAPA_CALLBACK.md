@@ -92,3 +92,32 @@ semánticas ni se declara convergencia general. Fuera del corte: firmas de
 declaraciones distintas, arrays positivos, BIND/DATASET-HANDLE, remoto/PASOE,
 atribución física de lecturas, otros callbacks/operadores y aceptación F2/19 ACE.
 5079, Ollama, red y bibliotecas de trabajo permanecen fuera del ensayo.
+
+## Explicación determinista en Código → Linaje
+
+El panel de ejecuciones ahora resume la selección por padre, el campo sumado,
+el efecto temporal y el mapa efectivo de esa instancia. No es una respuesta
+generada en Consulta. Las afirmaciones se construyen únicamente después de
+admitir el callback; sus operandos salen de la forma cerrada ya comprobada.
+Cada cláusula conserva su rango original y SHA256, más las etapas runtime o de
+mapa que la respaldan. No se usan el total esperado, el nombre de una regla ni
+salidas del oráculo para producir la explicación. Los totales/filas no se exponen.
+
+En el caso público fijado, las citas originales son OrderSource.p:37 (igualdad
+de padre), :38 (sumar directamente ttOline.ExtendedPrice) y :40 (asignación a
+ttOrder.OrderTotal). El mapa enlaza el operando con OrderLine.ExtendedPrice;
+no certifica por sí solo una lectura física ni un valor persistente no alterado.
+No se interpreta como Qty × Price. Ante varios pares no se elige un origen.
+
+Si no hay callback observado en el padre admitido, se informa que no puede
+afirmarse un total, ni siquiera cero. No se heredan explicación/citas de otra
+sesión. Los formatos sin admisión de callback no se convierten en ese negativo.
+Revocación, perfil/captura obsoletos o evidencia faltante conservan el rechazo.
+No se reescriben los informes guardados ni se añade pantalla, menú o proveedor.
+
+Siguiente criterio general: **DES-014**, candidato de concepto/regla extraído
+antes de preguntar y sin sugerir su nombre, con Condition/Effect/Scope/Evidence
+y contraste independiente. Este resumen de una ejecución conocida no lo cumple:
+el descubrimiento sigue en cuatro etapas/Partial, dos candidatos desconocidos
+y cuatro contratos DATASET Pending. Tampoco sustituye el contraste reservado
+de EVA-019 ni acredita los 19 ACE.

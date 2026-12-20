@@ -224,3 +224,10 @@ cuenta como ejecución. 4 etapas estáticas y 4 contratos Pending no se reescrib
 Quedan equivalencia de declaraciones distintas/arrays, firmas generales,
 atribución física y otros operadores/dispatch; no aceptación F2 ni PASOE.
 [Alcance y reproducción](F2_DATASET_MAPA_CALLBACK.md).
+
+El panel Código → Linaje ya explica determinísticamente la selección por padre,
+operando y efecto de la acumulación admitida, con citas de cláusulas originales
+y abstención si falta el callback. No es generación en Consulta ni cierre de
+DES-014: sigue pendiente extraer/admitir ese candidato semántico antes de la
+pregunta y contrastarlo independientemente, sin convertir este caso conocido
+en una muestra reservada o declarar aceptados los 19 ACE.
