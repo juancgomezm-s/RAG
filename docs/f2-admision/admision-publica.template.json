@@ -1,0 +1,25 @@
+{
+  "campaignId": "",
+  "heldOutSampleKey": "",
+  "referenceSha256": "",
+  "realOpenEdgeDeclared": false,
+  "openEdgeVersion": "",
+  "profileConfigurationSha256": "",
+  "reproducibleConfiguration": "",
+  "independentCustodianDeclared": false,
+  "custodianDeclaration": "",
+  "version": "f2-admission/3",
+  "publicReview": {
+    "campaignInputSha256": "",
+    "protocolInputSha256": "",
+    "criteriaSourceSha256": "3246f137f41a8f13a36475ae76412df9ed2c5f63a702b87ac3320de1c0c7fe44",
+    "sourceExposure": "Unknown",
+    "separationRecordSha256": null,
+    "custodyRecordSha256": null,
+    "agreementRecordSha256": null,
+    "matchingAgreed": false,
+    "thresholdsAgreed": false,
+    "budgetAndStopRulesAgreed": false,
+    "nativeReference": null
+  }
+}

@@ -4,6 +4,12 @@ Controles propios de desarrollo sobre las API reales de Core. No son corpus
 reservado, referencia empresarial independiente ni aceptación de los 19 ACE.
 No ejecutan ABL, inferencia, red ni una base de datos.
 
+Para el [ensayo seco de admisión pública](../../docs/f2-admision/MINUTA_PREFLIGHT_PUBLICO.md),
+añadir `--admission-only` tras la salida nueva. Ejercita el mismo comando CLI, sin
+medir candidatos ni registrar runs: actas/umbrales vacíos, exposición conocida,
+SHA sin referencia nativa declarada y cruces de corpus/perfil/versión. Todas las
+declaraciones positivas de ese control son ficticias; no son aprobaciones o AVM.
+
 ```powershell
 dotnet build tests/Rag.F2.Verification.Tests -c Release -m:1 /nodeReuse:false /p:UseSharedCompilation=false /p:IncludeBundledOmniIkRuntime=false
 dotnet artifacts/bin/Rag.F2.Verification.Tests/Release/net10.0/Rag.IntegrationTests.dll artifacts/f2-verification-new

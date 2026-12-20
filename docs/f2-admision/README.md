@@ -1,5 +1,9 @@
 # Admisión F2: ficha para revisar antes de medir
 
+Para el alcance público que sustituyó al módulo corporativo, usar la
+[minuta de preflight público](MINUTA_PREFLIGHT_PUBLICO.md) y el borrador separado.
+Las propuestas y plantillas históricas siguientes no se convierten en acuerdos.
+
 Módulo elegido por Juan: [expediente de puntos y último pedido](puntos/README.md),
 con ensayo sintético reproducible y propuesta D4 nueva no aprobada. No cambia el estado de estas plantillas.
 

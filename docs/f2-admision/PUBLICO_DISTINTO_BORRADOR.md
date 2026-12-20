@@ -6,6 +6,10 @@ corporativos. Reutiliza [las plantillas y el preflight existentes](README.md),
 `hypothesis-evaluation/1` y la [matriz de los 19 ACE](../F2_ESTADO_19_ACE.md),
 sin sustituir sus criterios ni llamar aceptación a una prueba de laboratorio.
 
+Siguiente paso práctico: [minuta y ensayo seco del preflight público](MINUTA_PREFLIGHT_PUBLICO.md),
+con complemento `/3` explícito para declarar exposición, referencia nativa y actas.
+El SHA de la candidatura sigue sin ser una referencia AVM ni una admisión.
+
 ## Fuente candidata congelada, todavía no admitida
 
 Repositorio público: [Progress ADE](https://github.com/progress/ADE).

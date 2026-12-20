@@ -4,7 +4,22 @@ namespace Rag.Cli;
 
 public sealed record F2AdmissionSpec(string CampaignId, string HeldOutSampleKey, string ReferenceSha256,
     bool RealOpenEdgeDeclared, string OpenEdgeVersion, string ProfileConfigurationSha256, string ReproducibleConfiguration,
-    bool IndependentCustodianDeclared, string CustodianDeclaration, string? Version = null);
+    bool IndependentCustodianDeclared, string CustodianDeclaration, string? Version = null)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public F2AdmissionPublicReview? PublicReview { get; init; }
+}
+
+// Commitments only: no reserved reference paths/content, signatures or native execution are consumed here.
+public sealed record F2AdmissionNativeReference(string Kind, string ReferenceSha256, string CorpusSha256,
+    string ProfileId, string OpenEdgeVersion, string ReceiptSha256);
+public sealed record F2AdmissionPublicReview(string CampaignInputSha256, string ProtocolInputSha256,
+    string CriteriaSourceSha256, string SourceExposure, string? SeparationRecordSha256,
+    string? CustodyRecordSha256, string? AgreementRecordSha256, bool MatchingAgreed,
+    bool ThresholdsAgreed, bool BudgetAndStopRulesAgreed, F2AdmissionNativeReference? NativeReference)
+{
+    public const string OriginalCriteriaSha256 = "3246f137f41a8f13a36475ae76412df9ed2c5f63a702b87ac3320de1c0c7fe44";
+}
 
 public sealed record F2AdmissionCheck(string Item, string Status, string Detail);
 public sealed record F2AdmissionReport(string Version, string CampaignId, string HeldOutSampleKey, string ReferenceSha256,
@@ -16,7 +31,8 @@ public static partial class Program
     private static F2AdmissionReport BuildF2Admission(Workspace workspace, F2AdmissionSpec spec)
     {
         var version = spec.Version ?? "f2-admission/2";
-        Wire.Require(version is "f2-admission/1" or "f2-admission/2", "Versión de admisión desconocida.");
+        Wire.Require(version is "f2-admission/1" or "f2-admission/2" or "f2-admission/3", "Versión de admisión desconocida.");
+        Wire.Require(spec.PublicReview is null || version == "f2-admission/3", "PublicReview requiere f2-admission/3; no se omite en versiones históricas.");
         var checks = new List<F2AdmissionCheck>();
         void Add(string item, bool met, string detail) => checks.Add(new(item, met ? "DeclaredOrMatched" : "MissingOrUnverified", detail));
 
@@ -29,7 +45,7 @@ public static partial class Program
         Add("held-out-separation", sample is { InventoryPartial: false } && campaign.Samples.All(x => x.Key == sample.Key
             || (x.CorpusSha256 != sample.CorpusSha256 && x.ReferenceSha256 != sample.ReferenceSha256)),
             "El inventario reservado debe estar completo y sus huellas deben diferir de las otras muestras.");
-        if (version == "f2-admission/2")
+        if (version is "f2-admission/2" or "f2-admission/3")
         {
             var validHeld = sample is not null && campaign.Spec.Samples.Any(x => x.Key == sample.Key && x.Role == "HeldOut");
             var snapshots = campaign.Samples.Select(x => (Manifest: x, Snapshot: workspace.GetSnapshot(x.SnapshotId))).ToList();
@@ -59,8 +75,8 @@ public static partial class Program
         Add("campaign-incidents", campaignOverview.RelevantIncidents.Count == 0,
             $"Incidencias registradas que afectan la campaña: {campaignOverview.RelevantIncidents.Count}.");
 
-        EvaluationComparison? comparison = sample is null ? null : workspace.CompareEvaluation(sample.ProtocolId);
-        var protocol = comparison?.Protocol;
+        // Inspect commitments and already recorded runs, never request measurement or comparison work.
+        var protocol = sample is null ? null : workspace.EvaluationProtocols(all: true).SingleOrDefault(p => p.Result.Id == sample.ProtocolId)?.Result;
         var snapshot = sample is null ? null : workspace.GetSnapshot(sample.SnapshotId);
         var profileMatched = snapshot is not null && snapshot.Profile.Fingerprint == sample!.ProfileId;
         Add("profile-reproducible", profileMatched && snapshot!.Profile.Unknowns().Count == 0,
@@ -75,8 +91,8 @@ public static partial class Program
             "Se compara la huella del perfil del protocolo con el manifiesto reservado.");
         Add("held-out-visibility", protocol?.Spec.VisibilityDeclaration == "CustodianDeclaredHidden",
             protocol?.Spec.VisibilityDeclaration ?? "Falta protocolo para la muestra reservada.");
-        Add("criteria-prior-to-measurement", protocol is not null && comparison!.Variants.Where(v => v.Run is not null)
-            .All(v => v.Run!.RegisteredRevision > protocol.RegisteredRevision) && protocol.Spec.Dimensions.Count == 7
+        Add("criteria-prior-to-measurement", protocol is not null && campaignOverview.Runs.Where(r => r.ProtocolId == protocol.Id)
+            .All(r => r.RegisteredRevision > protocol.RegisteredRevision) && protocol.Spec.Dimensions.Count == 7
             && protocol.Spec.Dimensions.All(d => d.MinimumPrecision is not null || d.MinimumRecall is not null || d.MinimumAdjudicated is not null),
             "Comprueba protocolo previo a las salidas registradas y umbrales declarados; no juzga su idoneidad.");
 
@@ -88,6 +104,41 @@ public static partial class Program
             && spec.CustodianDeclaration is { Length: <= 120 } && !string.IsNullOrWhiteSpace(spec.CustodianDeclaration),
             "La independencia solo consta como declaración; identidad, custodia y separación no se autentican.");
 
+        if (version == "f2-admission/3")
+        {
+            var review = spec.PublicReview;
+            var bound = review is not null && protocol is not null
+                && review.CampaignInputSha256 == campaign.InputSha256 && review.ProtocolInputSha256 == protocol.InputSha256;
+            Add("public-review-commitment", bound,
+                "La ficha debe citar exactamente los compromisos registrados de campaña y protocolo; no se traslada un acuerdo a otra revisión.");
+            Add("original-criteria-source", review?.CriteriaSourceSha256 == F2AdmissionPublicReview.OriginalCriteriaSha256,
+                "El borrador público usa el CSV original fijado de los 19 ACE; no introduce mínimos ni reemplaza criterios.");
+            Add("source-exposure-and-separation", bound && protocol!.Spec.VisibilityDeclaration == "CustodianDeclaredHidden"
+                && review!.SourceExposure == "HeldOutSeparationDeclared" && Digest(review.SeparationRecordSha256),
+                "Unknown, KnownDevelopment y CandidateUnreviewed siguen pendientes. Una muestra conocida (incluido Sports2000 de desarrollo) no se vuelve reserva al cambiar su etiqueta; declaración y revisión de exposición son externas.");
+            Add("custody-record", bound && spec.IndependentCustodianDeclared && Digest(review!.CustodyRecordSha256),
+                "Requiere compromiso del acta de custodia separada para esta campaña/protocolo. La CLI no autentica personas ni aislamiento.");
+            Add("matching-agreement", bound && review!.MatchingAgreed && Digest(review.AgreementRecordSha256),
+                "Matching por las siete dimensiones y variantes de equivalencia debe acordarse antes de medir, con acta vinculada; no se deduce de un SHA de referencia.");
+            Add("thresholds-agreement", bound && review!.ThresholdsAgreed && Digest(review.AgreementRecordSha256),
+                "Umbrales/mínimos requieren acuerdo explícito vinculado. Una propuesta D4 o valores técnicos de prueba no son aprobación.");
+            Add("budget-and-stop-agreement", bound && review!.BudgetAndStopRulesAgreed && Digest(review.AgreementRecordSha256),
+                "Fijar presupuesto, intentos y continuar/corregir/detener antes de la campaña, sin elegir la mejor ejecución.");
+            Add("criteria-match-campaign", protocol is not null && campaign.Spec.Requirements.All(r =>
+            {
+                var d = protocol.Spec.Dimensions.Single(x => x.Kind == r.Dimension);
+                return (!r.Precision || d.MinimumPrecision is not null)
+                    && (!r.Recall || d.MinimumRecall is not null && d.ReferenceCount is not null)
+                    && (!r.MinimumSample || d.MinimumAdjudicated is not null);
+            }), "Cada métrica/mínimo exigido por la campaña debe tener valor previo; null queda pendiente. No se rellenan ni recalculan umbrales.");
+            var native = review?.NativeReference;
+            Add("native-reference-provenance", bound && matchingRef && native is not null && sample is not null
+                && native.Kind == "IndependentAvmExecutionDeclared" && native.ReferenceSha256 == spec.ReferenceSha256
+                && native.CorpusSha256 == sample.CorpusSha256 && native.ProfileId == sample.ProfileId
+                && native.OpenEdgeVersion == spec.OpenEdgeVersion && Digest(native.ReceiptSha256),
+                "El SHA sólo compromete bytes. Este corpus ABL público requiere una referencia AVM independiente declarada, ligada a corpus/perfil/versión y recibo. La CLI no abre el recibo ni verifica ejecución o resultados: exige revisión externa.");
+        }
+
         var complete = checks.All(c => c.Status == "DeclaredOrMatched");
         var limits = new List<string>
             { "La inspección es local, de solo lectura y basada en declaraciones/manifiestos existentes.",
@@ -96,6 +147,7 @@ public static partial class Program
               "No autoriza ejecuciones ni acepta F2; requiere revisión y decisión humana." };
         limits.Add(version == "f2-admission/1" ? "Versión histórica: no comprueba intersecciones parciales de archivos; no usarla como prueba de separación."
             : "Las coincidencias de bytes no prueban ni descartan independencia; no cubren archivos excluidos ni similitud semántica.");
+        if (version == "f2-admission/3") limits.Add("El complemento público sólo comprueba declaraciones y vínculos; no autentica actas, custodia, exposición previa ni referencia AVM. No es un sello de aprobación ni una barrera de ejecución del resto de comandos.");
         return new(version, spec.CampaignId, spec.HeldOutSampleKey, spec.ReferenceSha256,
             complete ? "PrerequisitesDeclaredForHumanReview" : "PrerequisitesIncomplete",
             true, false, false, false, checks, limits);

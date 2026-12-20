@@ -20,6 +20,11 @@ void Reject(string name, Action action)
     try { action(); } catch (InvalidOperationException) { rejected = true; }
     Check(name, rejected);
 }
+if (args.Skip(1).Contains("--admission-only"))
+{
+    AdmissionDryRun.Run(root, Check);
+    return;
+}
 const string schema = "ADD DATABASE \"laboratory\"\nADD TABLE \"Customer\"\nADD FIELD \"CustNum\" OF \"Customer\" AS integer\n EXTENT 0\nADD FIELD \"Balance\" OF \"Customer\" AS decimal\n EXTENT 0\n.\n";
 (Workspace W, string Source, string State, Snapshot Snapshot, DiscoveryRecipe Recipe) Setup(string name, string helper, string predicate, bool empty = false)
 {
