@@ -14,5 +14,13 @@ El auxiliar OpenEdge se publica en app/workers/openedge_odbc/read.ps1. El provee
 
 Los directorios de aplicación, configuración OpenEdge, helper y truststore deben tener escritura restringida al administrador del despliegue. No hay cambios automáticos de ACL, firewall ni confianza. No se declara compatibilidad con Windows Server 2016, que no se ha probado. No confundir una instalación limpia en perfil aislado de la Zephyrus con una máquina nueva.
 
+El launcher exige identidad Windows y `Data/config/access-policy.json`. En datos nuevos
+crea únicamente la concesión de administrador para el SID del instalador; conserva una
+política existente y bloquea datos antiguos sin política. No crea cuentas ni contraseñas.
+Un lector de producción requiere concesión explícita a su identidad, separada del propietario
+administrativo inicial; la instalación por usuario y loopback no sustituyen esa validación.
+Los totales contables del smoke son valores explícitos de un CSV ficticio, no una agregación
+financiera o síntesis validada. Ver las instrucciones de actualización/reversión del LEEME.
+
 
 El LEEME distingue el ejecutable MCP STDIO y el endpoint HTTP /mcp de Web; el paquete no habilita red ni confianza TLS. Para QA usar una instalación y datos nuevos, un puerto diferente de 5078/5079 y los comandos --root/--data/--no-shortcuts documentados; no cambiar rutas del perfil o permisos del sistema. Las notas de rutas locales son diagnóstico y no una prueba de Server 2016.

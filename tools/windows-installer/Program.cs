@@ -125,6 +125,7 @@ internal static class Program
             throw new IOException("La aplicación y los datos deben quedar en carpetas separadas.");
         if(Directory.Exists(root)||File.Exists(root))
             throw new IOException("La carpeta de instalación ya existe. No se sobrescribió. Desinstala la versión anterior o elige otra carpeta.");
+        var existingOwnedData=File.Exists(Path.Combine(data,DataMarker));
         if(Directory.Exists(data))
         {
             var owner=Path.Combine(data,DataMarker);
@@ -139,6 +140,7 @@ internal static class Program
             throw new IOException("Ya existe un acceso directo llamado RAG OpenEdge. No se cambió.");
         var port=Port(options);
         RequireFree(port);
+        if(existingOwnedData) LocalAccessPolicy.Prepare(data, true); // Fail before changing an older unsecured installation.
         var archive=Path.Combine(AppContext.BaseDirectory,"RAG-payload.zip");
         var hash=Path.Combine(AppContext.BaseDirectory,"RAG-payload.sha256");
         if(!File.Exists(archive)||!File.Exists(hash)||!Digest(archive).Equals(File.ReadAllText(hash).Trim(),StringComparison.OrdinalIgnoreCase))
@@ -171,6 +173,7 @@ internal static class Program
             Directory.CreateDirectory(Path.Combine(data,"estado"));
             Directory.CreateDirectory(Path.Combine(data,"documentos"));
             Directory.CreateDirectory(Path.Combine(data,"config"));
+            LocalAccessPolicy.Prepare(data, existingOwnedData);
             File.WriteAllText(Path.Combine(staged,InstallMarker),JsonSerializer.Serialize(new Installed("RAG OpenEdge",Revision,data,port,shortcuts),Json));
             NoLinks(root);
             Directory.Move(staged,root);
@@ -281,7 +284,7 @@ internal static class Program
         }
     }
 
-    static HttpClient Http() => new(new HttpClientHandler { UseProxy=false, AllowAutoRedirect=false }) { Timeout=TimeSpan.FromSeconds(2) };
+    static HttpClient Http() => new(new HttpClientHandler { UseProxy=false, AllowAutoRedirect=false, UseDefaultCredentials=true }) { Timeout=TimeSpan.FromSeconds(2) };
     static bool Healthy(int port)
     {
         try{
@@ -320,6 +323,10 @@ internal static class Program
                "--library","rag-local","--manage-library","true","--port",m.Port.ToString(System.Globalization.CultureInfo.InvariantCulture),
                "--python",Path.Combine(root,"python","python.exe"),"--worker",Path.Combine(root,"worker","extract.py")}) a.Add(token);
             var dir=Path.Combine(m.Data,"config");
+            var policy=Path.Combine(dir,"access-policy.json");
+            NoLinks(policy);
+            if(!File.Exists(policy)) throw new IOException("Falta config/access-policy.json. No se inicia una Web sin identidad Windows.");
+            a.Add("--identity");a.Add("windows");a.Add("--access-policy");a.Add(policy);
             var embeddings=Path.Combine(dir,"embeddings.json");
             var generation=Path.Combine(dir,"generacion.json");
             Process? adapter=null,p=null;

@@ -24,6 +24,17 @@ Las pantallas y APIs mantienen sus propios controles de acceso.
 
 La app se instala para tu usuario, no solicita administrador, no añade servicios al arranque y
 no cambia el cortafuegos. Si 5078 está ocupado, no detiene procesos ni toma 5079.
+La Web empaquetada usa GC de estación de trabajo para el uso local ligero. No carga
+modelos ni indexa documentos automáticamente al arrancar; publicar es una acción explícita.
+En una instalación nueva exige autenticación Windows y concede administración de RAG sólo
+al SID del usuario que instala. No crea usuarios de Windows, contraseñas ni acceso anónimo.
+El administrador inicial sirve para incorporar y publicar; no es un perfil lector.
+Para uso de sólo lectura, el operador debe preparar Data/config/access-policy.json con
+un administrador recuperable explícito y los SID lectores autorizados en library:rag-local.
+No concedas lectura a Everyone ni al conjunto de usuarios por comodidad. El destino debe
+validar la identidad del lector y el rechazo de mantenimiento antes de usar datos reales.
+Si los datos de una instalación anterior carecen de esa política, la actualización se bloquea
+sin conceder permisos automáticamente: prepara y verifica la política antes de desinstalar.
 Se requiere un navegador instalado y aproximadamente 1 GiB libre para extracción/instalación.
 No necesitas instalar .NET, Python, Visual C++, Ollama ni descargar pesos para el flujo inicial
 local de documentos PDF con texto, ilustraciones y citas.
@@ -31,7 +42,8 @@ local de documentos PDF con texto, ilustraciones y citas.
 Contenido y alcance
 -------------------
 - Revisión REVISION_SELLADA_EN_PAYLOAD_JSON; manifiesto de archivos en payload.json.
-- .NET 10.0.14, ASP.NET Core y Windows Desktop autocontenidos para x64.
+- .NET 10, ASP.NET Core y Windows Desktop autocontenidos para x64; versiones efectivas en
+  los archivos runtimeconfig del paquete y en el inventario de la entrega.
 - Python privado 3.12.10, Docling NativePdf sin modelos y DLL locales: docling-slim 2.139.0,
   docling-core 2.99.0 y docling-parse 7.22.1. Inventario y licencias en third-party.
 - Adaptador de índice autenticado y aislado en 127.0.0.1, con hashing reproducible de palabras.
@@ -46,8 +58,9 @@ Contenido y alcance
   El cliente STDIO contra Web y el endpoint HTTP son transportes distintos; no se acreditó aquí
   una conexión física desde otro equipo.
 
-No se incluye biblioteca ni documentos de ejemplo. La biblioteca admite hasta 8 documentos de
-hasta 1 MiB por archivo; la pantalla muestra esos límites antes de subir. Un PDF escaneado sin
+No se incluye biblioteca ni documentos de ejemplo. La pantalla muestra la capacidad y los
+límites efectivos de publicación y tamaño antes de subir. No se validó aquí escala masiva.
+Un PDF escaneado sin
 texto necesita OCR, que no forma parte del flujo inicial incluido. Una ilustración ambigua o
 sin asociación verificable puede quedar sin imagen; no se inventa. No hay LLM, pesos ni runtime
 nativo OmniIk preinstalados. La inferencia semántica/generativa requiere un proveedor local
@@ -58,6 +71,25 @@ Datos conservados al desinstalar
 %LOCALAPPDATA%\RAG OpenEdge\Data\documentos - originales incorporados
 %LOCALAPPDATA%\RAG OpenEdge\Data\estado     - índices e historial
 %LOCALAPPDATA%\RAG OpenEdge\Data\config     - perfiles opcionales
+
+Contabilidad, actualización y reversión
+-------------------------------------
+El flujo inicial admite documentos y CSV con evidencia citada. Sin modelo no promete síntesis;
+no es un motor contable ni ejecuta sumas o cierres financieros por deducirlos de una pregunta.
+Un total explícito en una fuente puede recuperarse y citarse; una agregación no acreditada
+debe contrastarse con el sistema contable. No cargues datos reales hasta verificar fuente,
+cuentas/roles, respaldo y citas en la ThinkPad Windows 11 de destino.
+
+Para actualizar: detén el servidor, conserva el ZIP anterior y copia completa y coherente de
+Data (documentos, estado y config), verifica hashes y que la política Windows esté presente.
+Desinstala sólo la app con el EXE de instalación externo, sin borrar Data. Extrae el nuevo ZIP
+y reinstala en las mismas rutas con el mismo puerto. Comprueba revisión, documentos, citas,
+identidad y permisos antes de dar servicio. No migres el índice por el mero arranque.
+Para revertir una actualización fallida, detén la nueva app y usa la última versión probada
+que conserve autenticación Windows; no vuelvas a un lanzador que abra acceso anónimo.
+Restaura un checkpoint sólo con el servicio detenido y tras revisar cambios de ACL posteriores:
+no resucites permisos revocados. El primer despliegue sólo tiene parada/desinstalación como
+vuelta atrás; la recuperación de datos debe ensayarse en destino antes de producción.
 
 Rutas locales, puerto y diagnóstico
 ----------------------------------

@@ -28,7 +28,7 @@ foreach($entry in $inventory.Files){
 if($count -lt 100){throw 'Incomplete portable Python/Docling dependency payload'}
 $env:DOTNET_gcServer='0';$env:DOTNET_GCConserveMemory='9'
 $app=Join-Path $payload 'app'
-& dotnet publish (Join-Path $repo 'src/Rag.Web/Rag.Web.csproj') -c Release -r win-x64 --self-contained true --nologo -o $app -m:1 /nodeReuse:false /p:UseSharedCompilation=false /p:ConcurrentBuild=false /p:DebugType=none /p:DebugSymbols=false /p:ContinuousIntegrationBuild=true "/p:PathMap=$repo=/_/src" /p:IncludeBundledOmniIkRuntime=false /t:Rebuild *> (Join-Path $out 'app-build.log')
+& dotnet publish (Join-Path $repo 'src/Rag.Web/Rag.Web.csproj') -c Release -r win-x64 --self-contained true --nologo -o $app -m:1 /nodeReuse:false /p:UseSharedCompilation=false /p:ConcurrentBuild=false /p:ServerGarbageCollection=false /p:DebugType=none /p:DebugSymbols=false /p:ContinuousIntegrationBuild=true "/p:PathMap=$repo=/_/src" /p:IncludeBundledOmniIkRuntime=false /t:Rebuild *> (Join-Path $out 'app-build.log')
 if($LASTEXITCODE -ne 0){throw 'Application publish failed; inspect app-build.log'}
 $mcp=Join-Path $payload 'mcp'
 & dotnet publish (Join-Path $repo 'src/Rag.Mcp.LocalReadOnly/Rag.Mcp.LocalReadOnly.csproj') -c Release -r win-x64 --self-contained true --nologo -o $mcp -m:1 /nodeReuse:false /p:UseSharedCompilation=false /p:ConcurrentBuild=false /p:DebugType=none /p:DebugSymbols=false /p:ContinuousIntegrationBuild=true "/p:PathMap=$repo=/_/src" /p:IncludeBundledOmniIkRuntime=false /t:Rebuild *> (Join-Path $out 'mcp-build.log')
