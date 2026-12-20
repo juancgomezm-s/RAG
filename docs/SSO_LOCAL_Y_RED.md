@@ -29,6 +29,12 @@ credenciales automáticamente según sus políticas y clasificación del sitio; 
 se instala allowlist ni se modifica GPO. Un resultado local positivo no acredita
 SSO en otro equipo administrado.
 
+La salud del launcher conserva la URL y la negociación `localhost`, pero conecta
+directamente a `127.0.0.1` por IPv4, igual que su listener. No usa DNS, proxy ni
+otro destino/puerto, y mantiene el límite de dos segundos. Así evita que la espera
+por IPv6 de un cliente que sólo encuentra listener IPv4 consuma ese presupuesto.
+No sustituye Windows por un acceso anónimo ni cambia IPv6 del equipo.
+
 Actualizar mediante el instalador de la revisión corregida, conservando Data y
 `Data/config/access-policy.json`; la política existente no se reescribe. El
 launcher anterior y la Web anterior forman una pareja de reversión: volver a

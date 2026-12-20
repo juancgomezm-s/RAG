@@ -6,6 +6,7 @@ using System.Security.Principal;
 using System.Text.Json;
 using Rag.Core;
 using Rag.Web;
+using RagWindowsSetup;
 
 if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Requires Windows SSPI.");
 var output = Path.GetFullPath(args[0]);
@@ -69,6 +70,18 @@ try {
     }
     Check("real-SSPI-current-SID-canonical",await Sso(ip));
     if(!baseline){
+        using(var health=LocalHealthClient.Create(port)){
+            for(var probe=0;probe<3;probe++){
+                var elapsed=Stopwatch.StartNew();using var healthIdentity=await health.GetAsync(local+"/api/identity");
+                using var body=JsonDocument.Parse(await healthIdentity.Content.ReadAsStringAsync());
+                Check("launcher-IPv4-localhost-SSPI-"+probe,healthIdentity.IsSuccessStatusCode&&body.RootElement.GetProperty("sid").GetString()==sid);
+                Console.WriteLine("METRIC health-localhost-ms "+elapsed.ElapsedMilliseconds);
+            }
+        }
+        foreach(var destination in new[]{"http://127.0.0.1:"+port,"http://localhost:"+(port+1),"http://other.example:"+port,"https://localhost:"+port}){
+            using var health=LocalHealthClient.Create(port);var denied=false;try{await health.GetAsync(destination+"/api/identity");}catch(HttpRequestException){denied=true;}
+            Check("launcher-client-rejects-other-destination-"+checks.Count,denied);
+        }
         Check("real-SSPI-current-SID-localhost",await Sso(local));
         using var page=await windows.GetAsync(local+"/ask.html");Check("real-authenticated-Preguntar-page",page.StatusCode==HttpStatusCode.OK&&(await page.Content.ReadAsStringAsync()).Contains("ask-root",StringComparison.Ordinal));
         using var request=new HttpRequestMessage(HttpMethod.Post,local+"/api/sessions"){Content=JsonContent.Create(new {title="SSO synthetic"})};request.Headers.Add("Origin",local);request.Headers.Add("Sec-Fetch-Site","same-origin");

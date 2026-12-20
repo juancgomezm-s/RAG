@@ -284,11 +284,10 @@ internal static class Program
         }
     }
 
-    static HttpClient Http() => new(new HttpClientHandler { UseProxy=false, AllowAutoRedirect=false, UseDefaultCredentials=true }) { Timeout=TimeSpan.FromSeconds(2) };
     static bool Healthy(int port)
     {
         try{
-            using var http=Http();
+            using var http=LocalHealthClient.Create(port);
             var body=http.GetStringAsync(LocalBrowserOrigin(port)+"/release-info.json").GetAwaiter().GetResult();
             using var parsed=JsonDocument.Parse(body);
             return parsed.RootElement.GetProperty("commit").GetString()==Revision;
