@@ -73,6 +73,12 @@ módulo o revisor corporativo. `_convert.p` inspeccionado no es ciego, y un SHA 
 
 ## Próximo corte de mayor impacto para Consulta
 
+Actualización posterior: el [primer adaptador de relaciones en Consulta](F2_RELACIONES_EN_CONSULTA.md)
+ya cubre el subconjunto LABEL congelado con evidencia tipada e historial
+revalidado. Las observaciones siguientes describen la frontera anterior de
+`f55ca20`; no constituyen un pendiente íntegro tras ese adaptador. Los contratos
+runtime sin etiqueta, significado no declarado y reserva permanecen separados.
+
 La entrada estándar sigue `QuerySessionEndpoints` → `LocalWorkbench.ProductSearchAsync`
 → documentos/recorridos (y flujos de negocio específicos separados). No invoca
 `SourceMeaning` ni `RetrieveObservedHypothesis`. Encontrar una relación en Código

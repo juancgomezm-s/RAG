@@ -349,6 +349,7 @@ builder.WebHost.ConfigureKestrel(kestrel =>
 builder.Services.Configure<JsonOptions>(options => options.SerializerOptions.Converters.Add(
     new System.Text.Json.Serialization.JsonStringEnumConverter(allowIntegerValues: false)));
 builder.Services.AddSingleton(omniIkLifetime);
+builder.Services.AddHttpContextAccessor();
 if (editorialMode is null && !federatedMode) builder.Services.AddHostedService<OmniIkRuntimeMaintenance>();
 
 CodeBuildJobs? codeJobs = codeJobsEnabled ? new CodeBuildJobs(profileStateDirectory!, managedCode) : null;
@@ -700,6 +701,12 @@ app.MapGet("/api/review-campaigns/{left}/compare/{right}", (string left, string 
 VisualEvidenceEndpoints.MapQuery(app,workbench,authority,queryGate);
 // F5 UX-H3: conversaciones de consulta por propietario; el administrador puede inspeccionar las de todos.
 Func<HttpContext, bool> studioAdmin = http => accessPolicy is null || OperatingSystem.IsWindows() && WindowsIdentityAccess.IsAdministrator(http, accessPolicy, identityLibrarySpace);
+workbench.UseCodeRelations(new CodeRelationQueries(managedCode,source=>
+{
+    if(accessPolicy is null)return true; // Existing loopback-only operator mode.
+    var http=app.Services.GetRequiredService<IHttpContextAccessor>().HttpContext;
+    return OperatingSystem.IsWindows()&&http is not null&&RequestIdentity.Principal(http) is {} principal&&accessPolicy.RoleFor(principal,"code:"+source)>=AccessRole.Reader;
+}));
 PointsSourceReadinessEndpoints.Map(app, pointsReadiness, authority, studioAdmin);
 if (profileStateDirectory is not null)
 {

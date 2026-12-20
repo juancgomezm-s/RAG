@@ -8,6 +8,8 @@ namespace Rag.Web;
 // UX-040 (una pregunta reenviada con el mismo requestId nunca se ejecuta dos veces).
 internal sealed record QueryTurnCitation(string ResultId, string Id, string UnitPath, int? Page, string Text)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public QueryCodeEvidence? Code { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public PassagePreview? Preview { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -245,7 +247,7 @@ internal sealed class QuerySessionStore(string directory)
                 {
                     State = state, FinishedUtc = DateTimeOffset.UtcNow, Status = result?.Status, Message = result?.Message, Answer = answer, Error = error, Web = result?.Web, SourcePage = card,
                     Citations = citations.Take(MaxCitations).Select(c => new QueryTurnCitation(c.ResultId, c.Id, c.UnitPath, c.Page,
-                        c.Text.Length > 600 ? c.Text[..600] : c.Text){Preview=PassagePreviews.Create(c.Text,t.Question,c.UnitPath),SourceSha256=c.SourceSha256,ContentVersionId=c.SnapshotId,Walkthrough=c.Walkthrough,SourcePage=c.SourcePage,QueryWordMatch=c.QueryWordMatch}).ToList()
+                        c.Text.Length > 600 ? c.Text[..600] : c.Text){Code=c.Code,Preview=PassagePreviews.Create(c.Text,t.Question,c.UnitPath),SourceSha256=c.SourceSha256,ContentVersionId=c.SnapshotId,Walkthrough=c.Walkthrough,SourcePage=c.SourcePage,QueryWordMatch=c.QueryWordMatch}).ToList()
                 };
             }).ToList();
             store.Sessions[index] = session with { Turns = turns, UpdatedUtc = DateTimeOffset.UtcNow, Revision = session.Revision + 1 };
@@ -260,6 +262,15 @@ internal static class QuerySessionEndpoints
     public static void Map(WebApplication app, LocalWorkbench workbench, QuerySessionStore store, string authority, SemaphoreSlim gate, Func<HttpContext, bool> isAdmin)
     {
         store.EvidenceVisibility=workbench.QueryCitationVisibility;
+        app.MapGet("/api/sessions/{id}/turns/{requestId}/code-evidence/{evidenceId}", (string id,string requestId,string evidenceId,HttpContext http)=>
+        {
+            http.Response.Headers.CacheControl="no-store";
+            var turn=store.Get(id,RequestIdentity.Author(http),isAdmin(http))?.Turns.SingleOrDefault(t=>t.RequestId==requestId);
+            var citation=turn is {Withheld:false}?turn.Citations.SingleOrDefault(c=>c.Id==evidenceId&&c.Code is not null):null;
+            if(citation is null)return Results.NotFound();
+            try{return Results.Ok(workbench.QueryCodeCitation(citation,http.RequestAborted));}
+            catch(Exception e)when(CodeRelationQueries.Unavailable(e)){return Results.NotFound();}
+        });
         static IResult Missing() => Results.NotFound(new { error = "Conversación inexistente o ajena." });
         bool SameOrigin(HttpContext http) => http.Request.Headers.Origin.ToString() == "http://" + authority;
         async Task<IResult> Post<T>(HttpContext http, Func<T, string, bool, IResult> action) where T : class

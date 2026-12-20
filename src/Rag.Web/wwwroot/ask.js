@@ -80,7 +80,7 @@
       if (c.queryWordMatch === false) li.append(el("p", {class:"muted",text:"Coincidencia sin confirmar para esta pregunta."}));
       li.append(el("p", { class: "ask-source-place" }, el("strong", { text: citationPlace(c) })), el("p", { class: "compact muted", text: "Extracto del pasaje" }), el("blockquote", { text: c.quote }), more, detail);
       ol.append(li);
-      if (!card?.citation && c.queryWordMatch !== false) void showFigures(c, li, view.question);
+      if (!card?.citation && !c.code && c.queryWordMatch !== false) void showFigures(c, li, view.question);
     }
     if (view.state === "unverified") return el("details", {class:"ask-unverified-candidates"},
       el("summary", {text:`Revisar coincidencias no confirmadas (${citations.length})`}),ol);
@@ -125,7 +125,9 @@
     detail.hidden = false; button.textContent = "Ocultar el pasaje"; detail.replaceChildren(el("p", { class: "compact muted", text: "Abriendo…" }));
     const locator = c.sourcePage && typeof c.sourcePage === "object"
       ? `?sourcePage=${encodeURIComponent(c.sourcePage.page)}&sourceVersion=${encodeURIComponent(c.sourcePage.sourceSha256)}` : "";
-    const r = await uxFetch(`/api/evidence/${encodeURIComponent(c.resultId)}/${encodeURIComponent(c.id)}` + locator);
+    const url = c.code ? `/api/sessions/${encodeURIComponent(c.sessionId)}/turns/${encodeURIComponent(c.requestId)}/code-evidence/${encodeURIComponent(c.id)}`
+      : `/api/evidence/${encodeURIComponent(c.resultId)}/${encodeURIComponent(c.id)}` + locator;
+    const r = await uxFetch(url);
     if (r.outcome.kind !== "ok") { detail.replaceChildren(el("p", { class: "product-notice warning", text: r.outcome.message })); return; }
     const children = [el("pre", { class: "ask-passage", text: r.value.text ?? c.quote })];
     if (r.value.link) children.push(el("p", {}, el("a", { href: r.value.link, target: "_blank", rel: "noopener", text: "Abrir el documento original" })));
@@ -187,11 +189,11 @@
       if (area.childElementCount) { body.append(area); cardRendered = true; }
       building = false;
     }
-    const sources = citationList({ ...view, question: turn.question, sourcePage: cardRendered ? card : null });
+    const sources = citationList({ ...view, citations:view.citations.map(c=>({...c,sessionId:current.id,requestId:turn.requestId})),question: turn.question, sourcePage: cardRendered ? card : null });
     if (sources) body.append(sources);
-    if(view.citations.some(c=>!c.withheld)&&window.renderVisualWalkthrough){
+    if(view.citations.some(c=>!c.withheld&&!c.code)&&window.renderVisualWalkthrough){
       const visual=el("div",{class:"ask-walkthroughs"}),epoch=rendering;body.append(visual);
-      void window.renderVisualWalkthrough({area:visual,citations:view.citations.filter(c=>!c.withheld),compact:true,canIngest:false,
+      void window.renderVisualWalkthrough({area:visual,citations:view.citations.filter(c=>!c.withheld&&!c.code),compact:true,canIngest:false,
         isCurrent:()=>rendering===epoch&&thread.contains(visual),
         api:async url=>{const r=await uxFetch(url,{cache:"no-store"});if(r.outcome.kind!=="ok")throw new Error("Recorrido no disponible.");return r.value;},
         element:(tag,text,cls)=>el(tag,{text,class:cls})});

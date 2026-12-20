@@ -6,6 +6,8 @@ public sealed record SourceMeaningView(string Version,string DossierId,string Sn
 
 public sealed partial class Workspace
 {
+    // A syntactic routing capability, never evidence of support or authorization.
+    public static bool IsSourceRelationQuestionForm(string question)=>RelationQuestionIntent.IsQuestion(question);
     internal const string SourceMeaningVersion="source-label-relation/1";
     sealed record SourceMeaningDraft(RuleIngestionDossier Dossier,HypothesisSpec Spec,List<RuleCandidateCitation> Citations,List<(string Path,string Sha)> Pins,List<string> Reasons,List<string> AmbiguousLabels);
     SourceMeaningDraft ReadSourceMeaning(string dossierId,CancellationToken ct)

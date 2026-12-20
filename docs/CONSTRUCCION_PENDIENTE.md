@@ -2,8 +2,11 @@
 
 La [frontera de intención y matriz de 19 ACE](F2_FRONTERA_INTENCION_Y_PENDIENTES.md)
 separa la derivación del concepto de otra regla que sólo lo usa como base. El
-siguiente corte de mayor impacto es proyectar evidencia tipada y autorizada de
-expedientes congelados en Consulta, preservando revisión y revocación.
+adaptador de [relaciones propuestas en Consulta](F2_RELACIONES_EN_CONSULTA.md)
+ya proyecta evidencia tipada y autorizada de paquetes LABEL congelados en el
+turno estándar, con revisión y revocación. Sigue pendiente ampliar sólo con
+evidencia los contratos no adaptados y validar descubrimiento/semántica sobre
+una referencia pública independiente; no se adjudican los 19 ACE.
 
 El [puente de significado por LABEL](F2_SIGNIFICADO_DESDE_FUENTE.md) permite
 preguntas en español sin identificador técnico en un subconjunto explícito,

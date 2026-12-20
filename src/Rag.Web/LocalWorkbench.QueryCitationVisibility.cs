@@ -10,6 +10,7 @@ internal sealed partial class LocalWorkbench
         var cache=new Dictionary<(string,string,string,string?,string?,string?),bool>();var legacy=0;
         return citation=>
         {
+            if(citation.Code is {} code) return _codeRelations?.Verify(code,citation,default)==true;
             var key=(citation.ResultId,citation.Id,citation.UnitPath,citation.SourceSha256,citation.ContentVersionId,
                 citation.SourcePage is null?null:Wire.Encode(citation.SourcePage));if(cache.TryGetValue(key,out var prior))return prior;
             if(citation.SourcePage is {} page)

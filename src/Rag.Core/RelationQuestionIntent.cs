@@ -13,6 +13,14 @@ internal static class RelationQuestionIntent
         .Split(' ',StringSplitOptions.RemoveEmptyEntries).ToList();
     static bool Prefix(List<string> words,string phrase)=>words.Take(phrase.Split(' ').Length).SequenceEqual(phrase.Split(' '));
     static List<string> Canonical(IEnumerable<string> words)=>words.Where(w=>w is not ("the" or "el" or "la" or "los" or "las" or "de" or "del" or "un" or "una")).ToList();
+    // Routing only, including unsupported secondary rules. Targets still requires
+    // an exact complete object. A documentary mention is not a relation query.
+    internal static bool IsQuestion(string question)
+    {
+        var words=Words(question);
+        if((Prefix(words,"how is")||Prefix(words,"how are"))&&words.Any(w=>w is "calculated" or "accumulated" or "combined"))return true;
+        return new[]{"como se calcula","como se obtiene","de donde se obtiene","como se acumula","como se compone","que compone","que se acumula en","what comprises","which fields are accumulated in"}.Any(p=>Prefix(words,p));
+    }
     internal static bool Targets(IEnumerable<string> aliases,string question)
     {
         var words=Words(question);List<string>? target=null;

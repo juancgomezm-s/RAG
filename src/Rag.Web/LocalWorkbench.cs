@@ -21,6 +21,8 @@ internal sealed record LibraryReadAudiencesInput(string? PublicationId, string? 
 internal sealed record CitationView(string ResultId, string Id, string SourceId, string UnitPath, string SnapshotId,
     int? Page, long? ByteOffset, long? ByteLength, string Text, string? Link)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public QueryCodeEvidence? Code { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public bool? QueryWordMatch { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]

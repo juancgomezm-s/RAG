@@ -5,6 +5,9 @@ using System.Text.RegularExpressions;
 using Rag.Core;
 using Rag.Web;
 var mode=args[0];var root=Path.GetFullPath(args[1]);
+if(mode=="query-relation-prepare"){await QueryRelationTests.Prepare(root);return;}
+if(mode=="query-relation-check"){await QueryRelationTests.Check(root);return;}
+if(mode=="query-relation-guards"){QueryRelationTests.Guards(root);return;}
 if(mode=="relation-intent"){RelationIntentTests.Run(root,Path.GetFullPath(args[2]),Path.GetFullPath(args[3]),Path.GetFullPath(args[4]));return;}
 if(mode=="meaning-prepare"){SourceMeaningTests.Prepare(root);return;}
 if(mode=="meaning-check"){SourceMeaningTests.Check(root);return;}

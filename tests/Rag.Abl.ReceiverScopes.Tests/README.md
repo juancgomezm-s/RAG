@@ -124,3 +124,22 @@ checks the actual Workspace routes against secondary-rule false positives in bot
 languages. Run it before `meaning-check`, which intentionally invalidates two own
 fixtures. The Edge modules test rejection and recovery in the existing panels.
 See [intent boundary and the unchanged 19-ACE criteria](../../docs/F2_FRONTERA_INTENCION_Y_PENDIENTES.md).
+
+Standard Consulta adapter (no inference, ABL or real data):
+
+```powershell
+dotnet artifacts/bin/Rag.Abl.ReceiverScopes.Tests/Release/net10.0/Rag.IntegrationTests.dll query-relation-prepare artifacts/query-relations-new
+dotnet artifacts/bin/Rag.Abl.ReceiverScopes.Tests/Release/net10.0/Rag.IntegrationTests.dll query-relation-check artifacts/query-relations-new
+dotnet artifacts/bin/Rag.Abl.ReceiverScopes.Tests/Release/net10.0/Rag.IntegrationTests.dll query-relation-guards artifacts/query-relations-new
+dotnet artifacts/bin/Rag.Abl.ReceiverScopes.Tests/Release/net10.0/Rag.IntegrationTests.dll edge artifacts/query-relations-new/positive
+dotnet artifacts/bin/Rag.Abl.ReceiverScopes.Tests/Release/net10.0/Rag.IntegrationTests.dll edge artifacts/query-relations-new/conflict
+dotnet artifacts/bin/Rag.Abl.ReceiverScopes.Tests/Release/net10.0/Rag.IntegrationTests.dll edge artifacts/query-relations-new/none
+node --test tests/Rag.Abl.ReceiverScopes.Tests/query-relations-view.test.cjs
+```
+
+Preparation freezes candidates before the query protocol. Each Edge run uses the
+real standard `ask.html`, an ephemeral loopback host, own browser profile and
+short-lived service grants, revoked in `finally`. The positive Edge run retires
+its synthetic source, so run Core controls first. The guards change the separate
+tax-es source profile. No calls to Ollama, production or an external source.
+See [the supported subset and history authorization](../../docs/F2_RELACIONES_EN_CONSULTA.md).

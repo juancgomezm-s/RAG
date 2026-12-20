@@ -40,6 +40,7 @@ internal sealed partial class LocalWorkbench
     /// </summary>
     public async Task<SearchResult> ProductSearchAsync(string question, CancellationToken token, bool web = false)
     {
+        if (_codeRelations?.Search(question, token) is {} relation) return relation;
         var result = QualifyUnansweredPassages(await ProductDocumentSearchAsync(question, token));
         // An inference failure is not permission to send this question to an external fallback.
         if (result.Reason == "InferenceUnavailable" && !web) return result;

@@ -4,7 +4,7 @@
 function describeTurn(turn, options) {
   const generation = Boolean(options && options.generation);
   const citations = (turn.citations || []).map((c, i) => ({
-    n: i + 1, document: c.unitPath, unitPath: c.unitPath, page: c.page ?? null, sourcePage: c.sourcePage, quote: previewPassage(c), resultId: c.resultId, id: c.id, withheld: Boolean(c.withheld),sourceSha256:c.sourceSha256,contentVersionId:c.contentVersionId,walkthrough:Boolean(c.walkthrough),queryWordMatch:c.queryWordMatch
+    n: i + 1, document: c.unitPath, unitPath: c.unitPath, page: c.page ?? null, sourcePage: c.sourcePage, quote: previewPassage(c), resultId: c.resultId, id: c.id, withheld: Boolean(c.withheld),sourceSha256:c.sourceSha256,contentVersionId:c.contentVersionId,walkthrough:Boolean(c.walkthrough),queryWordMatch:c.queryWordMatch,code:c.code
   }));
   const done = describeDocuments(turn, generation, citations);
   done.web = describeWeb(turn.web);
@@ -62,6 +62,7 @@ function describeDocuments(turn, generation, citations) {
   if (turn.withheld) return { state: "withheld", title: turn.message || "La fuente citada ya no se puede verificar para esta versión o acceso.", answer: null, citations };
   if (turn.status === "Clarification") return {state:"clarification",title:turn.message||"Precisa la aplicación, versión o rol del recorrido.",answer:null,citations:[]};
   const answer = typeof turn.answer === "string" && turn.answer.trim() ? turn.answer : null;
+  if(answer && turn.status === "ProposedRelation") return {state:"proposed",title:turn.message || "Relación propuesta; explicación determinista, sin generación.",answer,citations};
   if (answer) return { state: turn.status === "Partial" ? "partial" : "answer", title: turn.status === "Partial" ? "Respuesta parcial: los documentos solo cubren parte de la pregunta." : "Respuesta", answer, citations };
   if (turn.status === "UnverifiedMatches") return {state:"unverified",title:turn.message,answer:null,citations};
   if (citations.length > 0) {
@@ -78,6 +79,7 @@ function describeDocuments(turn, generation, citations) {
 /** Texto de ubicación de una cita: documento y página si la hay. */
 function citationPlace(citation) {
   const name = String(citation.document || "").split("/").pop();
+  if(citation.code) return `${name} · código · revisión ${String(citation.contentVersionId || "").slice(0,12)}`;
   return citation.page ? `${name}, página ${citation.page}` : name;
 }
 
