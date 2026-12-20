@@ -114,8 +114,11 @@ internal static class AblDynamicGraph
             var candidates = new List<AblDynamicCandidate>(); var reasons = targetWalk.Reasons.Concat(receiverWalk?.Reasons ?? []).ToHashSet(StringComparer.Ordinal);
             reasons.Add("RUNTIME_PATHS_ORDER_AND_CONTEXT_UNKNOWN"); reasons.Add("DYNAMIC_PARAMETERS_NOT_CHECKED");
             if (call.ContextUnknown) reasons.Add("SOURCE_CONTEXT_UNKNOWN"); if (receiver is not null) reasons.Add("RECEIVER_DISPATCH_UNKNOWN");
+            var receiverExpression=call.ReceiverExpressionId is null?null:unit.Analysis.Expressions.Single(e=>e.Id==call.ReceiverExpressionId);
+            var mappedScope=receiverExpression?.DeclarationId is not null&&unit.Analysis.ReceiverScopes?.Bindings.Any(b=>b.DeclarationId==receiverExpression.DeclarationId&&b.UseLocation.ByteOffset==receiverExpression.Location.ByteOffset&&b.UseLocation.ByteLength==receiverExpression.Location.ByteLength)==true;
+            if(mappedScope){reasons.Add("RECEIVER_DECLARATION_SCOPE_PROJECTED");reasons.Add("EFFECTIVE_EXPANSION_AND_RUNTIME_IDENTITY_UNVERIFIED");}
             if(receiver is not null && unit.Analysis.InstanceHandleFlow is { } flow)
-                foreach(var diagnostic in flow.Diagnostics) reasons.Add(diagnostic.Code);
+                foreach(var diagnostic in flow.Diagnostics) reasons.Add(mappedScope&&diagnostic.Code=="HANDLE_FLOW_SCOPE_OR_PREPROCESSOR_UNPROVEN"?"HANDLE_WHOLE_UNIT_ORDER_EFFECTS_OR_INSTANCE_UNPROVEN":diagnostic.Code);
             if (call.Kind == "UnsupportedDynamicRun") reasons.Add("CALL_FORM_UNKNOWN");
             foreach (var group in targetWalk.Origins.Where(o => call.Kind != "UnsupportedDynamicRun" && o.EligibleAsName && o.ReferenceName is not null).GroupBy(o => (o.ReferenceName!, o.ReferenceKind!)))
             {

@@ -154,7 +154,7 @@ public sealed partial class Workspace
                     or AblStructureAnalyzer.PreviousV6ExtractKind or AblStructureAnalyzer.PreviousV5ExtractKind or AblStructureAnalyzer.PreviousV4ExtractKind or AblStructureAnalyzer.PreviousV3ExtractKind or AblStructureAnalyzer.PreviousExtractKind
         or AblStructureAnalyzer.LegacyExtractKind
 
-                    or AblDynamicAnalyzer.ExtractKind or AblDynamicAnalyzer.LegacyExtractKind or AblValueAnalyzer.ExtractKind
+                    or AblDynamicAnalyzer.ExtractKind or AblDynamicAnalyzer.LegacyExtractKind or AblDynamicAnalyzer.PreviousExtractKind or AblValueAnalyzer.ExtractKind
 
                     or AblIncludePreprocessingAnalyzer.ExtractKind or AblIncludePreprocessingAnalyzer.MapKind
 
@@ -168,7 +168,7 @@ public sealed partial class Workspace
 
             var producerTask = state.Tasks[record.ProducerTaskId!];
 
-            if (producerTask.Kind is AblDynamicAnalyzer.ExtractKind or AblDynamicAnalyzer.LegacyExtractKind)
+            if (producerTask.Kind is AblDynamicAnalyzer.ExtractKind or AblDynamicAnalyzer.LegacyExtractKind or AblDynamicAnalyzer.PreviousExtractKind)
 
                 Wire.Require(record.Support == Support.Extraido && state.DynamicUnits.Values.Any(result => result.TaskId == producerTask.Id
 

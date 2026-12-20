@@ -251,3 +251,34 @@ Pendiente: conectar el mapeo físico de includes a ese ámbito y acreditar la
 entrada/instancia entre procedimientos. DATASET permanece separado con **4
 contratos Pending**, callbacks/FILL/acumulación sin vínculo semántico demostrado.
 No se reinterpreta el informe v1 ni se convierte inventario en reglas aceptadas.
+
+## Ámbito físico del receptor en el núcleo /3
+
+La proyección perfilada de includes ahora es una dependencia de la extracción
+dinámica. En el caso sellado, hSourceProc se enlaza a su **declaración del propio
+OrderEntity.p, línea6**; no está declarado dentro del include. El include físico
+permite reconstruir el contexto que antes impedía acreditar ese enlace. Se
+guardan proyección/hash, rangos físicos, rutina y declaración; el grafo incorpora
+la relación y la traza existente abre su cita. No se añadió otra pantalla.
+
+La mejora es ámbito léxico, no identidad/valor del handle ni orden garantizado.
+El contraste nativo usa derivados instrumentados explícitos del mismo caso:
+normal, segundo pedido, ausente, dos instancias, reasignación, ruta sin inicializar
+y solicitud BY-REFERENCE frente al formal BY-VALUE. Los handles se observan antes,
+dentro y después de la llamada en el mismo proceso/hilo. Dos instancias del mismo
+archivo difieren; reasignar cambia el destino; sin inicializar aparecen errores
+5705/2125 y los contadores cero no se presentan como resultado confirmado.
+
+Con Sports2000 real -RO -1 se conservan los resultados del oráculo previo:
+6 líneas/4402.02 y 5 líneas/2812.98; el ausente devuelve 0 líneas. El DATASET
+interno comparte handle durante la llamada y el del llamador externo es distinto,
+incluso cuando solicita BY-REFERENCE: observación acotada del formal BY-VALUE,
+no contrato general inferido de filas. El oráculo y las salidas no se indexaron.
+
+El descubrimiento semántico sigue en **4 etapas/Partial**, con 2 candidatos
+desconocidos y 0 hechos. DATASET conserva 4 contratos Pending. Falta un contrato
+de admisión que ligue las observaciones de instancia instrumentada al expediente
+runtime sin generalizarlas, y después firma/shape/transferencia DATASET. Los
+callbacks/FILL/acumulación se mantienen separados. Las trazas nuevas son prueba
+local de laboratorio, no una importación runtime ya soportada ni aceptación F2.
+[Reproducción y límites](../tests/Rag.Abl.ReceiverScopes.Tests/README.md).

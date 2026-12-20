@@ -22,7 +22,7 @@ if(mode=="public") {
  var map=w.DynamicMaps().Single().Result;
  var pubResolution=map.Graph.Resolutions.Single(r=>r.Kind=="RunHandle"&&r.UnitResultId==pubUnit.Id);var pubTrace=w.TraceDynamic(map.Id,pubResolution.Id,"receiver");
  var flow=pubUnit.Analysis.InstanceHandleFlow!;
- if(flow.ScanComplete||flow.Facts.Count!=0||flow.RuntimeVerified||!pubResolution.UnresolvedReasons.Contains("HANDLE_FLOW_SCOPE_OR_PREPROCESSOR_UNPROVEN")||!pubTrace.Reasons.Contains("HANDLE_FLOW_SCOPE_OR_PREPROCESSOR_UNPROVEN")||pubTrace.Origins.Any(o=>o.ReferenceKind=="ProcedureCreation"))throw new Exception("Public source was unsafely propagated");
+ if(flow.ScanComplete||flow.Facts.Count!=0||flow.RuntimeVerified||!pubResolution.UnresolvedReasons.Any(r=>r is "HANDLE_FLOW_SCOPE_OR_PREPROCESSOR_UNPROVEN" or "HANDLE_WHOLE_UNIT_ORDER_EFFECTS_OR_INSTANCE_UNPROVEN")||pubTrace.Origins.Any(o=>o.ReferenceKind=="ProcedureCreation"))throw new Exception("Public source was unsafely propagated");
  File.WriteAllText(Path.Combine(root,"handle-barrier.json"),Wire.Encode(new{pubUnit.UnitPath,pubUnit.AdapterVersion,flow,resolution=pubResolution,trace=pubTrace,
   datasetContracts=w.ContractMaps().Select(x=>x.Result.ChecksByStatus),
   dynamicCalls=w.DynamicUnits().SelectMany(u=>u.Result.Analysis.Calls).GroupBy(c=>c.Kind).ToDictionary(g=>g.Key,g=>g.Count()),acceptsF2=false}));
@@ -62,7 +62,7 @@ Check("restart-preserves-source-context",Wire.Encode(new Workspace(positive.Anal
 var state=WorkspaceStore.OpenReadOnly(positive.Analysis).Read(s=>s);var unit=state.DynamicUnits.Values.Single(u=>u.UnitPath=="main.p");var module=state.ModuleUnits[unit.ModuleResultId];var values=state.Values[module.ValueResultId];var structure=state.StructureUnits[state.CallContracts[values.ContractResultId].StructureResultId];
 var legacyDraft=new AblDynamicAnalyzer().Analyze(positive.Snapshot,positive.Snapshot.Entries.Single(e=>e.Path=="main.p"),structure,values,new HashSet<string>(StringComparer.OrdinalIgnoreCase){"identify","invokeWorker"},adapterVersion:AblDynamicAnalyzer.LegacyVersion);
 Check("legacy-parser-has-no-new-facts-or-json-field",legacyDraft.InstanceHandleFlow is null&&!Wire.Encode(legacyDraft).Contains("instanceHandleFlow"));
-Check("new-parser-preserves-legacy-calls-and-expressions",Wire.Encode(draft with{InstanceHandleFlow=null})==Wire.Encode(legacyDraft));
+Check("new-parser-preserves-legacy-calls-and-expressions",Wire.Encode(draft with{InstanceHandleFlow=null,ReceiverScopes=null})==Wire.Encode(legacyDraft));
 var beforeGraph=AblDynamicGraph.Build(state,state.DynamicUnits.Values.Select(u=>u with{Analysis=u.Analysis with{InstanceHandleFlow=null}}).ToList(),state.ModuleMaps[positive.Map.ModuleMapId],positive.Map.Limits);
 File.WriteAllText(Path.Combine(root,"before-core-graph.json"),Wire.Encode(beforeGraph));
 Check("red-old-core-has-no-creation-origin",!beforeGraph.Nodes.Any(n=>n.Kind=="PersistentProcedureCreation")&&!beforeGraph.Resolutions.SelectMany(r=>r.ReceiverOrigins).Any(o=>o.ReferenceKind=="ProcedureCreation"));

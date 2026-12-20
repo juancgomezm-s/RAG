@@ -5,10 +5,13 @@ namespace Rag.Core;
 
 public sealed class AblDynamicAnalyzer
 {
-    public const string Version = "abl-dynamic-origin/2";
+    public const string Version = "abl-dynamic-origin/3";
+    public const string PreviousVersion = "abl-dynamic-origin/2";
     public const string LegacyVersion = "abl-dynamic-origin/1";
-    internal const string ExtractKind = "abl.dynamic.v2";
-    internal const string MapKind = "abl.dynamic-map.v2";
+    internal const string ExtractKind = "abl.dynamic.v3";
+    internal const string MapKind = "abl.dynamic-map.v3";
+    internal const string PreviousExtractKind = "abl.dynamic.v2";
+    internal const string PreviousMapKind = "abl.dynamic-map.v2";
     internal const string LegacyExtractKind = "abl.dynamic.v1";
     internal const string LegacyMapKind = "abl.dynamic-map.v1";
     internal static bool Simple(string name) => name.Length is > 0 and <= 128 && (char.IsLetter(name[0]) || name[0] == '_')
@@ -23,25 +26,26 @@ public sealed class AblDynamicAnalyzer
         return Simple(value) && routineNames.Contains(value) ? (value, "Routine") : (null, null);
     }
     public AblDynamicDraft Analyze(Snapshot snapshot, InventoryEntry unit, AblStructureResult structure, AblValueResult values,
-        IReadOnlySet<string> routineNames, AblLimits? textLimits = null, AblDynamicLimits? limits = null, CancellationToken cancellation = default, string? adapterVersion = null)
+        IReadOnlySet<string> routineNames, AblLimits? textLimits = null, AblDynamicLimits? limits = null, CancellationToken cancellation = default, string? adapterVersion = null,AblReceiverScopeInput? receiverScopes=null)
     {
         textLimits ??= new(); limits ??= new(); textLimits.Validate(); limits.Validate();
         Wire.Require(structure.SnapshotId == snapshot.Id && structure.ProfileId == snapshot.Profile.Fingerprint && structure.UnitPath == unit.Path
             && structure.SourceSha256 == unit.Sha256 && values.SnapshotId == snapshot.Id && values.UnitPath == unit.Path && structure.Analysis.Complete && values.Analysis.Complete,
             "Entradas de dinámica parciales/de otra revisión.");
         adapterVersion ??= Version;
-        Wire.Require(adapterVersion is Version or LegacyVersion, "Version de dinamica no soportada.");
+        Wire.Require(adapterVersion is Version or PreviousVersion or LegacyVersion, "Version de dinamica no soportada.");
+        Wire.Require(receiverScopes is null || adapterVersion==Version&&receiverScopes.SnapshotId==snapshot.Id&&receiverScopes.ProfileId==snapshot.Profile.Fingerprint&&receiverScopes.RootPath==unit.Path&&!receiverScopes.RuntimeVerified,"Ambito de receptor ajeno al analisis.");
         Worker? worker = null; IReadOnlyList<T>? sourceTokens = null; Func<int,int,EvidenceLocation>? sourceLocate = null;
         var lexical = new AblAnalyzer().AnalyzeWithTokens(snapshot, unit, textLimits, cancellation,
-            (tokens, locate, complete) => { worker = new(snapshot, structure, values, routineNames, tokens, locate, limits, cancellation); worker.Run(complete);
+            (tokens, locate, complete) => { worker = new(snapshot, structure, values, routineNames, tokens, locate, limits, cancellation,receiverScopes); worker.Run(complete);
                 if(complete) { sourceTokens=tokens; sourceLocate=locate; } });
         AblDynamicDraft result=worker is null ? new(false, 0, [], [], [], lexical.Diagnostics, textLimits, limits) : worker.Result(lexical);
-        return adapterVersion == Version && result.Complete && sourceTokens is not null
-            ? result with { InstanceHandleFlow=AblInstanceHandleFlowAnalyzer.Analyze(snapshot,structure,result,sourceTokens,sourceLocate!,cancellation) } : result;
+        if(adapterVersion!=LegacyVersion&&result.Complete&&sourceTokens is not null)result=result with{InstanceHandleFlow=AblInstanceHandleFlowAnalyzer.Analyze(snapshot,structure,result,sourceTokens,sourceLocate!,cancellation)};
+        return result with{ReceiverScopes=receiverScopes};
     }
     private sealed class Budget : Exception { }
     private sealed class Worker(Snapshot snapshot, AblStructureResult structure, AblValueResult values, IReadOnlySet<string> names,
-        IReadOnlyList<T> tokens, Func<int, int, EvidenceLocation> locate, AblDynamicLimits limits, CancellationToken cancellation)
+        IReadOnlyList<T> tokens, Func<int, int, EvidenceLocation> locate, AblDynamicLimits limits, CancellationToken cancellation,AblReceiverScopeInput? receiverScopes)
     {
         private readonly List<AblDynamicExpression> _expressions = [];
         private readonly List<AblDynamicHint> _hints = [];
@@ -60,7 +64,7 @@ public sealed class AblDynamicAnalyzer
             var body = structure.Analysis.Routines.Where(r => r.Body is not null && offset >= r.Body.ByteOffset && offset < r.Body.ByteOffset + r.Body.ByteLength)
                 .OrderBy(r => r.Body!.ByteLength).FirstOrDefault(); return body?.Id ?? AblStructureAnalyzer.MainScope;
         }
-        private AblDynamicExpression Expression(int start, int end, string? scope, int depth = 0, bool symbol = false)
+        private AblDynamicExpression Expression(int start, int end, string? scope, int depth = 0, bool symbol = false,AblReceiverScopeBinding? receiverBinding=null)
         {
             cancellation.ThrowIfCancellationRequested(); if (_expressions.Count >= limits.MaxExpressions || depth >= limits.MaxDepth) throw new Budget();
             var location = Span(start, end); var kind = "Opaque"; string? name = null, referenceKind = null, declaration = null; var children = new List<string>();
@@ -79,6 +83,8 @@ public sealed class AblDynamicAnalyzer
                     if (matches.Count == 0 && scope != AblStructureAnalyzer.MainScope) matches = structure.Analysis.Declarations.Where(d => d.ScopeId == AblStructureAnalyzer.MainScope && d.Name.Equals(name, StringComparison.OrdinalIgnoreCase)).ToList();
                     if (scope is not null && structure.Analysis.LocalBindingSafe && matches.Count == 1 && matches[0].DetailsComplete
                         && matches[0].Kind is AblDeclarationKind.Variable or AblDeclarationKind.Parameter && matches[0].Location.ByteOffset < location.ByteOffset) declaration = matches[0].Id;
+                    if(receiverBinding is not null && receiverBinding.Name.Equals(name,StringComparison.OrdinalIgnoreCase)
+                        && receiverBinding.UseLocation.ByteOffset==location.ByteOffset&&receiverBinding.UseLocation.ByteLength==location.ByteLength)declaration=receiverBinding.DeclarationId;
                 }
             }
             else
@@ -147,7 +153,11 @@ public sealed class AblDynamicAnalyzer
                     }
                     if (start >= end) { _complete = false; _diagnostics.Add(new("DYNAMIC_TARGET_EMPTY", "Destino dinámico vacío; salida parcial.", Span(site.Start, site.End))); break; }
                     var target = Expression(start, end, scope, symbol: symbol); string? receiver = null;
-                    if (receiverStart is { } rs && rs < site.End - 1 && rs < receiverEnd) receiver = Expression(rs, Math.Min(receiverEnd, site.End - 1), scope).Id;
+                    if (receiverStart is { } rs && rs < site.End - 1 && rs < receiverEnd)
+                    {
+                        var range=Span(rs,Math.Min(receiverEnd,site.End-1));var binding=kind=="RunHandle"?receiverScopes?.Bindings.SingleOrDefault(b=>b.UseLocation.ByteOffset==range.ByteOffset&&b.UseLocation.ByteLength==range.ByteLength):null;
+                        receiver=Expression(rs,Math.Min(receiverEnd,site.End-1),binding?.ScopeId??scope,receiverBinding:binding).Id;
+                    }
                     var location = Span(site.Start, site.End); var context = !structure.Analysis.LocalBindingSafe || scope is null || snapshot.Profile.Unknowns().Count > 0 || kind == "UnsupportedDynamicRun" || receiverStart is not null && receiver is null;
                     _calls.Add(new(Wire.Id("dynamic-call", location.ByteOffset.ToString(CultureInfo.InvariantCulture)), kind, location, target.Id, receiver, context));
                 }

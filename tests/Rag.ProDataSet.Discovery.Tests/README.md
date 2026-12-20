@@ -27,8 +27,9 @@ mutaciones al leer y retiro del origen que niega metadatos también tras recarga
 El cierre usa CDP Browser.close sobre el perfil propio y cierra el host propio.
 
 Produce `checks.json`, `result.json`, `rendered.json`, captura y `closed.json`.
-Se crean dos carpetas hermanas QA adicionales: `<record>-web-state` y
-`<record>-web-state-documents`. Tras conservar la evidencia, retirar sólo estados,
+El estado Web QA se crea en `<output>/web-state`, y sus documentos vacíos en
+`<output>/web-state-documents`, sin compartir configuración entre ensayos.
+Los recibos históricos conservan sus rutas originales. Tras conservar la evidencia, retirar sólo estados,
 perfiles y temporales propios cerrados a Papelera. No tocar 5079 ni servicios.
 
 Para un corpus **local ya autorizado**, `analyze <record> <output>` acepta

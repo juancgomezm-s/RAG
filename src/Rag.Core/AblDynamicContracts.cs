@@ -16,6 +16,8 @@ public sealed record AblDynamicDraft(bool Complete, int RemainingCalls, List<Abl
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public AblInstanceHandleFlow? InstanceHandleFlow {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public AblReceiverScopeInput? ReceiverScopes {get;init;}
 }
 public sealed record AblDynamicResult(string Id, string TaskId, int Attempt, string SnapshotId, string ProfileId, long Generation,
     string UnitPath, string SourceSha256, string AdapterVersion, string ModuleResultId, string ModuleMapId, DateTimeOffset CreatedUtc,

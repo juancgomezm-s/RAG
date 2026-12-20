@@ -26,6 +26,7 @@ public sealed partial class Workspace
 
         or AblIncludeAnalyzer.ExtractKind or AblIncludeAnalyzer.MapKind or AblDynamicAnalyzer.ExtractKind or AblDynamicAnalyzer.MapKind
         or AblDynamicAnalyzer.LegacyExtractKind or AblDynamicAnalyzer.LegacyMapKind
+        or AblDynamicAnalyzer.PreviousExtractKind or AblDynamicAnalyzer.PreviousMapKind
 
         or AblDataAnalyzer.ExtractKind or AblDataAnalyzer.MapKind or AblExploreGraphBuilder.GraphKind or AblExploreGraphBuilder.WalkKind or AblObjectRelationMapBuilder.TaskKind or AblBufferFieldMapBuilder.TaskKind
 
@@ -349,7 +350,7 @@ public sealed partial class Workspace
 
         result.AddRange(task.DependsOn.Where(x => state.Tasks[x].State != WorkState.Resuelta
 
-            && !DocumentContextAllowsPartialDependency(state, task, x)).Select(x => "dependencia no resuelta: " + x));
+            && !DocumentContextAllowsPartialDependency(state, task, x)&&!ReceiverScopeAllowsPartialDependency(state,task,x)).Select(x => "dependencia no resuelta: " + x));
 
         if (task.Attempts >= task.MaxAttempts && task.State == WorkState.Pendiente) result.Add("presupuesto de intentos agotado");
 

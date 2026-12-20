@@ -32,7 +32,7 @@ if(mode is "analyze" or "prepare" or "fixture"){
  File.WriteAllText(Path.Combine(root,"summary.json"),Wire.Encode(new{snapshot=snapshot.Id,profile=snapshot.Profile.Fingerprint,d.State,reportComplete=d.Report?.Complete,candidates=d.Report?.Candidates.Select(c=>new{c.UnitPath,c.State,c.Action,c.Condition}),walks=w.ExploreResults().Count,unresolved=d.Report?.OpenQuestionIds,acceptsF2=false}));
  File.WriteAllText(Path.Combine(root,"discovery.json"),Wire.Encode(w.ShowDiscovery(d.DiscoveryPlanId)));
  File.WriteAllText(Path.Combine(root,"structure.json"),Wire.Encode(ws.StructureUnits.Values));
- var catalog=record+"-web-state";new ManagedCodeSources(catalog,record,null,null,"own",Path.Combine(root,"state")).Change(new("own","assembled","Local test source",true,snapshot.Profile,0,Guid.NewGuid()),default);
+ var catalog=Path.Combine(root,"web-state");new ManagedCodeSources(catalog,record,null,null,"own",Path.Combine(root,"state")).Change(new("own","assembled","Local test source",true,snapshot.Profile,0,Guid.NewGuid()),default);
  File.WriteAllText(Path.Combine(root,"launch.json"),Wire.Encode(new{state=catalog,scope=record,analysis=Path.Combine(root,"state"),snapshotId=snapshot.Id,generation=d.Generation,profileId=d.ProfileId,dossierId=d.Id,schemaMap=d.Report?.DataMapId is {} data?w.DataMaps().Single(x=>x.Result.Id==data).Result.SchemaMapId:""}));
  return;
 }
@@ -42,7 +42,7 @@ if(mode=="retire"){
 }
 if(mode=="edge"){
  if(!OperatingSystem.IsWindows())throw new Exception("Windows Edge test required");
- var catalog=record+"-web-state";var credentials=new ServiceCredentialStore(catalog);var(a,allowed)=credentials.Issue(new("public-source-reader",[new("code:own","reader"),new("library:qa","reader")],1),"own-test",DateTimeOffset.UtcNow);
+ using var launch=System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(Path.Combine(root,"launch.json")));var catalog=launch.RootElement.GetProperty("state").GetString()!;var credentials=new ServiceCredentialStore(catalog);var(a,allowed)=credentials.Issue(new("public-source-reader",[new("code:own","reader"),new("library:qa","reader")],1),"own-test",DateTimeOffset.UtcNow);
  var(b,denied)=credentials.Issue(new("different-source-reader",[new("code:other","reader"),new("library:qa","reader")],1),"own-test",DateTimeOffset.UtcNow);
  File.WriteAllText(Path.Combine(catalog,"policy.json"),Wire.Encode(new{version="access-policy/1",grants=new[]{new{principal=System.Security.Principal.WindowsIdentity.GetCurrent().User!.Value,role="administrator",space="*"}}}));
  using var process=new System.Diagnostics.Process{StartInfo=new("node"){UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true}};process.StartInfo.ArgumentList.Add("tests/Rag.ProDataSet.Discovery.Tests/edge.cjs");process.StartInfo.ArgumentList.Add(root);if(args.Length>3)process.StartInfo.ArgumentList.Add(args[3]);

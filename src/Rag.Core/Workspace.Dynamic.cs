@@ -8,13 +8,14 @@ public sealed partial class Workspace
     public AblDynamicPlan PrepareDynamic(string sourceId, string? expectedSnapshotId = null, long? expectedGeneration = null)
     {
         var modules = PrepareModules(sourceId, expectedSnapshotId, expectedGeneration);
+        var includes=PrepareIncludesProfile(sourceId,expectedSnapshotId,expectedGeneration);
         return _store.Update(state =>
         {
             var lexical = modules.Values.Contracts.Structure.Lexical;
             Wire.Require(state.Latest.GetValueOrDefault(sourceId) == lexical.SnapshotId && state.SourceGenerations[sourceId] == lexical.Generation, "Cambió la activación al preparar dinámica.");
             var snapshot = state.Snapshots[lexical.SnapshotId];
-            var units = modules.UnitTaskIds.Select(id => Add(state, snapshot, AblDynamicAnalyzer.ExtractKind, AnalysisDependencyKey([id, modules.MapTaskId]),
-                "Expresiones/orígenes de llamada dinámica " + AblDynamicAnalyzer.Version, state.Tasks[id].UnitPath, [id, modules.MapTaskId], 2, null).Id).ToList();
+            var units = modules.UnitTaskIds.Select(id => Add(state, snapshot, AblDynamicAnalyzer.ExtractKind, AnalysisDependencyKey([id, modules.MapTaskId,includes.MapTaskId]),
+                "Expresiones/orígenes de llamada dinámica " + AblDynamicAnalyzer.Version, state.Tasks[id].UnitPath, [id, modules.MapTaskId,includes.MapTaskId], 2, null).Id).ToList();
             var map = Add(state, snapshot, AblDynamicAnalyzer.MapKind, AnalysisDependencyKey(units.Append(modules.MapTaskId)), "Orígenes y destinos candidatos dinámicos; sin evaluar ni ejecutar nombres/receptores.",
                 null, units.Append(modules.MapTaskId).ToList(), 1, null); return new AblDynamicPlan(modules, units, map.Id);
         });
@@ -27,10 +28,11 @@ public sealed partial class Workspace
         textLimits.Validate(); structureLimits.Validate(); callLimits.Validate(); valueLimits.Validate(); moduleLimits.Validate(); limits.Validate(); Wire.Text(owner, "propietario");
         Wire.Require(maxTasks is >= 1 and <= 10000 && leaseSeconds is >= 1 and <= 86400, "Presupuesto/lease de dinámica inválido.");
         if (expectedGeneration.HasValue) cancellation.ThrowIfCancellationRequested();
-        var plan = PrepareDynamic(sourceId, expectedSnapshotId, expectedGeneration); var upstream = RunModules(sourceId, maxTasks, textLimits, structureLimits, callLimits, valueLimits, moduleLimits, owner, leaseSeconds, cancellation, expectedSnapshotId, expectedGeneration);
-        var expected = plan.Modules.Values.Contracts.Structure.Lexical; var actual = upstream.Plan.Values.Contracts.Structure.Lexical;
-        Wire.Require(actual.SnapshotId == expected.SnapshotId && actual.Generation == expected.Generation, "Cambió activación durante dependencias de dinámica.");
-        var processed = upstream.Processed; var results = upstream.Results.ToList(); var ids = plan.UnitTaskIds.Append(plan.MapTaskId).ToHashSet(StringComparer.Ordinal);
+        var plan = PrepareDynamic(sourceId, expectedSnapshotId, expectedGeneration);
+        var includeRun=RunIncludesProfile(sourceId,maxTasks,textLimits,owner:owner,leaseSeconds:leaseSeconds,cancellation:cancellation,expectedSnapshotId:expectedSnapshotId,expectedGeneration:expectedGeneration);
+        var processed=includeRun.Processed;var results=includeRun.Results.ToList();
+        if(processed<maxTasks&&!cancellation.IsCancellationRequested){var upstream=RunModules(sourceId,maxTasks-processed,textLimits,structureLimits,callLimits,valueLimits,moduleLimits,owner,leaseSeconds,cancellation,expectedSnapshotId,expectedGeneration);processed+=upstream.Processed;results.AddRange(upstream.Results);}
+        var ids = plan.UnitTaskIds.Append(plan.MapTaskId).ToHashSet(StringComparer.Ordinal);
         while (processed < maxTasks && !cancellation.IsCancellationRequested)
         {
             var next = Tasks().FirstOrDefault(t => ids.Contains(t.Task.Id) && t.EffectiveState == WorkState.Pendiente); if (next is null) break;
@@ -41,11 +43,15 @@ public sealed partial class Workspace
                 {
                     var module = state.ModuleUnits.Values.Single(u => claim.DependsOn.Contains(u.TaskId) && CurrentModule(state, u) && u.Analysis.Complete);
                     var map = state.ModuleMaps.Values.Single(m => claim.DependsOn.Contains(m.TaskId) && CurrentModuleMap(state, m));
-                    var value = state.Values[module.ValueResultId]; return (Value: value, Structure: state.StructureUnits[state.CallContracts[value.ContractResultId].StructureResultId], Names: DynamicRoutineNames(state, map));
+                    var include=state.IncludeProfilePreprocessing!.Maps.Values.Single(m=>claim.DependsOn.Contains(m.TaskId)&&CurrentProfileIncludeMap(state,m));
+                    var value = state.Values[module.ValueResultId]; return (Value: value, Structure: state.StructureUnits[state.CallContracts[value.ContractResultId].StructureResultId], Names: DynamicRoutineNames(state, map),Include:include);
                 });
                 var snapshot = GetSnapshot(claim.SnapshotId);
+                AblReceiverScopeInput scopes;
+                try{scopes=ReadReceiverScopes(input.Include.Id,input.Structure,cancellation);}
+                catch(OperationCanceledException){Finish(claim.Id,claim.ClaimToken!,WorkState.Parcial,"Ambito de receptor cancelado; sin publicar vinculacion.");break;}
                 results.Add(CompleteDynamic(claim.Id, claim.ClaimToken!, new AblDynamicAnalyzer().Analyze(snapshot, snapshot.Entries.Single(e => e.Path == claim.UnitPath), input.Structure, input.Value,
-                    input.Names, textLimits, limits, cancellation)).Id);
+                    input.Names, textLimits, limits, cancellation,receiverScopes:scopes)).Id);
             }
             else if (CompleteDynamicMap(claim.Id, claim.ClaimToken!, limits, cancellation) is { } map) results.Add(map.Id);
             processed++;
@@ -72,6 +78,7 @@ public sealed partial class Workspace
         var module = state.ModuleUnits.Values.Single(u => task.DependsOn.Contains(u.TaskId) && CurrentModule(state, u) && u.Analysis.Complete);
         var map = state.ModuleMaps.Values.Single(m => task.DependsOn.Contains(m.TaskId) && CurrentModuleMap(state, m)); var value = state.Values[module.ValueResultId];
         var structure = state.StructureUnits[state.CallContracts[value.ContractResultId].StructureResultId]; var snapshot = state.Snapshots[task.SnapshotId]; var unit = snapshot.Entries.Single(e => e.Path == task.UnitPath);
+        Wire.Require(draft.ReceiverScopes is {} scopes && state.IncludeProfilePreprocessing!.Maps.TryGetValue(scopes.IncludeMapId,out var include)&&task.DependsOn.Contains(include.TaskId)&&CurrentProfileIncludeMap(state,include),"Falta mapa perfilado vigente del receptor.");
         ValidateDynamicDraft(draft, snapshot, unit, structure, value, DynamicRoutineNames(state, map));
         var evidence = DynamicItems(draft).ToDictionary(item => item.Id, item => AddEvidenceInState(state, task.SnapshotId, unit.Path, item.Location, Support.Extraido,
             "Expresión/indicio/ocurrencia textual de dinámica; sin valor evaluado ni destino ejecutado.", task.Id, AblDynamicAnalyzer.Version).Id, StringComparer.Ordinal);
@@ -83,6 +90,7 @@ public sealed partial class Workspace
         SetAblOutcome(task, draft.Complete ? WorkState.Resuelta : WorkState.Parcial, $"{AblDynamicAnalyzer.Version}: {draft.Calls.Count} llamadas, {draft.Expressions.Count} expresiones; {resultId}.", evidence.Values.ToList()); return result;
     });
     private static bool CurrentDynamic(WorkspaceState state, AblDynamicResult result) => result.AdapterVersion == AblDynamicAnalyzer.Version && CurrentAbl(state, result.TaskId, result.Attempt)
+        && result.Analysis.ReceiverScopes is {} scopes&&state.IncludeProfilePreprocessing is {} includes&&includes.Maps.TryGetValue(scopes.IncludeMapId,out var include)&&CurrentProfileIncludeMap(state,include)
         && state.ModuleUnits.TryGetValue(result.ModuleResultId, out var unit) && CurrentModule(state, unit)
         && state.ModuleMaps.TryGetValue(result.ModuleMapId, out var map) && CurrentModuleMap(state, map);
     private static bool CurrentDynamicMap(WorkspaceState state, AblDynamicMap map) => map.AdapterVersion == AblDynamicAnalyzer.Version && CurrentAbl(state, map.TaskId, map.Attempt)
@@ -154,7 +162,7 @@ public sealed partial class Workspace
         var context = AblDynamicGraph.ContextFor(state, map.UnitResultIds.Select(id => state.DynamicUnits[id]).ToList(), state.ModuleMaps[map.ModuleMapId]);
         context = new(map.Graph.Nodes, map.Graph.Links, context.References, context.CycleNodes);
         var walk = AblDynamicGraph.Walk(context, root, role == "target", maxDepth, maxVisits);
-        var reasons=role=="receiver" ? walk.Reasons.Concat(resolution.UnresolvedReasons.Where(r=>r.StartsWith("HANDLE_FLOW_",StringComparison.Ordinal))).Distinct().Order(StringComparer.Ordinal).ToList() : walk.Reasons;
+        var reasons=role=="receiver" ? walk.Reasons.Concat(resolution.UnresolvedReasons.Where(r=>r.StartsWith("HANDLE_",StringComparison.Ordinal)||r is "RECEIVER_DECLARATION_SCOPE_PROJECTED" or "EFFECTIVE_EXPANSION_AND_RUNTIME_IDENTITY_UNVERIFIED")).Distinct().Order(StringComparer.Ordinal).ToList() : walk.Reasons;
         return new(map.Id, resolution.Id, role, walk.NodeIds.Select(id => context.NodeIndex[id]).ToList(), walk.Links, walk.Origins, walk.Truncated, reasons,
             "Dependencias potenciales y orígenes con elegibilidad nominal; sin valores, concatenación evaluada, reaching definitions, despacho de handles o contextos de invocación exactos.");
     });

@@ -190,3 +190,14 @@ para su entrada externa. No se infiere ausencia de alias/reinicialización/escap
 Siguiente requisito: mapeo físico de includes y entrada/instancia entre módulos;
 DATASET, callback y acumulación siguen separados. No es aceptación F2 ni cambio
 de 5079. [Alcance](F2_PRODATASET_PUBLICO.md).
+
+### F2: include físico enlazado; identidad observada aún separada
+
+Dinámica /3 ya vincula el receptor con la declaración del procedimiento mediante
+la proyección física perfilada, dentro del subconjunto 11.7 documentado. No es
+una nueva vista ni resolución general del handle. ProDataSet continúa en 4
+etapas/Partial; las observaciones nativas con dos instancias/reasignación y
+DATASET referencia/copia están capturadas sin indexar el oráculo. Siguiente
+construcción: admitir ese vínculo runtime por sesión/ejecución con garantías,
+después contrato DATASET (4 Pending) y callbacks por separado. No se declara
+F2 aceptada. [Prueba reproducible](../tests/Rag.Abl.ReceiverScopes.Tests/README.md).

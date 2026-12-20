@@ -1,0 +1,75 @@
+# Physical include scopes and observed ProDataSet instance controls
+
+`abl-dynamic-origin/3` adds a dependency on the profile include projection to
+dynamic extraction. The persisted receiver expression can cite its module HANDLE
+declaration across a procedure boundary even when raw include markers made local
+binding unsafe. This changes the core graph, not a new product view.
+
+Supported: a unique physical-root `DEFINE VARIABLE name AS HANDLE NO-UNDO`,
+ASCII identifier, main or a closed simple PROCEDURE in the same physical root,
+11.7 profile, complete bounded projection with no unsupported substitution or
+namespace collision. Declaration, routine header and receiver are mapped back
+to exact source slices; sources are reverified before completing the binding.
+Unclassified/shared/shadow/abbreviated declarations, ambiguous includes, unknown
+profile, nonphysical origin or other language preserve unknown. A declaration
+in an include itself is not yet a supported receiver declaration in this cut.
+
+This is lexical storage scope, **not** a reaching definition, handle value,
+runtime instance, call-order proof or verified DATASET transfer. Existing
+CandidatesOnly/Unknown and runtime guards remain. A partial published include
+map can feed only the v3 extraction consumer's conservative fallback; an
+incomplete root cannot yield bindings, and unrelated task types remain blocked.
+Cancelled/failed producers without a published map remain blocked. V1/v2
+records keep their original validation/encoding and are not interpreted as v3.
+
+Limits: existing source/aggregate caps; 1 MiB virtual root, 25k tokens, 5k
+control nodes, 256 tokens per statement and 64 RUN sites per unit. No automatic
+library migration, native execution endpoint or new menu is introduced.
+
+## Reproduce
+
+Use the single checkout, the already authorized local OpenEdge 11.7 installation
+and the previously frozen public-source record. Output directories must be new.
+The record/reference digest is pinned; no external source code is redistributed.
+
+```powershell
+& tests/Rag.Abl.ReceiverScopes.Tests/Invoke-ProDataSet.ps1 `
+  -InstallationRoot $authorizedOpenEdgeRoot -RecordRoot $frozenRecord -OutputDirectory $nativeOutput
+dotnet build tests/Rag.Abl.ReceiverScopes.Tests -c Release `
+  -m:1 /nodeReuse:false /p:UseSharedCompilation=false /p:IncludeBundledOmniIkRuntime=false
+dotnet artifacts/bin/Rag.Abl.ReceiverScopes.Tests/Release/net10.0/Rag.IntegrationTests.dll `
+  core $freshCoreOutput $nativeOutput $sealedV2Workspace $frozenRecord
+```
+
+The script creates one disposable Sports2000 laboratory database and uses
+`-RO -1`, bounded hidden children and the pinned compiler. The executed sources
+are **instrumented derivatives**: log probes plus explicit own test hooks for
+replacement and skipping initialization. They are not byte-identical to the
+original nor native application captures. Original files/reference stay intact;
+RAG indexes only the original six sources, not the driver, probes, outputs or
+expected aggregates. Native handles are compared during the call, within one
+PID/thread/run. Equal rows or file names never establish instance identity.
+
+Seven scenarios: order 1, order 2, absent order, two owners, reassignment,
+uninitialized path and caller request BY-REFERENCE against formal BY-VALUE.
+The same ordered query result is compared with the previously frozen direct
+AVM oracle. No-init's zero-valued counters are **not a proved zero**: native
+5705/2125 make that outcome unknown/failed. The trace's `-1` callback locations
+are not original source lines. Callback semantics are not accepted by this test.
+
+After the existing ProDataSet ingestion replay with the pinned Windows include
+policy receipt, run the following against its fresh output:
+
+```powershell
+dotnet artifacts/bin/Rag.Abl.ReceiverScopes.Tests/Release/net10.0/Rag.IntegrationTests.dll public $publicReplay
+dotnet artifacts/bin/Rag.Abl.ReceiverScopes.Tests/Release/net10.0/Rag.IntegrationTests.dll edge $publicReplay
+```
+
+The first saves scope/trace/sealed-state proof. The second uses an owned Edge
+profile, localhost-only temporary host and synthetic read tokens; Code ->
+Lineage -> dynamic calls -> Rastrear receptor opens the original declaration.
+Other-source/anonymous/stale access and revocation are checked, then host and
+browser close. It does not start Ollama or use 5079. Native identity controls
+remain local test evidence: they are not yet a new accepted runtime-import
+contract or automatic business-rule proof. DATASET contracts and callbacks
+remain separate pending product work.
