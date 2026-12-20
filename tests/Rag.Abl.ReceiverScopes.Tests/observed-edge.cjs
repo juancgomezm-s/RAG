@@ -1,0 +1,32 @@
+'use strict';
+module.exports=async function({root,cfg,get,auth,write,ev,until,check,cdp,out,origin}){
+ const fs=require('fs'),path=require('path');const id=JSON.parse(fs.readFileSync(path.join(root,'conditioned-admission.json'))).id;
+ const base='/api/managed-code/own/revisions/'+cfg.snapshotId+'/ingestion-dossiers/'+cfg.dossierId+'/observed-candidates';
+ const catalogQuery=base+'?'+new URLSearchParams({generation:cfg.generation,profileId:cfg.profileId});
+ const query=catalogQuery+'&admissionId='+id;
+ const catalog=await get(catalogQuery),response=await get(query),a=JSON.parse(response.text);write('candidate-before-question.json',a);
+ check('candidate-present-before-question-in-existing-dossier',catalog.status===200&&JSON.parse(catalog.text).items.some(x=>x.id===id)&&a.state==='Partial'&&a.candidates.length===1&&a.candidates[0].activations.length===6);
+ check('candidate-keeps-static-condition-and-observed-activation-distinct',a.candidates[0].state==='CandidatoCondicionado'&&a.candidates[0].conceptState==='Desconocido'&&a.candidates[0].validity.state==='Desconocido'&&!response.text.includes('4402.02'));
+ check('conditioned-anonymous-and-other-source-denied',(await get(query,'')).status===401&&(await get(query,auth.denied)).status===403);
+ check('conditioned-stale-profile-and-generation-denied',(await get(query.replace(cfg.profileId,'0'.repeat(64)))).status!==200&&(await get(query.replace('generation='+cfg.generation,'generation='+(cfg.generation+1)))).status!==200);
+ // This is a literal source lookup, after registration, not a generated answer or candidate semantic recall.
+ const search='/api/managed-code/own/revisions/'+cfg.snapshotId+'/text-search?'+new URLSearchParams({generation:cfg.generation,query:'ttOrder.OrderTotal',pathFilter:'OrderSource.p'});
+ const found=await get(search),page=JSON.parse(found.text);write('source-query-after-registration.json',page);
+ check('literal-source-query-after-candidate-with-citation',found.status===200&&page.hits.some(h=>h.unitPath==='OrderSource.p'&&h.line===40));
+ await cdp('Page.navigate',{url:origin+'/index.html#codigo?'+new URLSearchParams({source:'own',revision:cfg.snapshotId,configuration:'1',ingestionDossiers:'1'})});
+ await until(`[...document.querySelectorAll('#code-body article')].some(r=>r.innerText.includes(${JSON.stringify(cfg.dossierId)})&&r.querySelector('button')?.textContent==='Abrir expediente')`);
+ await ev(`(()=>{const r=[...document.querySelectorAll('article')].find(r=>r.innerText.includes(${JSON.stringify(cfg.dossierId)})&&r.querySelector('button')?.textContent==='Abrir expediente');r.querySelector('button').click();return true})()`);
+ await until(`[...document.querySelectorAll('#code-body article')].some(r=>r.innerText.includes(${JSON.stringify(id)})&&r.querySelector('button')?.textContent==='Abrir candidatos condicionados')`);
+ await ev(`(()=>{const r=[...document.querySelectorAll('article')].find(r=>r.innerText.includes(${JSON.stringify(id)})&&r.querySelector('button')?.textContent==='Abrir candidatos condicionados');r.querySelector('button').click();return true})()`);
+ await until("document.querySelector('.conditioned-rule-candidates').innerText.includes('Estado CandidatoCondicionado; concepto Desconocido.')");
+ check('Edge-existing-dossier-has-condition-effect-scope-and-unknown-validity',await ev("(()=>{const t=document.querySelector('.conditioned-rule-candidates').innerText;return t.includes('Condición · Extraido')&&t.includes('Efecto · Extraido')&&t.includes('Alcance · Extraido')&&t.includes('Validez · Desconocido')&&t.includes('ttOline.ExtendedPrice')})()"));
+ await ev("(()=>{const s=document.querySelector('.conditioned-rule-candidates h5');s.scrollIntoView({block:'center',behavior:'instant'});return true})()");
+ await until("(()=>{const r=document.querySelector('.conditioned-rule-candidates h5').getBoundingClientRect();return r.top>=0&&r.bottom<innerHeight})()");
+ fs.writeFileSync(path.join(out,'conditioned-candidate.png'),Buffer.from((await cdp('Page.captureScreenshot',{format:'png'})).data,'base64'));
+ await ev("[...document.querySelectorAll('.conditioned-rule-candidates button')].find(b=>b.textContent==='Ver cita original').click();true");
+ await until("document.querySelector('#code-evidence-body')?.innerText.includes('FOR EACH ttOline WHERE ttOline.OrderNum = ttOrder.OrderNum:')");
+ check('Edge-conditioned-standard-original-citation-opened',true);write('conditioned-rendered.json',await ev("document.querySelector('.conditioned-rule-candidates').innerText"));
+ const citation='/api/managed-code/own/evidence/'+cfg.snapshotId+'/'+a.candidates[0].condition.citations[0].evidenceId;
+ check('conditioned-citation-other-source-denied',(await get(citation,auth.denied)).status===403);
+ return {query,citation};
+};

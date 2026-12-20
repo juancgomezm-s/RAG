@@ -134,6 +134,15 @@ public static partial class Program
             object? result;
             switch (command)
             {
+                case "rules observed-import":
+                    parsed.Allow("state","snapshot","generation","packet");
+                    Wire.Require(long.TryParse(parsed.Required("generation"),NumberStyles.None,CultureInfo.InvariantCulture,out var observedGeneration)&&observedGeneration>0,"Generación inválida.");
+                    result=workspace.RegisterObservedRuleCandidates(parsed.Required("snapshot"),observedGeneration,parsed.Required("packet"),cancellation);
+                    break;
+                case "rules observed-show":
+                    parsed.Allow("state","admission","packet");
+                    result=workspace.ReadObservedRules(parsed.Required("admission"),parsed.Required("packet"),cancellation);
+                    break;
                 case "documents export pack":
                 case "documents export validate":
                 case "documents export preview":

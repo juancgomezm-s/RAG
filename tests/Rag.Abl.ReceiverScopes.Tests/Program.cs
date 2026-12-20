@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using Rag.Core;
 using Rag.Web;
 var mode=args[0];var root=Path.GetFullPath(args[1]);
+if(mode=="observed-rules"){ObservedRuleTests.Run(root,Path.GetFullPath(args[2]),Path.GetFullPath(args[3]));return;}
 if(mode=="instances"){InstanceTests.Run(root,Path.GetFullPath(args[2]),Path.GetFullPath(args[3]));return;}
 if(mode=="instances-schema"){InstanceTests.Run(root,Path.GetFullPath(args[2]),Path.GetFullPath(args[3]),true);return;}
 if(mode=="instances-callback"){InstanceTests.Run(root,Path.GetFullPath(args[2]),Path.GetFullPath(args[3]),true,true);return;}

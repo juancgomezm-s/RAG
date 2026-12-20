@@ -346,6 +346,7 @@ public sealed partial class WorkspaceStore
                 Wire.Require(id == dossier.Id, "Clave de expediente de ingesta alterada.");
                 RuleIngestionContract.Validate(state, dossier);
             }
+        if(state.ObservedRuleAdmissions is not null)foreach(var (id,admission) in state.ObservedRuleAdmissions){Wire.Require(id==admission.Id,"Clave de registro condicionado alterada.");ObservedRuleContract.Validate(state,admission);}
         ValidateEvidenceAuditState(state);
         ValidatePackageComparisonState(state);
         ValidateSchemaTypeState(state);

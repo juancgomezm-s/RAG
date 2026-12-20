@@ -79,7 +79,7 @@ public static class AblInstanceObservations
     sealed record FileHash(string File, string Sha256);
     sealed record Event(string Phase, string Owner, string Receiver, string Dataset, int Line);
 
-    internal static AblRuntimeReport Read(string file, byte[] bytes, Snapshot snapshot, long generation, string? runId, Workspace? workspace)
+    internal static AblRuntimeReport Read(string file, byte[] bytes, Snapshot snapshot, long generation, string? runId, Workspace? workspace, bool retainAllCalls = false)
     {
         Need(workspace is not null); var folder = Path.GetDirectoryName(file)!; var p = Decode<AblInstancePacket>(bytes);
         var withCallbacks=p.Version==CallbackVersion;var withSchema=p.Version==SchemaVersion||withCallbacks;
@@ -261,7 +261,7 @@ public static class AblInstanceObservations
             dispatchCount+=accepted.Count;datasetCount+=accepted.Count(c=>c.Instance?.Dataset is not null);
             schemaCount+=accepted.Count(c=>c.Instance?.Dataset?.Schema?.State=="CompatibleNativeCompiledSchema");mapCount+=accepted.Sum(c=>c.Instance?.Dataset?.Schema?.SourceMaps.Count??0);
             callbackCount+=accepted.Sum(c=>c.Instance?.Callbacks?.Count??0);
-            result.Add(new(session.Id,session.ProcessId,accepted.Count>0?"ObservedInstrumentedDispatch":"NoObservedDispatch",runId is null?[]:accepted,gaps));
+            result.Add(new(session.Id,session.ProcessId,accepted.Count>0?"ObservedInstrumentedDispatch":"NoObservedDispatch",runId is null&&!retainAllCalls?[]:accepted,gaps));
         }
         // Recheck sources after artifact validation; caller revalidates authorization/configuration too.
         foreach(var source in p.Sources) _=Artifact(snapshot.Root,new(source.Path,inventory[source.Path].Sha256!),65536);

@@ -231,3 +231,10 @@ y abstención si falta el callback. No es generación en Consulta ni cierre de
 DES-014: sigue pendiente extraer/admitir ese candidato semántico antes de la
 pregunta y contrastarlo independientemente, sin convertir este caso conocido
 en una muestra reservada o declarar aceptados los 19 ACE.
+
+DES-014 incorpora ahora [registro previo de candidato condicionado](F2_CANDIDATO_CONDICIONADO.md):
+Condition/Effect/Scope y citas fuente, activaciones admitidas aparte, registro
+inmutable/idempotente ligado al expediente existente y visible en su panel.
+Mantiene Concept/Validity desconocidos y State Partial. No resuelve aún concepto,
+alias/relaciones fuera de la clase técnica reconocida, revisión/conflictos
+semánticos ni prueba reservada; tampoco cambia las cuatro etapas estáticas.

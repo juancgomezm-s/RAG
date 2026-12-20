@@ -267,6 +267,8 @@ public sealed class WorkspaceState
     public Dictionary<string, DiscoveryCheckpoint> DiscoveryCheckpoints { get; set; } = new(StringComparer.Ordinal);
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<string, RuleIngestionDossier>? RuleIngestionDossiers { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, ObservedRuleAdmission>? ObservedRuleAdmissions { get; set; }
     public Dictionary<string, EvidenceAuditPlan> EvidenceAuditPlans { get; set; } = new(StringComparer.Ordinal);
     public Dictionary<string, EvidenceAuditResult> EvidenceAuditResults { get; set; } = new(StringComparer.Ordinal);
     public Dictionary<string, PackageComparisonPlan> PackageComparisonPlans { get; set; } = new(StringComparer.Ordinal);

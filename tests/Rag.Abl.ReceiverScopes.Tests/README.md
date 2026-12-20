@@ -93,3 +93,9 @@ Schema/map capture is explicit with `Invoke-ProDataSet.ps1 -SchemaMap` and mode
 and use `instances-callback` for the closed temporary-accumulator subset.
 Default invocation is unchanged /1; /2 and /3 cannot be downgraded into it.
 See [native schema/map/callback limits](../../docs/F2_DATASET_MAPA_CALLBACK.md).
+
+After the runtime import and before queries, `observed-rules NEW_OUTPUT
+NATIVE_CAPTURE FRESH_PUBLIC_REPLAY` exercises the real CLI conditioned-candidate
+admission. Build Rag.Cli first. `edge FRESH_PUBLIC_REPLAY` detects its marker and
+opens the existing ingestion dossier, candidate and original citation, with
+permission/revocation controls. See [the deliberately partial DES-014 contract](../../docs/F2_CANDIDATO_CONDICIONADO.md).

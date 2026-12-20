@@ -145,6 +145,21 @@ public sealed partial class Workspace
 
             cancellation.ThrowIfCancellationRequested();
 
+            // This producer is an immutable registered admission, not an extraction WorkItem.
+            // Only its exact static source clauses are readable here; runtime claims still
+            // require ReadObservedRules and fresh host-configured capture validation.
+            if(state.Evidence.TryGetValue(id,out var admitted)&&admitted.Origin==ObservedRuleContract.Version)
+            {
+                Wire.Require(admitted.SnapshotId==snapshotId&&admitted.Support==Support.Extraido&&admitted.ProducerTaskId is null
+                    &&admitted.Location.PdfPage is null&&admitted.Location.Docx is null&&admitted.Location.Csv is null
+                    &&state.ObservedRuleAdmissions is not null&&state.ObservedRuleAdmissions.Values.Any(a=>a.SnapshotId==snapshotId
+                        &&a.ProfileId==admitted.ProfileId&&a.Generation==admitted.Generation
+                        &&a.Candidates.SelectMany(ObservedRuleContract.Citations).Any(c=>c.EvidenceId==id&&c.SourceSha256==admitted.SourceSha256
+                            &&c.UnitPath==admitted.UnitPath&&c.ByteOffset==admitted.Location.ByteOffset&&c.ByteLength==admitted.Location.ByteLength)),
+                    "La cláusula no tiene un registro condicionado exacto; no se acepta evidencia local arbitraria.");
+                records.Add(admitted);continue;
+            }
+
             Wire.Require(state.Evidence.TryGetValue(id, out var record) && record.SnapshotId == snapshotId
 
                 && record.ProducerTaskId is { } producer && state.Tasks.TryGetValue(producer, out var task)

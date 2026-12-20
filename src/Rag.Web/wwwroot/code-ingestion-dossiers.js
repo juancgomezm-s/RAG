@@ -18,9 +18,30 @@ async function showCodeIngestionDossiers(host,params,revision,signal){
     else detail.append(element("p","Expediente histórico v1: no acredita propagación por cambios ni punto fijo."));
     for(const c of d.report.candidates){const card=element("article",null,"code-card");card.append(element("h4",c.unitPath),element("p",`Estado candidato: ${c.state}; guardas textuales: ${c.guards.length}.`));
      for(const [name,fact] of [["Condición",c.condition],["Acción",c.action]]){card.append(element("p",`${name} · ${fact.state}: ${fact.summary??"Desconocido"}`));for(const citation of fact.citations){card.append(element("pre",citation.text??"Texto no conservado"));cite(citation,card);}}detail.append(card);}
+    await showConditionedRuleCandidates(detail,d,url("/"+encodeURIComponent(d.id)+"/observed-candidates",{profileId:catalog.profileId}),cite,signal,()=>request===serial&&!signal.aborted);
    }catch(e){if(!signal.aborted&&request===serial){detail.replaceChildren();detail.append(element("p",e.message));}}
   },false));list.append(row);}
  }catch(e){if(!signal.aborted)status.textContent=e.message;}
+}
+
+async function showConditionedRuleCandidates(host,d,url,cite,signal,current){
+ const section=element("section",null,"conditioned-rule-candidates");host.append(section);
+ try{const catalog=await api(url,{signal});if(!current())return;
+  if(catalog.snapshotId!==d.snapshotId||catalog.profileId!==d.profileId||catalog.generation!==d.generation||catalog.dossierId!==d.id||catalog.readOnly!==true)throw Error("Registro condicionado de otro ámbito.");
+  section.append(element("h4","Candidatos condicionados por evidencia admitida"),element("p","Registro previo a preguntas. No transforma una activación observada en una regla general ni adjudica concepto, alias o conflictos."));
+  if(!catalog.total)section.append(element("p","No hay registro condicionado. Abrir esta vista no lo crea ni demuestra ausencia de reglas."));
+  let serial=0;const body=element("div");
+  for(const item of catalog.items){const row=element("article",null,"code-card");row.append(element("p",item.id+" · "+item.state+" · candidatos "+item.candidates),codeButton("Abrir candidatos condicionados",async()=>{
+   const request=++serial;body.replaceChildren();try{const a=await api(url+"&admissionId="+encodeURIComponent(item.id),{signal});if(!current()||request!==serial)return;
+    if(a.id!==item.id||a.dossierId!==d.id||a.snapshotId!==d.snapshotId||a.profileId!==d.profileId||a.generation!==d.generation||a.version!=="conditioned-rule-admission/1"||a.state!=="Partial")throw Error("Candidato condicionado incompatible/obsoleto.");
+    if(!a.candidates.length)body.append(element("p","Sin activación admitida para proponer este subconjunto. Estado parcial; no ausencia global."));
+    for(const c of a.candidates){const box=element("article",null,"code-card");box.append(element("h5",c.form),element("p",`Estado ${c.state}; concepto ${c.conceptState}.`));
+     for(const [name,f] of [["Condición",c.condition],["Efecto",c.effect],["Alcance",c.scope],["Validez",c.validity]]){box.append(element("p",`${name} · ${f.state}: ${f.summary??"Desconocido"}`));for(const citation of f.citations){box.append(element("pre",citation.text??"Texto no conservado"));cite(citation,box);}}
+     const activations=element("details");activations.append(element("summary","Activaciones observadas · "+c.activations.length));for(const x of c.activations)activations.append(element("p",`Sesión ${x.sessionId}; padre ${x.parentTraceLine}; entrada ${x.entryTraceLine}; retorno ${x.returnTraceLine}; términos ${x.terms}. No acredita otros caminos.`));box.append(activations,element("p",c.unknowns.join(", ")));body.append(box);
+    }
+   }catch(e){if(current()&&request===serial)body.replaceChildren(element("p","Candidato no disponible: "+e.message));}
+  },false));section.append(row);}section.append(body);if(catalog.truncated)section.append(element("p","Vista limitada a 32 registros; no representa cobertura completa."));
+ }catch(e){if(current())section.replaceChildren(element("p","Registro condicionado no disponible: "+e.message));}
 }
 
 function renderRuleEffectPropagation(host,d,cite){

@@ -27,18 +27,11 @@ internal static class AblCallbackObservations
     internal static List<AblObservedCallback> Read(AblObservedCall call,AblInstanceSite site,byte[] source,byte[] executed,byte[] trace,Func<string,string> identity)
     {
         var schema=call.Instance!.Dataset!.Schema;Need(schema?.State=="CompatibleNativeCompiledSchema");
-        var original=Encoding.Latin1.GetString(source);string normalized="";List<AblAnalyzer.Token> sourceTokens=[];
-        var normalizedTokens=new List<(int Start,int End,AblAnalyzer.Token Token)>();
-        var lexical=new AblAnalyzer().AnalyzeProjectedWithTokens(source,"iso-8859-1",new(MaxFileBytes:65536,MaxTokens:10000),default,(tokens,_,complete)=>
-        {if(complete&&!tokens.Any(t=>t.Kind is "directive" or "unsupported")){sourceTokens=tokens.ToList();var text=new StringBuilder();foreach(var token in sourceTokens){if(text.Length>0)text.Append(' ');var start=text.Length;text.Append(token.Kind=="string"?JsonSerializer.Serialize(token.Value):token.Value);normalizedTokens.Add((start,text.Length,token));}normalized=text.ToString();}});
-        Need(lexical.Complete&&normalized.Length>0);
-        const string name=@"[A-Za-z_][A-Za-z0-9_-]*";const string member=@"[A-Za-z_][A-Za-z0-9_-]*\.[A-Za-z_][A-Za-z0-9_-]*";
-        var rule=Regex.Matches(normalized,@"PROCEDURE (?<routine>"+name+@") : DEFINE INPUT PARAMETER DATASET FOR (?<ds>"+name+@") \. DEFINE VARIABLE (?<sum>"+name+@") AS DECIMAL NO-UNDO \. (?<selection>FOR EACH (?<rows>"+name+@") WHERE (?<rowkey>"+member+@") = (?<parentkey>"+member+@") :) (?<addition>\k<sum> = \k<sum> \+ (?<value>"+member+@") \.) END \. (?<effect>(?<dest>"+member+@") = \k<sum> \.) END PROCEDURE \.",RegexOptions.CultureInvariant|RegexOptions.IgnoreCase,TimeSpan.FromMilliseconds(100));
-        Need(rule.Count==1);var m=rule[0];string G(string n)=>m.Groups[n].Value;
-        var routine=G("routine");var rows=G("rows");var rowkey=G("rowkey");var parentkey=G("parentkey");var value=G("value");var dest=G("dest");var ds=G("ds");var sum=G("sum");
-        var parent=parentkey.Split('.')[0];
-        AblRuntimeSourceCitation Clause(string group){var g=m.Groups[group];var ts=normalizedTokens.Where(t=>t.Start>=g.Index&&t.End<=g.Index+g.Length).ToList();Need(ts.Count>0&&ts[0].Start==g.Index&&ts[^1].End==g.Index+g.Length);var excerpt=original[ts[0].Token.Start..ts[^1].Token.End];return new(site.Target,original.Take(ts[0].Token.Start).Count(c=>c=='\n')+1,excerpt.Count(c=>c=='\n')+1,Sha(source),Sha(Encoding.Latin1.GetBytes(excerpt)),excerpt);}
-        Need(rowkey.Split('.')[0].Equals(rows,StringComparison.OrdinalIgnoreCase)&&value.Split('.')[0].Equals(rows,StringComparison.OrdinalIgnoreCase)&&dest.Split('.')[0].Equals(parent,StringComparison.OrdinalIgnoreCase));
+        var form=AblAccumulatorSource.Read(source,site.Target);Need(form is not null);
+        var routine=form!.Routine;var rows=form.Rows;var rowkey=form.RowKey;var parentkey=form.ParentKey;
+        var value=form.Value;var dest=form.Destination;var ds=form.Dataset;var sum=form.Sum;var normalized=form.Normalized;
+        const string member=@"[A-Za-z_][A-Za-z0-9_-]*\.[A-Za-z_][A-Za-z0-9_-]*";
+        AblRuntimeSourceCitation Clause(string group)=>group switch{"selection"=>form.Selection.Citation,"addition"=>form.Addition.Citation,"effect"=>form.Effect.Citation,_=>throw new InvalidOperationException("Unknown source clause")};
         AblNativeField Field(string reference){var p=reference.Split('.');var buffers=schema!.Buffers.Where(b=>b.Name.Equals(p[0],StringComparison.OrdinalIgnoreCase)).ToList();Need(buffers.Count==1);var fields=buffers[0].Fields.Where(f=>f.Name.Equals(p[1],StringComparison.OrdinalIgnoreCase)&&f.Extent==0).ToList();Need(fields.Count==1);return fields[0];}
         Need(Field(value).Type=="DECIMAL"&&Field(dest).Type=="DECIMAL"&&Field(rowkey).Type==Field(parentkey).Type);
         Need(Regex.Matches(normalized,"GET-BUFFER-HANDLE \\( "+Regex.Escape(JsonSerializer.Serialize(rows))+" \\) : SET-CALLBACK-PROCEDURE \\( \"AFTER-FILL\" , "+Regex.Escape(JsonSerializer.Serialize(routine))+" , THIS-PROCEDURE \\) \\.",RegexOptions.CultureInvariant|RegexOptions.IgnoreCase,TimeSpan.FromMilliseconds(100)).Count==1);
@@ -63,10 +56,7 @@ internal static class AblCallbackObservations
             }
             Need(i+2<end);var effect=Event.Match(lines[++i]);Need(effect.Success);var output=effect.Groups["value"].Value.Split('|');Need(output.Length==5&&output[0]=="effect"&&output[1]==key[1]&&output[2]==key[2]&&output[3]==key[3]&&decimal.TryParse(output[4],NumberStyles.AllowLeadingSign|NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out var final)&&final==total);consumed.Add(i);eventIndices.Add(i);
             Need(returnPattern.IsMatch(lines[++i]));eventIndices.Add(i);
-            var headers=Enumerable.Range(0,sourceTokens.Count-2).Where(n=>sourceTokens[n].Kind=="word"&&sourceTokens[n].Value.Equals("PROCEDURE",StringComparison.OrdinalIgnoreCase)&&sourceTokens[n+1].Value==routine&&sourceTokens[n+2].Kind==":").ToList();Need(headers.Count==1);
-            var closing=Enumerable.Range(headers[0]+3,sourceTokens.Count-headers[0]-5).Where(n=>sourceTokens[n].Value.Equals("END",StringComparison.OrdinalIgnoreCase)&&sourceTokens[n+1].Value.Equals("PROCEDURE",StringComparison.OrdinalIgnoreCase)&&sourceTokens[n+2].Kind==".").First();
-            var first=sourceTokens[headers[0]].Start;var last=sourceTokens[closing+2].End;
-            var line=original.Take(first).Count(c=>c=='\n')+1;var excerpt=original[first..last];var body=new AblRuntimeSourceCitation(site.Target,line,excerpt.Count(c=>c=='\n')+1,Sha(source),Sha(Encoding.Latin1.GetBytes(excerpt)),excerpt);
+            var body=form.Body.Citation;
             AblInstanceStage Stage(int n){long offset=0;for(int x=0;x<n;x++)offset+=Encoding.UTF8.GetByteCount(rawLines[x])+1;return new("CallbackObserved",n+1,offset,Encoding.UTF8.GetByteCount(lines[n]),Sha(Encoding.UTF8.GetBytes(lines[n])));}
             var stages=eventIndices.Select(Stage).ToList();var operand=value.Split('.');
             var maps=schema!.SourceMaps.Where(b=>b.Buffer.Equals(operand[0],StringComparison.OrdinalIgnoreCase)).SelectMany(b=>b.Pairs).Where(p=>p.Field.Equals(operand[1],StringComparison.OrdinalIgnoreCase)).Distinct().ToList();
