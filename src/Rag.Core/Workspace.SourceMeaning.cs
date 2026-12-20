@@ -78,5 +78,5 @@ public sealed partial class Workspace
         return new(SourceMeaningVersion,dossierId,draft.Dossier.SnapshotId,draft.Dossier.ProfileId,draft.Dossier.Generation,state,reasons,packages,answer);
     }
     static List<string> MeaningTerms(string text)=>new string(text.Normalize(NormalizationForm.FormD).Where(c=>System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c)!=System.Globalization.UnicodeCategory.NonSpacingMark).Select(c=>char.IsLetterOrDigit(c)?char.ToLowerInvariant(c):' ').ToArray()).Split(' ',StringSplitOptions.RemoveEmptyEntries).Where(t=>t is not ("el" or "la" or "los" or "las" or "de" or "del" or "un" or "una")).ToList();
-    internal static bool SourceMeaningMatches(HypothesisCandidate candidate,string question){var terms=MeaningTerms(question);if(!terms.Any(t=>t is "calcula" or "obtiene" or "acumula" or "compone"))return false;return candidate.Aliases.Any(a=>MeaningTerms(a) is {Count:>0} words&&words.All(terms.Contains));}
+    internal static bool SourceMeaningMatches(HypothesisCandidate candidate,string question)=>RelationQuestionIntent.Targets(candidate.Aliases,question);
 }

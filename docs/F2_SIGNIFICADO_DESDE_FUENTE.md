@@ -33,6 +33,9 @@ el permiso por fuente y perfil/generación antes y después; no importa ni publi
 hipótesis al abrir el panel.
 
 La resolución usa palabras de la etiqueta fuente y una intención acotada
+con objeto completo, no una mención del total como base de otra operación;
+[frontera bilingüe y falso positivo corregido](F2_FRONTERA_INTENCION_Y_PENDIENTES.md).
+Las formas reconocidas incluyen
 `calcula/obtiene/acumula/compone`, normalizando artículos y acentos. No promete
 paráfrasis o equivalencia semántica general. No usa el identificador como sustituto
 de significado. Sin etiqueta/forma admitida: Unknown / NoSourceMeaningEvidence;

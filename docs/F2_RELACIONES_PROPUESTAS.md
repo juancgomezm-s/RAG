@@ -23,6 +23,9 @@ exactas al cargar; no presta esta evidencia a una hipótesis manual arbitraria.
 Comprueba otra vez las huellas antes de guardar y al consultar.
 
 La consulta resuelve alias léxico e intención acotada de acumulación
+exigiendo que el concepto sea el objeto completo de la pregunta; no basta
+mencionarlo como base de otra regla. Véase la [frontera bilingüe](F2_FRONTERA_INTENCION_Y_PENDIENTES.md).
+Las formas admitidas incluyen
 (`calcula/acumula/compone`, `calculated/accumulated/combined/comprises`) y proyecta
 la relación congelada, sin text-search ni generador. No es un intérprete general,
 traducción ni recuperación semántica. Nombre solo, concepto ajeno o intención

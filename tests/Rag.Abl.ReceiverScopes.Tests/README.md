@@ -116,3 +116,11 @@ questions and run `meaning-check ROOT`, followed by `edge ROOT`. This reuses the
 owned Web/Edge and credential harness. No native or inference run; aliases must
 come from original LABEL bytes, never a hardcoded identifier translation.
 See [source meaning and reserved-evaluation separation](../../docs/F2_SIGNIFICADO_DESDE_FUENTE.md).
+
+The preparation also includes `tax-es` and `tax-en` labels. After freezing, add
+their direct-object questions to questions.json; their names are evidence, not
+forbidden words. `relation-intent NEW_OUTPUT MEANING_REPLAY OBSERVED_REPLAY PACKET`
+checks the actual Workspace routes against secondary-rule false positives in both
+languages. Run it before `meaning-check`, which intentionally invalidates two own
+fixtures. The Edge modules test rejection and recovery in the existing panels.
+See [intent boundary and the unchanged 19-ACE criteria](../../docs/F2_FRONTERA_INTENCION_Y_PENDIENTES.md).

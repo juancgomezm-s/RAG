@@ -11,11 +11,13 @@ static class SourceMeaningTests
     {
         if(Directory.Exists(root))throw new Exception("Fresh output required");Directory.CreateDirectory(root);
         var records=new List<object>();
-        foreach(var name in new[]{"positive","none","renamed","conflict","duplicate","missing-schema"}){
+        foreach(var name in new[]{"positive","none","renamed","conflict","duplicate","missing-schema","tax-es","tax-en"}){
             var folder=Path.Combine(root,name);var repository=Path.Combine(folder,"repository");var source=Path.Combine(repository,"source");Directory.CreateDirectory(source);
             File.WriteAllText(Path.Combine(source,"entry.p"),name=="none"?Unit(""):name=="renamed"?Unit("saldo de la reserva","StoredDeposit","z7"):name=="conflict"?"RUN \"left.p\".\nRUN \"right.p\".\n":Unit(),Encoding.Latin1);
             if(name=="duplicate")File.WriteAllText(Path.Combine(source,"entry.p"),Unit().Replace("LABEL \""+Label+"\".","LABEL \""+Label+"\" FIELD otherValue AS DECIMAL LABEL \""+Label+"\"."),Encoding.Latin1);
             if(name=="missing-schema")File.WriteAllText(Path.Combine(source,"entry.p"),Unit().Replace("DEFINE DATASET dsOwn FOR headRow, lineRow.\n",""),Encoding.Latin1);
+            if(name=="tax-es")File.WriteAllText(Path.Combine(source,"entry.p"),Unit("importe del impuesto","StoredTax","t3"),Encoding.Latin1);
+            if(name=="tax-en")File.WriteAllText(Path.Combine(source,"entry.p"),Unit("Tax Total","StoredTax","t3"),Encoding.Latin1);
             if(name=="conflict"){File.WriteAllText(Path.Combine(source,"left.p"),Unit(),Encoding.Latin1);File.WriteAllText(Path.Combine(source,"right.p"),Unit(Label,"StoredRefund"),Encoding.Latin1);}
             var schema="ADD DATABASE \"own\"\nADD TABLE \"Unused\"\nADD FIELD \"Id\" OF \"Unused\" AS integer\n EXTENT 0\n.\n";File.WriteAllText(Path.Combine(source,"schema.df"),schema,Encoding.Latin1);
             var state=Path.Combine(folder,"analysis");var w=new Workspace(state);var s=w.Scan(source,"own",new AnalysisProfile{Name="Own source labels",LanguageVersion="11.7",EncodingName="iso-8859-1",SchemaVersion=Wire.Hash(schema),ProPath=["."],Defines=new()},[".p",".df"]).Snapshot;
@@ -46,9 +48,10 @@ static class SourceMeaningTests
             Check(name+"-labels-remain-proposed-not-approved",value.Packages.All(p=>p.Model.Candidates.All(c=>c.Support=="Inferido"&&c.Fields.Single(f=>f.Kind=="Validity").State=="Unknown")));
             if(name=="conflict"){Check("conflicting-source-labels-do-not-select-authority",answer.State=="Conflict"&&answer.Candidates.Count==2&&answer.Citations.Any(c=>c.Text!.Contains("StoredRefund"))&&answer.Citations.Any(c=>c.Text!.Contains("StoredAmount")));continue;}
             if(name=="duplicate"){Check("unclassified-field-with-same-label-blocks-single-relation",answer.State=="Conflict"&&answer.Candidates.Count==1&&value.Reasons.Contains("AmbiguousSourceLabels"));continue;}
-            Check(name+"-Spanish-question-without-identifier-has-source-backed-relation",answer.State=="Partial"&&answer.Reason=="ProposedSourceLabelRelation"&&answer.Citations.Any(c=>c.Text!.Contains("LABEL"))&&answer.Candidates.Single().Aliases.Single()==(name=="positive"?Label:"saldo de la reserva"));
+            var expectedLabel=name switch{"positive"=>Label,"tax-es"=>"importe del impuesto","tax-en"=>"Tax Total",_=>"saldo de la reserva"};
+            Check(name+"-business-object-has-source-backed-relation",answer.State=="Partial"&&answer.Reason=="ProposedSourceLabelRelation"&&answer.Citations.Any(c=>c.Text!.Contains("LABEL"))&&answer.Candidates.Single().Aliases.Single()==expectedLabel);
             Check(name+"-original-clause-citations-open",answer.Citations.All(c=>w.ReadAblEvidence("own",w.GetSnapshot(value.SnapshotId).Root,value.SnapshotId,c.EvidenceId).Text==c.Text));
-            Check(name+"-opaque-technical-name-did-not-supply-semantic-alias",ObservedHypothesisProjection.Name(name=="positive"?"headRow.x9":"headRow.z7") is null);
+            Check(name+"-opaque-technical-name-did-not-supply-semantic-alias",ObservedHypothesisProjection.Name(name=="positive"?"headRow.x9":name.StartsWith("tax-",StringComparison.Ordinal)?"headRow.t3":"headRow.z7") is null);
             Check(name+"-absent-meaning-clears-citations",w.SourceMeaning(d,package,"¿Cómo se calcula el riesgo del contrato?").Answer is {State:"Unknown",Citations.Count:0});
             Check(name+"-unsupported-question-does-not-invent-answer",w.SourceMeaning(d,package,"¿Es legal esta compra?").Answer is {State:"Unknown",Citations.Count:0});
             Check(name+"-foreign-package-rejected",Rejected(()=>w.SourceMeaning(d,new string('0',64),question)));

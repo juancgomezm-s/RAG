@@ -60,10 +60,7 @@ internal static class ObservedHypothesisProjection
     internal static List<string> Tokens(string value) => value.ToLowerInvariant().Split(new[]{' ','.','_','?', '¿',',',':',';','!'},StringSplitOptions.RemoveEmptyEntries).ToList();
     internal static bool Matches(HypothesisCandidate c,string question)
     {
-        var terms=Tokens(question);
-        // Closed, declared query capability: resolve a source alias and ask for its accumulation relation.
-        if (!terms.Any(t=>t is "calcula" or "acumula" or "compone" or "calculated" or "accumulated" or "combined" or "comprises")) return false;
-        return c.Aliases.Append(c.Concept).Any(a=>Tokens(a) is {Count:>0} words && words.All(terms.Contains));
+        return RelationQuestionIntent.Targets(c.Aliases.Append(c.Concept),question);
     }
 }
 

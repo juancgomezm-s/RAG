@@ -21,6 +21,15 @@ module.exports=async function({root,cfg,get,auth,write,ev,until,check,cdp,out,or
  fs.writeFileSync(path.join(out,'source-meaning.png'),Buffer.from((await cdp('Page.captureScreenshot',{format:'png'})).data,'base64'));write('source-meaning-rendered.json',await ev("document.querySelector('.source-meaning').innerText"));
  await ev("document.querySelector('.source-meaning [role=status] button').click();true");
  await until("document.querySelector('#code-evidence-body').innerText.includes('LABEL')");check('Edge-original-label-citation-opened',true);
+ const taxQuestion='¿Cómo se calcula el impuesto sobre el importe de la compra?';
+ const tax=await get(base+'&'+new URLSearchParams({packageId:p.package,question:taxQuestion}));const taxAnswer=JSON.parse(tax.text).answer;write('secondary-rule-rejected-api.json',{question:taxQuestion,answer:taxAnswer});
+ check('real-API-does-not-reuse-total-as-tax-rule',tax.status===200&&taxAnswer.state==='Unknown'&&taxAnswer.citations.length===0&&taxAnswer.candidates.length===0);
+ await ev(`(()=>{const s=document.querySelector('.source-meaning');s.querySelector('input').value=${JSON.stringify(taxQuestion)};s.querySelector('button').click();return true})()`);
+ await until("document.querySelector('.source-meaning [role=status]').innerText.includes('Unknown · NotSupportedByProposedLabels')");
+ check('Edge-secondary-rule-removes-total-and-citations',await ev("(()=>{const s=document.querySelector('.source-meaning [role=status]');return !s.innerText.includes('StoredAmount')&&s.querySelectorAll('button').length===0})()"));
+ fs.writeFileSync(path.join(out,'secondary-rule-rejected.png'),Buffer.from((await cdp('Page.captureScreenshot',{format:'png'})).data,'base64'));
+ await ev(`(()=>{const s=document.querySelector('.source-meaning');s.querySelector('input').value=${JSON.stringify(question)};s.querySelector('button').click();return true})()`);
+ await until("document.querySelector('.source-meaning [role=status]').innerText.includes('Partial · ProposedSourceLabelRelation')");check('Edge-direct-object-recovers-after-secondary-rule',true);
  await ev("(()=>{const s=document.querySelector('.source-meaning');s.querySelector('input').value='¿Cómo se calcula el riesgo del contrato?';s.querySelector('button').click();return true})()");
  await until("document.querySelector('.source-meaning [role=status]').innerText.includes('Unknown · NotSupportedByProposedLabels')");
  check('Edge-no-data-clears-prior-answer-and-citations',await ev("(()=>{const s=document.querySelector('.source-meaning [role=status]');return !s.innerText.includes('StoredAmount')&&s.querySelectorAll('button').length===0})()"));

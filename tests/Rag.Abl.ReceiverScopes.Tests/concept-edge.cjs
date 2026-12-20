@@ -20,6 +20,13 @@ module.exports=async function({root,cfg,get,auth,write,ev,until,check,cdp,out}){
  await ev("document.querySelector('.observed-hypothesis [role=status] button').click();true");
  await until("document.querySelector('#code-evidence-body').innerText.includes('FOR EACH ttOline WHERE ttOline.OrderNum = ttOrder.OrderNum:')");
  check('Edge-business-relation-original-source-citation-opens',true);
+ const taxQuestion='How is tax calculated on the Order Total?';const tax=await get(base+'&'+new URLSearchParams({packageId:frozen.packageId,question:taxQuestion}));const taxAnswer=JSON.parse(tax.text);write('observed-secondary-rule-rejected.json',{question:taxQuestion,answer:taxAnswer});
+ check('observed-API-does-not-reuse-total-for-tax',tax.status===200&&taxAnswer.state==='Unknown'&&taxAnswer.citations.length===0&&taxAnswer.candidates.length===0);
+ await ev(`(()=>{const s=document.querySelector('.observed-hypothesis');s.querySelector('input').value=${JSON.stringify(taxQuestion)};s.querySelector('button').click();return true})()`);
+ await until("document.querySelector('.observed-hypothesis [role=status]').innerText.includes('Unknown · UnsupportedQuestionOrConcept')");
+ check('Edge-observed-secondary-rule-has-no-total-citation',await ev("document.querySelector('.observed-hypothesis [role=status]').querySelectorAll('button').length===0"));
+ await ev(`(()=>{const s=document.querySelector('.observed-hypothesis');s.querySelector('input').value=${JSON.stringify(question)};s.querySelector('button').click();return true})()`);
+ await until("document.querySelector('.observed-hypothesis [role=status]').innerText.includes('Partial · ProposedSourceRelationOnly')");check('Edge-observed-direct-object-recovers-after-tax',true);
  await ev("(()=>{const s=document.querySelector('.observed-hypothesis');s.querySelector('input').value='How is the Customer Discount calculated?';s.querySelector('button').click();return true})()");
  await until("document.querySelector('.observed-hypothesis [role=status]').innerText.includes('Unknown · UnsupportedQuestionOrConcept')");
  check('Edge-unknown-clears-previous-relation-and-citations',await ev("(()=>{const s=document.querySelector('.observed-hypothesis [role=status]');return !s.innerText.includes('ttOline.ExtendedPrice')&&s.querySelectorAll('button').length===0})()"));

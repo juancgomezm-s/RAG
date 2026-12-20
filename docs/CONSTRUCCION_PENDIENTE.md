@@ -1,5 +1,10 @@
 # Construcción y validación pendiente — corte 5 de diciembre de 2026
 
+La [frontera de intención y matriz de 19 ACE](F2_FRONTERA_INTENCION_Y_PENDIENTES.md)
+separa la derivación del concepto de otra regla que sólo lo usa como base. El
+siguiente corte de mayor impacto es proyectar evidencia tipada y autorizada de
+expedientes congelados en Consulta, preservando revisión y revocación.
+
 El [puente de significado por LABEL](F2_SIGNIFICADO_DESDE_FUENTE.md) permite
 preguntas en español sin identificador técnico en un subconjunto explícito,
 con propuesta/citas y abstención por falta o ambigüedad de evidencia. No acredita
