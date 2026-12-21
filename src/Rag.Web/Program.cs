@@ -20,6 +20,7 @@ if (args.Contains("--help", StringComparer.Ordinal))
     Console.WriteLine("Rag.Web --state DIR [--index JSON | --library ID] [--provider JSON --generator JSON --port 5078]");
     Console.WriteLine("Paquete versionado: --business-package JSON [--business-package-root DIR separado al combinar con Documentos]");
     Console.WriteLine("Identidad Windows en servidor: --identity windows --access-policy JSON (access-policy/1: roles reader|contributor|administrator por espacio *, library:ID o code:ID)");
+    Console.WriteLine("Seguridad de la instancia: --security-config JSON (modo abierto, local o windows, requiere reinicio)");
     Console.WriteLine("Propuestas ABL opt-in: --code-generator JSON (perfil Generation local; sin inicio automatico)");
     Console.WriteLine("Consulta federada de solo lectura: --state DIR --query-libraries ID1,ID2 [--provider JSON] [--port 5078]");
     Console.WriteLine("Operación de biblioteca: --manage-library true [--source DIR] [--python EXE --worker PY]");
@@ -99,13 +100,14 @@ try
                 or "--repository-catalog" or "--enable-repository-sync" or "--repository-fixture"
                 or "--code-analysis-source" or "--code-analysis-state-copy" or "--remote-database-fixture" or "--openedge-odbc-host" or "--http-api-host" or "--loyalty-http-demo" or "--editorial-fixture"
                 or "--connector-fixture" or "--enable-code-jobs" or "--points-example-visual-links" or "--code-runtime-observations" or "--query-code-runtime" or "--code-query-observations" or "--code-analysis-mounts" or "--document-page-evidence" or "--identity" or "--access-policy" or "--business-operations-fixture" or "--business-scope" or "--business-source-age-minutes" or "--bind" or "--bind-port" or "--public-name" or "--allowed-clients" or "--https-certificate" or "--https-certificate-password-env" or "--activity-journal" or "--activity-retention-days" or "--business-package" or "--business-package-root" or "--ui" or "--mcp"
-                or "--web-search" or "--web-search-endpoint" or "--web-search-key-env" or "--web-search-engine-env" or "--web-search-allowed-domains" or "--web-search-excluded-domains" or "--web-search-freshness" or "--web-search-max-results" or "--web-search-libraries"
+                or "--security-config" or "--web-search" or "--web-search-endpoint" or "--web-search-key-env" or "--web-search-engine-env" or "--web-search-allowed-domains" or "--web-search-excluded-domains" or "--web-search-freshness" or "--web-search-max-results" or "--web-search-libraries"
             && !args[i + 1].StartsWith("--", StringComparison.Ordinal) && options.TryAdd(args[i], args[i + 1]),
             "Argumentos inválidos. Consulte --help.");
     }
     Wire.Require(options.TryGetValue("--state", out var state), "Indique un almacenamiento existente con --state.");
     // F7-H3: la configuración guardada en pantalla completa las opciones que no se dieron al arrancar.
     productSettings = new ProductSettings { StateDirectory = Paths.Full(state!), LibrarySpace = options.TryGetValue("--library", out var settingsLibrary) ? "library:" + settingsLibrary : null };
+    InstanceSecurityConfiguration.Apply(options);
     productSettings.Overlay(options);
     productUi = options.GetValueOrDefault("--ui") ?? (File.Exists(Path.Combine(AppContext.BaseDirectory, "wwwroot", "release-info.json")) ? "product" : "workbench");
     Wire.Require(productUi is "product" or "workbench", "--ui admite product o workbench.");
@@ -345,7 +347,7 @@ builder.Configuration.Sources.Clear();
 builder.WebHost.ConfigureKestrel(kestrel =>
 {
     kestrel.Listen(IPAddress.Loopback, port);
-    if (exposure is not null) kestrel.Listen(exposure.Address, exposure.Port, listen => listen.UseHttps(exposure.Certificate));
+    if (exposure is not null) kestrel.Listen(exposure.Address, exposure.Port, listen => { if (!exposure.OpenHttp) listen.UseHttps(exposure.Certificate!); });
     kestrel.Limits.MaxRequestBodySize = 8192;
     kestrel.AddServerHeader = false;
 });
@@ -371,7 +373,7 @@ app.Use(async (context, next) =>
     }
     var origin = context.Request.Headers.Origin.ToString();
     var fetchSite = context.Request.Headers["Sec-Fetch-Site"].ToString();
-    if (!LocalRequestBoundary.Admit(context, authority, networkRequest))
+    if (!(networkRequest && exposure!.OpenHttp) && !LocalRequestBoundary.Admit(context, authority, networkRequest))
     {
         // Boolean-only diagnosis for the opt-in synthetic runtime pilot; never log raw Host/Origin.
         if(runtimeObservationsFile is not null)
@@ -562,11 +564,11 @@ if (accessPolicy is not null && OperatingSystem.IsWindows())
     AdminConsoleEndpoints.Map(app, accessPolicy, identityLibrarySpace, managedCode, workbench);
     WindowsIdentityAccess.MapEditorial(app, knowledgeWorkspace, profileStateDirectory!, workbench, accessPolicy, identityLibrarySpace);
 }
-else app.MapGet("/api/identity", () => Results.Ok(new { enabled = false, mode = "local-sin-identidad" }));
+else app.MapGet("/api/identity", () => Results.Ok(new { enabled = false, mode = exposure is { OpenHttp: true } ? "abierto-sin-identidad" : "local-sin-identidad" }));
 if (activityJournal is not null) ActivityJournal.Map(app, activityJournal);
 if (businessOperations is not null && businessScopes is not null)
     BusinessOperationsEndpoints.Map(app, businessOperations, businessScopes,
-        http => accessPolicy is not null && OperatingSystem.IsWindows() && WindowsIdentityAccess.IsAdministrator(http, accessPolicy, identityLibrarySpace));
+        http => accessPolicy is null || OperatingSystem.IsWindows() && WindowsIdentityAccess.IsAdministrator(http, accessPolicy, identityLibrarySpace));
 app.MapGet("/api/snapshot-fixtures", () => snapshotFixtures is null ? Results.Ok(new { enabled = false }) : Results.Ok(snapshotFixtures.Overview()));
 if (snapshotFixtures is { } fixtures)
 {
@@ -735,7 +737,7 @@ if (profileStateDirectory is not null && productSettings is not null)
     {
         Workbench = workbench, Settings = productSettings, Authority = authority, Port = port, Gate = queryGate,
         IsAdmin = studioAdmin, CanContribute = productContributor, IdentityEnabled = accessPolicy is not null, Ui = productUi,
-        McpEnabled = mcpEnabled, NetworkAuthority = exposure?.PublicAuthority, BusinessExample = businessOperations is not null,
+        McpEnabled = mcpEnabled, NetworkAuthority = exposure is { OpenHttp: false } ? exposure.PublicAuthority : null, BusinessExample = businessOperations is not null,
         ActivityJournal = activityJournal is not null
     };
     ProductEndpoints.Map(app, product);

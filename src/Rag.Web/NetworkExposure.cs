@@ -5,8 +5,8 @@ using System.Security.Cryptography.X509Certificates;
 
 namespace Rag.Web;
 
-// F5-H1 (SEG-026, SEG-008): exposición de red opcional. Un listener HTTPS adicional en --bind, solo con identidad Windows,
-// certificado PFX cuya contraseña llega por variable de entorno, y clientes limitados a rangos CIDR declarados. La puerta
+// Listener HTTPS opcional: identidad Windows o modo anónimo explícitamente habilitado en configuración.
+// Certificado PFX con contraseña en variable de entorno; rangos CIDR opcionales para el modo anónimo. La puerta
 // valida la petición de red completa (listener, HTTPS, IP, Host y Origin exactos) y después la presenta al resto del servidor
 // con Host/Origin canónicos locales, de modo que todas las comprobaciones de origen existentes siguen aplicándose.
 internal sealed record IpRange(IPAddress Network, int PrefixLength)
@@ -37,19 +37,28 @@ internal sealed class NetworkExposure
     public required int Port { get; init; }
     public required string PublicAuthority { get; init; }
     public required IReadOnlyList<IpRange> AllowedClients { get; init; }
-    public required X509Certificate2 Certificate { get; init; }
+    public X509Certificate2? Certificate { get; init; }
+    public bool OpenHttp { get; init; }
 
     public static NetworkExposure Load(IReadOnlyDictionary<string, string> options, int loopbackPort)
     {
-        Wire.Require(options.GetValueOrDefault("--identity") == "windows",
-            "Exponer el servidor en la red requiere --identity windows: ninguna ruta queda sin autenticación.");
-        Wire.Require(IPAddress.TryParse(options["--bind"], out var address) && !address.Equals(IPAddress.Any) && !address.Equals(IPAddress.IPv6Any)
-            && !address.Equals(IPAddress.Loopback), "--bind requiere una dirección concreta distinta de 127.0.0.1 y de todas las interfaces.");
+        var anonymous = options.GetValueOrDefault("--anonymous-network") == "true";
+        Wire.Require(options.GetValueOrDefault("--identity") == "windows" || anonymous,
+            "La red requiere identidad Windows o habilitación explícita del modo sin cuentas.");
+        Wire.Require(IPAddress.TryParse(options["--bind"], out var address) && !address.Equals(IPAddress.Loopback)
+            && (anonymous || !address.Equals(IPAddress.Any) && !address.Equals(IPAddress.IPv6Any)), "--bind requiere una dirección de escucha válida.");
         Wire.Require(int.TryParse(options.GetValueOrDefault("--bind-port", (loopbackPort + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)),
             out var port) && port is >= 1024 and <= 65535, "--bind-port debe estar entre 1024 y 65535.");
-        var name = options.GetValueOrDefault("--public-name") ?? address.ToString();
+        if (options.GetValueOrDefault("--open-http") == "true")
+        {
+            Wire.Require(!new[] { "--public-name", "--allowed-clients", "--https-certificate", "--https-certificate-password-env" }.Any(options.ContainsKey),
+                "El modo abierto HTTP no utiliza certificado ni restricciones de clientes.");
+            return new NetworkExposure { Address = address, Port = port, PublicAuthority = "", AllowedClients = [], OpenHttp = true };
+        }
+        var any = address.Equals(IPAddress.Any) || address.Equals(IPAddress.IPv6Any);
+        var name = options.GetValueOrDefault("--public-name") ?? (any ? throw new ArgumentException("Para todas las interfaces, indica --public-name.") : address.ToString());
         Wire.Require(name.Length is >= 1 and <= 253 && Uri.CheckHostName(name) != UriHostNameType.Unknown, "--public-name inválido.");
-        var ranges = (options.GetValueOrDefault("--allowed-clients") ?? throw new ArgumentException("--bind requiere --allowed-clients (rangos CIDR)."))
+        var ranges = (options.GetValueOrDefault("--allowed-clients") ?? (anonymous ? "0.0.0.0/0,::/0" : throw new ArgumentException("--bind requiere --allowed-clients (rangos CIDR).")))
             .Split(',', StringSplitOptions.RemoveEmptyEntries).Select(IpRange.Parse).ToList();
         Wire.Require(ranges.Count is >= 1 and <= 16, "Declara de 1 a 16 rangos CIDR en --allowed-clients.");
         var pfx = options.GetValueOrDefault("--https-certificate") ?? throw new ArgumentException("--bind requiere --https-certificate (PFX).");
@@ -67,11 +76,17 @@ internal sealed class NetworkExposure
     }
 
     public bool IsNetworkRequest(HttpContext context) =>
-        context.Connection.LocalIpAddress is { } local && Normalize(local).Equals(Normalize(Address)) && context.Connection.LocalPort == Port;
+        context.Connection.LocalIpAddress is { } local && (Address.Equals(IPAddress.Any) || Address.Equals(IPAddress.IPv6Any) || Normalize(local).Equals(Normalize(Address))) && context.Connection.LocalPort == Port;
 
     /// <summary>Valida la petición de red y la canoniza; null si se acepta, o el motivo del rechazo.</summary>
     public string? Admit(HttpContext context, string loopbackAuthority)
     {
+        if (OpenHttp)
+        {
+            context.Request.Host = new HostString(loopbackAuthority);
+            context.Request.Headers.Origin = "http://" + loopbackAuthority;
+            return null;
+        }
         if (!context.Request.IsHttps) return "https";
         if (context.Connection.RemoteIpAddress is not { } remote || !AllowedClients.Any(r => r.Contains(remote))) return "client";
         if (!string.Equals(context.Request.Host.Value, PublicAuthority, StringComparison.OrdinalIgnoreCase)) return "host";

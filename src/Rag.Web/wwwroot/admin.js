@@ -38,7 +38,7 @@ async function startAdmin(root) {
   const me = section("Mi identidad");
   const { status: idStatus, value: identity } = await adminRequest("/api/identity");
   if (idStatus !== 200) { me.append(adminEl("p", "No se pudo comprobar tu identidad. Los mantenimientos verificarán el acceso en el servidor.", "badge warning")); return; }
-  if (!identity.enabled) { me.append(adminEl("p", "Modo local en este equipo. Miembros, permisos por identidad y emisión de credenciales requieren que el operador habilite identidad Windows; los mantenimientos locales siguen disponibles arriba.", "compact muted")); return; }
+  if (!identity.enabled) { me.append(adminEl("p", "Sin cuentas: la consulta y la administración están disponibles para quien acceda a esta instancia. Los mantenimientos se encuentran arriba.", "compact muted")); return; }
   me.append(adminEl("p", `${identity.name} · ${identity.package} · política ${identity.policySha256.slice(0, 12)}`),
     adminEl("p", identity.grants.map(g => `${roleLabel(g.role)} en ${g.space === "*" ? "todos los espacios" : g.space}`).join(" · ") || "Sin concesiones.", "compact muted"));
 

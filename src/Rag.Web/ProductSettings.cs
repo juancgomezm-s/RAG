@@ -87,6 +87,7 @@ internal sealed class ProductSettings
     public void Overlay(Dictionary<string, string> options)
     {
         foreach (var (id, _, keys) in Groups) Origins[id] = keys.Any(options.ContainsKey) ? "arranque" : "defecto";
+        if (options.ContainsKey("--security-config")) Origins["identity"] = "arranque";
         if (SpecialModes.Any(options.ContainsKey)) return;
         Applies = true;
         var document = ReadFile(out var error);
@@ -113,7 +114,7 @@ internal sealed class ProductSettings
             Apply("network", [("--bind", network.Bind), ("--bind-port", network.Port?.ToString(System.Globalization.CultureInfo.InvariantCulture)),
                 ("--public-name", network.PublicName), ("--allowed-clients", network.AllowedClients), ("--https-certificate", network.Certificate),
                 ("--https-certificate-password-env", network.CertificatePasswordEnv)]);
-        else if (document.Network is { Enabled: true } && Origins["network"] != "arranque")
+        else if (document.Network is { Enabled: true } && Origins["network"] != "arranque" && !options.ContainsKey("--security-config"))
             StartupIssues.Add(new("network", "El acceso desde la red requiere identidad Windows activa; no se aplicó."));
         if (document.Activity is { Enabled: true } activity)
             Apply("activity", [("--activity-journal", "true"), ("--activity-retention-days", activity.RetentionDays?.ToString(System.Globalization.CultureInfo.InvariantCulture))]);
