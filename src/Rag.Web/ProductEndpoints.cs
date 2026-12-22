@@ -225,21 +225,21 @@ internal static class ProductEndpoints
             });
         });
         app.MapGet("/api/library-migration",(HttpContext http)=>ctx.IsAdmin(http)?Results.Ok(workbench.LibraryMigrationStatus()):Forbidden("Sólo administración verifica migraciones."));
-        foreach(var reverse in new[]{false,true})
+        foreach(var (catalog,reverse) in new[]{(false,false),(false,true),(true,false),(true,true)})
         {
-            var rollback=reverse;var suffix=rollback?"/rollback":"";
+            var rollback=reverse;var rows=catalog;var suffix=(rows?"/catalog":"")+(rollback?"/rollback":"");
             app.MapPost("/api/library-migration"+suffix+"/preview",async(HttpContext http)=>
             {
                 if(!ctx.IsAdmin(http))return Forbidden("Sólo administración migra bibliotecas.");
                 var(input,problem)=await Read<LibraryMigrationInput>(http);if(problem is not null)return problem;
-                return await MigrationOperation(http,()=>workbench.LibraryMigrationPreview(input!.Library,rollback,http.RequestAborted));
+                return await MigrationOperation(http,()=>rows?workbench.LibraryCatalogPreview(input!.Library,rollback,http.RequestAborted):workbench.LibraryMigrationPreview(input!.Library,rollback,http.RequestAborted));
             });
             app.MapPost("/api/library-migration"+suffix+"/apply",async(HttpContext http)=>
             {
                 if(!ctx.IsAdmin(http))return Forbidden("Sólo administración migra bibliotecas.");
                 var(input,problem)=await Read<LibraryMigrationInput>(http);if(problem is not null)return problem;
                 if(!input!.Confirm||input.PreviewId is null)return Results.BadRequest(new{error="Confirma la vista previa de esta biblioteca."});
-                return await MigrationOperation(http,()=>workbench.LibraryMigrationApply(input.Library,input.PreviewId,true,rollback,http.RequestAborted));
+                return await MigrationOperation(http,()=>rows?workbench.LibraryCatalogApply(input.Library,input.PreviewId,true,rollback,http.RequestAborted):workbench.LibraryMigrationApply(input.Library,input.PreviewId,true,rollback,http.RequestAborted));
             });
         }
         async Task<IResult> MigrationOperation(HttpContext http,Func<object> operation)
@@ -296,8 +296,8 @@ internal static class ProductEndpoints
         });
 
         // ---- H2: documentos.
-        app.MapGet("/api/documents", (HttpContext http, CancellationToken token, int? offset, int? limit, string? filter) =>
-            ctx.CanContribute(http) ? Results.Ok(workbench.ProductDocuments(token, offset ?? 0, limit ?? 200, filter?.Length > 240 ? filter[..240] : filter))
+        app.MapGet("/api/documents", (HttpContext http, CancellationToken token, int? offset, int? limit, string? filter, bool? list) =>
+            ctx.CanContribute(http) ? Results.Ok(workbench.ProductDocuments(token, offset ?? 0, limit ?? 200, filter?.Length > 240 ? filter[..240] : filter, list == true))
                 : Forbidden("Solo quien aporta documentos ve esta pantalla."));
         app.MapGet("/api/documents/publish/status", (HttpContext http) =>
             ctx.CanContribute(http) ? Results.Ok(new { publishing = workbench.PublishJobView() }) : Forbidden("Solo quien aporta documentos ve esta pantalla."));

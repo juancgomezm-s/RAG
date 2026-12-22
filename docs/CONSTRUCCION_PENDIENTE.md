@@ -35,6 +35,8 @@ implementar todo ABL ni convierte omisiones de un subconjunto en defectos.
 
 **Escalabilidad y memoria de proyectos, prioridad de Juan.** El [plan de escalabilidad y memoria](PLAN_ESCALABILIDAD_Y_MEMORIA.md) amplía F7-H6 con catálogo transaccional, carga masiva, recuperación acotada por recursos, memoria compartida y alternativas de persistencia. Los incrementos se validan localmente antes de integrar a Main.
 
+**Bloque 2, catálogo por filas:** construido y validado localmente; falta decidir la migración de las bibliotecas ya indexadas. [Detalle y límites](F7_CATALOGO_SQLITE.md).
+
 Contraste actualizado de F2: [FIELD LIKE escalar y frontera de aceptación](F2_LIKE_ESCALARES.md).
 
 Caso público posterior medido: [ProDataSet de pedidos](F2_PRODATASET_PUBLICO.md).

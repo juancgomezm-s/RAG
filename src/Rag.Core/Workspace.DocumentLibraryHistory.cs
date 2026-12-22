@@ -15,7 +15,7 @@ public sealed partial class Workspace
         && CompletedContent(first.Completed) == CompletedContent(second.Completed);
 
     // Segment IDs derive from the result; an indexed library keeps only their count (F7-H6), so compare by count.
-    private static string CompletedContent(List<LibraryCheckpoint> completed) => Wire.Encode(completed.Select(item =>
+    private static string CompletedContent(List<LibraryCheckpoint> completed) => Wire.Encode(completed.OrderBy(item => item.Document.ResourceId, StringComparer.Ordinal).Select(item =>
         new LibraryCheckpoint(item.Document, item.ResultId, []) { SegmentCount = CheckpointSegments(item) }).ToList());
 
     internal static int CheckpointSegments(LibraryCheckpoint checkpoint) => checkpoint.SegmentCount ?? checkpoint.SegmentIds.Count;
@@ -129,7 +129,9 @@ public sealed partial class Workspace
                     && item.SegmentIds.Distinct(StringComparer.Ordinal).Count() == item.SegmentIds.Count
                     && (item.SegmentCount is null || item.SegmentIds.Count == 0 && item.SegmentCount >= 0
                         && item.SegmentCount <= MaxSegmentsFor(item.Document)))
-                && proof.Manifest.Documents.SequenceEqual(proof.Manifest.Completed.Select(item => item.Document)),
+                // Tras editar un documento, los pasos completados quedan en otro orden que los documentos: importa que sean los mismos.
+                && proof.Manifest.Documents.Count == proof.Manifest.Completed.Count
+                && proof.Manifest.Documents.ToHashSet().SetEquals(proof.Manifest.Completed.Select(item => item.Document)),
                 "El comprobante no acredita esa publicación.");
             return proof;
         }

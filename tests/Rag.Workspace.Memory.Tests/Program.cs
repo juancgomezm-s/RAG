@@ -41,6 +41,9 @@ var register = new LibraryMaintenanceChange(LibraryMaintenanceAction.Register, 0
 workspace.ApplyDocumentMaintenance("synthetic", input, register,
     workspace.PreviewDocumentMaintenance("synthetic", input, register).Id);
 workspace.AddDocumentMaintenanceBatch("synthetic", input, 1, Guid.NewGuid(), paths);
+// Este control mide el lector del manifiesto único; el catálogo por filas tiene su propia batería.
+var single = workspace.PreviewDocumentLibraryCatalog("synthetic", rollback: true);
+workspace.ApplyDocumentLibraryCatalog("synthetic", single.PreviewId!, true, rollback: true);
 var file = Path.Combine(statePath, "workspace.json");
 var original = File.ReadAllBytes(file); var text = File.ReadAllText(file);
 var envelope = Wire.Decode<TestEnvelope>(text);

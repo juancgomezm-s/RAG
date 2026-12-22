@@ -13,6 +13,7 @@ public sealed partial class WorkspaceStore
     private const long MaxStateBytes = 128L * 1024 * 1024;
     private sealed record Envelope(int FormatVersion, string Sha256, string Payload);
     private readonly bool _readOnly;
+    private readonly WorkspaceCatalog _catalog;
     // Runs after flush and before atomic replacement; no global hook or persistence bypass.
     internal Action<string>? BeforeStateReplace { get; set; }
     // Instance-only engineering observation; no state data, persistence or public option.
@@ -26,6 +27,7 @@ public sealed partial class WorkspaceStore
         DirectoryPath = Paths.Full(directory);
         Paths.NoLinks(DirectoryPath);
         _readOnly = readOnly;
+        _catalog = new(DirectoryPath, readOnly);
     }
 
     public static WorkspaceStore OpenReadOnly(string directory) => new(directory, readOnly: true);
@@ -60,6 +62,7 @@ public sealed partial class WorkspaceStore
         if (write && (shouldSave is null || shouldSave(result)))
         {
             state.Revision = checked(state.Revision + 1);
+            SelectCatalogedLibraries(state);
             Phase("store.validation.begin");
             Validate(state);
             Phase("store.validation.end");
@@ -86,6 +89,7 @@ public sealed partial class WorkspaceStore
 
     // Atomic checksummed snapshot for admission while the per-generation gate is held.
     // Does not nest the workspace lock (some callers already hold it); never used for writes.
+    // Libraries kept in the catalog stay light: admission only reads their storage, generation and receipts.
     internal WorkspaceState ReadAdmissionSnapshot() => Load(shareReplacement: true);
     private WorkspaceState Load(bool shareReplacement = false)
     {
@@ -93,7 +97,7 @@ public sealed partial class WorkspaceStore
         {
             if (_readOnly) throw new FileNotFoundException("Falta workspace.json en la copia de solo lectura.", StatePath);
             Wire.Require(!File.Exists(InitializedPath), "Falta workspace.json en un almacenamiento inicializado; no se reinicia silenciosamente.");
-            return new();
+            return new() { CatalogHydrated = true };
         }
         var info = new FileInfo(StatePath);
         Wire.Require(!info.Attributes.HasFlag(FileAttributes.ReparsePoint), "El estado no puede ser un enlace.");
@@ -133,6 +137,14 @@ public sealed partial class WorkspaceStore
             var state = JsonSerializer.Deserialize<WorkspaceState>(payload, Wire.Json)
                 ?? throw new InvalidDataException("El documento JSON está vacío.");
             Phase("load.deserialize.end");
+            if (!shareReplacement)
+            {
+                Phase("load.catalog.begin");
+                _catalog.Hydrate(state);
+                state.CatalogHydrated = true;
+                state.LoadedIndexedLibraries = state.DocumentLibraries?.Values.Where(Workspace.IsIndexedLibrary).Select(x => x.Id).ToHashSet(StringComparer.Ordinal);
+                Phase("load.catalog.end");
+            }
             Phase("load.validation.begin");
             Validate(state);
             Phase("load.validation.end");
@@ -144,9 +156,13 @@ public sealed partial class WorkspaceStore
 
     private void Save(WorkspaceState state)
     {
+        // Changed rows are durable first; replacing workspace.json below is what commits them.
+        Phase("save.catalog.begin");
+        var catalog = _catalog.Prepare(state);
+        Phase("save.catalog.end");
         Phase("save.payload.begin");
         using var payload = new StatePayload();
-        JsonSerializer.Serialize(payload, state, Wire.Json);
+        SerializeState(payload, state, catalog);
         payload.Seal();
         Phase("save.payload.end");
         var temporary = Path.Combine(DirectoryPath, $".workspace-{Guid.NewGuid():N}.tmp");
@@ -170,6 +186,7 @@ public sealed partial class WorkspaceStore
                 throw WorkspaceWriteObservation.Failure(temporary, StatePath, expected, before, ex);
             }
             Phase("save.replace.end");
+            _catalog.Commit(catalog);
             if (!File.Exists(InitializedPath))
             {
                 using var marker = new FileStream(InitializedPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
@@ -182,7 +199,7 @@ public sealed partial class WorkspaceStore
     public static void Validate(WorkspaceState state)
     {
         CodeBuildJobValidation.Validate(state.CodeBuildJobs);
-        ValidateDocumentLibraries(state.DocumentLibraries);
+        ValidateDocumentLibraries(state);
         if (state.RegisteredRepositorySources is not null)
         {
             Wire.Require(state.RegisteredRepositorySources.Count <= 16, "El catálogo de repositorios supera su límite.");

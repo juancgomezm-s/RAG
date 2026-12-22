@@ -182,13 +182,15 @@ public sealed partial class Workspace
                     var unchanged = false;
                     if (alreadyRegistered && current.Root == root)
                     {
+                        // A catalogued library is one shared instance per revision; only other cases compare its content.
                         _store.Phase("library.compare-current.begin");
-                        var currentJson = Wire.Encode(current);
+                        unchanged = ReferenceEquals(current, registered);
+                        var currentJson = unchanged ? "" : Wire.Encode(current);
                         _store.Phase("library.compare-current.end");
                         _store.Phase("library.compare-registered.begin");
-                        var registeredJson = Wire.Encode(registered);
+                        var registeredJson = unchanged ? "" : Wire.Encode(registered);
                         _store.Phase("library.compare-registered.end");
-                        unchanged = currentJson == registeredJson;
+                        unchanged = unchanged || currentJson == registeredJson;
                         _store.Phase("library.compare.end");
                     }
                     Wire.Require(unchanged,
@@ -202,7 +204,7 @@ public sealed partial class Workspace
                 }
                 return true;
             });
-            var encodedDocuments = documents.Select(document => Wire.Encode(document)).ToHashSet(StringComparer.Ordinal);
+            var selectedDocuments = documents.ToHashSet();
             var library = ChangeLibrary(libraryId, current => BindProductPublishSpace(current with
             {
                 Blocked = null,
@@ -210,7 +212,7 @@ public sealed partial class Workspace
                     : current.Pending?.Id == id ? current.Pending : new LibrarySync(id, selectedSpace, documents,
                         current.Pending is { } previous && previous.Documents.SequenceEqual(documents) ? previous.Completed
                             : current.Published?.Manifest.Completed.Where(step =>
-                                encodedDocuments.Contains(Wire.Encode(step.Document))).ToList() ?? [])
+                                selectedDocuments.Contains(step.Document)).ToList() ?? [])
                         { IngestionBudget = contentBudget }
             }, selectedSpace));
             if (library.Pending is not { } pending)
@@ -539,6 +541,8 @@ public sealed partial class Workspace
     private string LibraryVersionRoot(LibraryDocument document) => Path.Combine(LibraryStorage, "originals", document.VersionId);
     private static DocumentLibraryState RequireLibrary(WorkspaceState state, string id) =>
         state.DocumentLibraries?.GetValueOrDefault(id) ?? throw new KeyNotFoundException("Biblioteca documental desconocida.");
+    private static bool SameLibrary(DocumentLibraryState left, DocumentLibraryState right) =>
+        ReferenceEquals(left, right) || Wire.Encode(left) == Wire.Encode(right);
     private DocumentLibraryState ChangeLibrary(string id, Func<DocumentLibraryState, DocumentLibraryState> change) =>
         _store.Update(state => state.DocumentLibraries![id] = change(RequireLibrary(state, id)));
 

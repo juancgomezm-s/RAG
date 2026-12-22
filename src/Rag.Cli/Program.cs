@@ -173,6 +173,8 @@ public static partial class Program
                 case "documents library cite":
                 case "documents library register-indexed":
                 case "documents library migrate-index":
+                case "documents library catalog":
+                case "documents library migrate-catalog":
                 case "documents library seal-wikipedia":
                     result = RunDocumentLibrary(command, parsed, workspace, createEmbeddingProvider, createGenerationProvider, cancellation);
                     break;
@@ -1091,6 +1093,8 @@ public static partial class Program
     documents library cite --library ID --evidence ID [--state DIR]
     documents library register-indexed --library ID --root DIR [--state DIR]
     documents library migrate-index --library ID [--state DIR]
+    documents library catalog --library ID [--rollback true --state DIR]
+    documents library migrate-catalog --library ID --preview-id ID --confirm true [--rollback true --state DIR]
     documents export pack --spec JSON --output PAQUETE
     documents export validate --package PAQUETE --sha256 SHA --registration JSON
     documents export preview --package PAQUETE --sha256 SHA --registration JSON --library ID --state DIR

@@ -487,6 +487,7 @@ public static class LocalWorkspaceBackup
         var name = Path.GetFileName(relative);
         if (name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)
             || name.EndsWith(".pending", StringComparison.OrdinalIgnoreCase)
+            || name.Equals(WorkspaceCatalog.FileName + "-journal", StringComparison.OrdinalIgnoreCase)
             || relative.Split('/').Any(x => x.EndsWith(".staging", StringComparison.OrdinalIgnoreCase)))
             throw Fail("UnresolvedTemporary", "Un temporal o marcador pendiente impide un respaldo coherente.", relative);
         if (relative.StartsWith("remote-read-audit-archives/", StringComparison.OrdinalIgnoreCase)
@@ -504,7 +505,8 @@ public static class LocalWorkspaceBackup
         {
             using var input = OpenRegularRead(root, "workspace.json");
             var bytes = ReadBounded(input, checked((int)MaxFileBytes), cancellationToken, "WorkspaceStateInvalid");
-            ValidateWorkspaceBytes(bytes);
+            // The pointer and its catalog rows are one state: a copy with only one of them is not a backup.
+            WorkspaceCatalog.Verify(root, ValidateWorkspaceBytes(bytes));
         }
         catch (LocalWorkspaceBackupException) { throw; }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or ArgumentException or FormatException)
@@ -528,17 +530,21 @@ public static class LocalWorkspaceBackup
         cancellationToken.ThrowIfCancellationRequested();
         using var input = entries.First(x => x.Key.Equals("files/" + item.RelativePath, StringComparison.OrdinalIgnoreCase)).Value.Open();
         var bytes = ReadBounded(input, (int)Math.Min(MaxFileBytes, int.MaxValue), cancellationToken, "WorkspaceStateInvalid");
-        ValidateWorkspaceBytes(bytes);
+        var state = ValidateWorkspaceBytes(bytes);
+        if (state.DocumentCatalog is { Count: > 0 } && !manifest.Files.Any(x => x.RelativePath.Equals(WorkspaceCatalog.FileName, StringComparison.OrdinalIgnoreCase)))
+            throw Fail("WorkspaceStateInvalid", "El paquete no incluye el catálogo documental que nombra workspace.json.", WorkspaceCatalog.FileName);
     }
 
-    private static void ValidateWorkspaceBytes(byte[] bytes)
+    private static WorkspaceState ValidateWorkspaceBytes(byte[] bytes)
     {
         try
         {
             var envelope = Wire.Decode<WorkspaceEnvelope>(Encoding.UTF8.GetString(bytes));
             if (envelope.FormatVersion != 1 || !FixedEquals(Wire.Hash(envelope.Payload), envelope.Sha256))
                 throw Fail("WorkspaceStateInvalid", "La envoltura/checksum de workspace.json no es válida.", "workspace.json");
-            WorkspaceStore.Validate(Wire.Decode<WorkspaceState>(envelope.Payload));
+            var state = Wire.Decode<WorkspaceState>(envelope.Payload);
+            WorkspaceStore.Validate(state);
+            return state;
         }
         catch (LocalWorkspaceBackupException) { throw; }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or ArgumentException or FormatException)

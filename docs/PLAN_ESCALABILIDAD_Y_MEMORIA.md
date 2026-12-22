@@ -4,7 +4,7 @@ Objetivo de Juan: eliminar las cuotas artificiales que obligan a dividir bibliot
 
 ## Situación de partida
 
-SQLite ya guarda versiones, fragmentos, búsqueda textual FTS5 y vectores; la publicación indexada es incremental, durable y recuperable. Existe migración del formato legado con respaldo y verificación. El ensayo anterior llega a 15.000 documentos sintéticos; 20.000 quedaron incompletos por presión de memoria. El máximo técnico de 50.000, el límite de 1 MiB por archivo y el manifiesto todavía residente en `workspace.json` son pendientes reales. Véanse [capacidad](F7_H6_CAPACIDAD.md) y [migración](F7_MIGRACION_BIBLIOTECA.md).
+SQLite ya guarda versiones, fragmentos, búsqueda textual FTS5 y vectores; la publicación indexada es incremental, durable y recuperable. Existe migración del formato legado con respaldo y verificación. El ensayo anterior llega a 15.000 documentos sintéticos; 20.000 quedaron incompletos por presión de memoria. El máximo técnico de 50.000 y el límite de 1 MiB por archivo son pendientes reales; el manifiesto de las bibliotecas indexadas sale de `workspace.json` con el bloque 2. Véanse [capacidad](F7_H6_CAPACIDAD.md) y [migración](F7_MIGRACION_BIBLIOTECA.md).
 
 ## Orden de construcción
 
@@ -29,3 +29,7 @@ La memoria de proyecto es otro tipo de información dentro de la plataforma, con
 - El recorrido histórico Edge con PDF llegó a publicar doce documentos y agotó la espera de la ilustración. Una prueba focalizada posterior llegó hasta reintento sin duplicados pero registró un fallo de publicación al generar vectores (causa no reproducida). Se conservan ambos resultados de ensayo. El candidato final sin instrumentación de diagnóstico pasó íntegramente la prueba focalizada. Se emplearon proveedores sintéticos; no se acredita inferencia real ni una escala superior a lo ya medido.
 
 Los ocho archivos por petición HTTP permanecen como tamaño interno de transferencia. El límite total de 50.000 y 1 MiB por archivo siguen vigentes hasta construir y validar los bloques siguientes. Se mantiene la instancia de pruebas activa durante el desarrollo.
+
+## Bloque 2 construido y validado localmente
+
+Manifiestos, accesos, audiencias, mantenimiento y listas del trabajo de publicación en filas SQLite, con revisión transaccional, migración reversible por Web y CLI, y listado paginado. Con 5.000 documentos sintéticos, leer el estado pasa de 80 a 0,15 MiB asignados y un cambio de acceso escribe 9 KiB en vez de 14 MiB. Diseño, medición, compatibilidad y límites en [catálogo por filas](F7_CATALOGO_SQLITE.md). Los topes de 50.000 documentos y 1 MiB por archivo siguen vigentes.

@@ -38,6 +38,8 @@ static class RetirementBatchSuite
     {
         if(Directory.Exists(output))throw new Exception("Fresh fixture required");Directory.CreateDirectory(output);Output=output;var root=Path.Combine(output,"donor");var w=await GenerationSuite.Seed(root);File.WriteAllText(Path.Combine(root,"synthetic-compaction.fixture"),"Own synthetic fixture");
         var first=w.PlanDocumentLibraryGeneration("one");w.ApplyDocumentLibraryGeneration("one",first.PlanId!,true);var state=Path.Combine(root,"state");
+        // Este control abre el espacio con binarios anteriores, que no leen el catálogo por filas.
+        var single=w.PreviewDocumentLibraryCatalog("one",true);w.ApplyDocumentLibraryCatalog("one",single.PreviewId!,true,true);
         var evidence=w.SearchDocumentLibraryLexical("one",new("ZX45",DocumentHybridMode.Lexical)).Search!.Hits.Single().Citation.Id;File.WriteAllText(Path.Combine(root,"own-evidence.txt"),evidence);
         Workspace.ReleaseLibraryIndexes();Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();var before=Wire.Encode(PilotContinuity.Fingerprint(state));var plan=w.PlanDocumentLibraryRetirementBatch("one");
         File.WriteAllText(Path.Combine(output,"plan.json"),Wire.Encode(plan));Check("planning-does-not-write-state-index-or-lock-content",before==Wire.Encode(PilotContinuity.Fingerprint(state)));

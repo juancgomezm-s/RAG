@@ -291,7 +291,7 @@ var added = await indexedLibrary.SearchDocumentLibraryAsync(LibraryId, Spec("mar
 Check("indexed-growth-searchable", edited.Context!.Search.Hits.Single().UnitPath == "doc-00.md"
     && added.Context!.Search.Hits.Any(h => h.UnitPath == "doc-25.md"));
 using (var inspect = LibraryIndexStore.Open(Path.Combine(indexedDir, "document-library", "index", LibraryId + ".sqlite")))
-    Check("indexed-prunes-replaced-version", !inspect.HasVersion(oldVersion)
+    Check("indexed-retains-replaced-version-as-history", inspect.HasVersion(oldVersion)
         && inspect.PublicationVersions(grown.Library.PublishedId!).Count == 30);
 Rejects(() => indexedLibrary.ResolveDocumentLibraryCitation(LibraryId, oldEvidence), "Cita ajena", "replaced-version-citation-rejected");
 

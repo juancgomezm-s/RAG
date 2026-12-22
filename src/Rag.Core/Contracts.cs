@@ -209,6 +209,13 @@ public sealed class WorkspaceState
     public Dictionary<string, CodeBuildJob>? CodeBuildJobs { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<string, DocumentLibraryState>? DocumentLibraries { get; set; }
+    /// <summary>Bloque 2: libraries whose rows live in workspace-catalog.sqlite. Older strict readers reject the state.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, LibraryCatalogPointer>? DocumentCatalog { get; set; }
+    // Runtime only: the entries this state was completed from, and whether its libraries are complete.
+    internal Dictionary<string, WorkspaceCatalog.Entry>? CatalogEntries { get; set; }
+    internal HashSet<string>? LoadedIndexedLibraries { get; set; }
+    internal bool CatalogHydrated { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<string, RegisteredCodeSource>? RegisteredCodeSources { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

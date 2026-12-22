@@ -98,6 +98,7 @@ public sealed partial class Workspace
     /// <summary>Closes every open library index (tests and shutdown; the files stay).</summary>
     internal static void ReleaseLibraryIndexes()
     {
+        WorkspaceCatalog.ReleaseCache();
         foreach (var key in LibraryIndexStores.Keys.ToList())
             if (LibraryIndexStores.TryRemove(key, out var store) && store.IsValueCreated) store.Value.Dispose();
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();

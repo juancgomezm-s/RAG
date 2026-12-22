@@ -1,0 +1,71 @@
+# Catálogo documental por filas (bloque 2)
+
+El manifiesto de una biblioteca indexada ya no se reescribe entero en `workspace.json`: cada documento, paso completado, acceso, audiencia, dato de mantenimiento y lista del trabajo de publicación es una fila de `workspace-catalog.sqlite`, en la raíz del estado. `workspace.json` conserva los datos pequeños y un puntero con revisión, número de filas y huella.
+
+## Cómo se confirma un cambio
+
+1. Bajo `.workspace.lock`, las filas cambiadas se guardan como revisión siguiente en una transacción SQLite (`journal_mode=DELETE`, `synchronous=FULL`). La revisión vigente sigue legible.
+2. El reemplazo atómico de `workspace.json` nombra la revisión nueva: ese es el punto de confirmación.
+3. Si el proceso muere entre ambos pasos, la biblioteca sigue en la revisión anterior y la escritura siguiente descarta las filas sin confirmar.
+
+El manifiesto pendiente guarda sólo sus diferencias con el publicado. La huella se actualiza con las filas cambiadas y se comprueba completa al leer del disco. Un catálogo ausente, alterado o de otra revisión es un error explícito; nunca se crea otro en silencio. Dentro de un proceso, todas las lecturas comparten una instancia validada e inmutable por biblioteca.
+
+## Qué bibliotecas lo usan
+
+- Las indexadas nuevas y las que pasan del formato legado al índice.
+- Las ya indexadas conservan su manifiesto único hasta migrarlas: Administración › Almacenamiento de biblioteca, o por CLI:
+
+```powershell
+rag documents library catalog --library ID --state DIR
+rag documents library migrate-catalog --library ID --preview-id ID_DE_LA_VISTA --confirm true --state DIR
+```
+
+Con `--rollback true` en ambas se vuelve al manifiesto único en cualquier momento, sin perder cambios posteriores.
+
+**Compatibilidad.** Un binario anterior (Web, CLI o MCP) rechaza un espacio con catálogo sin modificarlo. Hay que actualizar juntos todos los que abren el mismo estado, y volver al manifiesto único antes de instalar una versión anterior.
+
+**Respaldo.** `workspace.json` y `workspace-catalog.sqlite` son un solo estado. El respaldo integrado comprueba ambos y rechaza un paquete con sólo uno, o con el diario de SQLite sin resolver. Si se copia a mano, copiar los dos con el servicio detenido.
+
+## Medición (22-12-2026)
+
+Mismo corpus sintético de 5.000 documentos de una línea, 20 visibles, embeddings deterministas de 32 dimensiones, Windows. «Antes» es `55e27eb`.
+
+| Operación | Antes | Ahora |
+| --- | --- | --- |
+| Leer el estado de la biblioteca | 299 ms · 80 MiB asignados | 2,5 ms · 0,15 MiB |
+| Cambiar un acceso | 348 ms · 162 MiB · 14.024 KiB escritos | 17 ms · 3,4 MiB · 9 KiB |
+| Búsqueda léxica | 220 ms · 83 MiB | 15 ms · 3,2 MiB |
+| Publicar una edición | 9,7 s · 2.324 MiB | 8,4 s · 1.237 MiB |
+| `workspace.json` | 14.023 KiB | 4 KiB (catálogo: 15.960 KiB) |
+| Pico de memoria del proceso | 639 MiB | 282 MiB |
+
+Son medias de pocas repeticiones en un equipo en uso: valen como orden de magnitud. Publicar una edición sigue costando segundos porque vuelve a leer y verificar toda la carpeta; no depende del manifiesto. No se midió con embeddings reales ni con más de 5.000 documentos.
+
+## Límites que siguen
+
+- 50.000 documentos y 1 MiB por archivo. Este bloque no los retira: el primero necesita también el bloque 4 y el segundo pertenece al 3.
+- El manifiesto completo permanece una vez en memoria por biblioteca y proceso; la página de Documentos se obtiene de esa instancia.
+- Cada publicación conserva su comprobante histórico completo, proporcional al número de documentos.
+- El respaldo admite 128 MiB por archivo. Extrapolando 3,2 KiB por documento, el catálogo lo alcanzaría hacia 40.000.
+
+## Correcciones incluidas
+
+- Volver a un contenido ya publicado fallaba con «El comprobante no acredita esa publicación» si antes se había editado un documento: se exigía el mismo orden en dos listas que podían diferir. Ya ocurría en `55e27eb`.
+- Calcular los documentos visibles era cuadrático con muchos ocultos.
+- El historial de mantenimiento se ampliaba sobre la instancia leída.
+- Pasar de página o filtrar en Documentos ya no vuelve a examinar la carpeta.
+
+## Pruebas
+
+```powershell
+dotnet build tests/Rag.Library.Catalog.Tests -c Release /p:IncludeBundledOmniIkRuntime=false
+dotnet artifacts/bin/Rag.Library.Catalog.Tests/Release/net10.0/Rag.IntegrationTests.dll suite artifacts/catalogo-nuevo
+```
+
+46 controles: 400 cambios al azar comparados con lo releído del disco, identidad de citas en ambos sentidos, revocación entre procesos, cuatro escritores simultáneos, muerte del proceso antes de confirmar y durante la publicación, cancelación, reanudación, respaldo, catálogo ausente o alterado, y migración desde legado con reversión. `seed SALIDA N` y `probe SALIDA` repiten la medición.
+
+Regresión local del 22-12-2026: índice 161, migración 122 y con índice externo 143, publicación durable 75, admisión 55 y de archivos 27, retención 25 y aplicada 52, generaciones 32, 21 y 27, lote 18, MCP 38, referencias portables 21, recuperación portable 34 y de código 29, acceso 23, capacidad 29, memoria 37, fases 27, historia 15, compactación 13, carga masiva 12, F7 23 y 9 de interfaz, Wikipedia 32, XLSX 52, conectores 150, y el recorrido Edge de publicación durable.
+
+Tres pruebas se actualizaron porque describían un comportamiento ya cambiado: `Library.Index` esperaba podar una versión que hoy se conserva como historia, `Publish.Durable` creaba una biblioteca legada que hoy nace indexada, y `Workspace.Memory` mide a propósito el manifiesto único. `Library.Migration` lote vuelve al manifiesto único para abrirlo con binarios anteriores.
+
+El recorrido Edge de migración (`edge.cjs`) falla en `admin-navigation-opens-library-panel`, igual que en `55e27eb`; los botones de catálogo se comprobaron aparte en un navegador contra un host aislado.

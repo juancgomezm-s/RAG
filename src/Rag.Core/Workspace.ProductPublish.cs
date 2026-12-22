@@ -71,7 +71,7 @@ public sealed partial class Workspace
             library.PublicationSequence,library.Published?.Manifest.Id,library.Maintenance.Revision,"Running","Registering",Now);
         ValidateProductPublish(library with{ProductPublish=job});token.ThrowIfCancellationRequested();
         return _store.Update(s=>{
-            var current=RequireLibrary(s,id);Wire.Require(Wire.Encode(current)==Wire.Encode(library),"Cambió la biblioteca antes de guardar el trabajo.");
+            var current=RequireLibrary(s,id);Wire.Require(SameLibrary(current,library),"Cambió la biblioteca antes de guardar el trabajo.");
             s.DocumentLibraries![id]=current with{ProductPublish=job,WikipediaImport=current.WikipediaImport is {State:"Ready"} w?w with{JobId=job.Id}:current.WikipediaImport};return job;
         });
     }

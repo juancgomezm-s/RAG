@@ -323,9 +323,14 @@ public sealed partial class Workspace
         return route.Retired ? "DocumentRetired" : null;
     }
 
-    private static IEnumerable<LibraryCheckpoint> VisibleLibraryDocuments(DocumentLibraryState library) => (library.Published?.Manifest.Completed ?? [])
+    private static IEnumerable<LibraryCheckpoint> VisibleLibraryDocuments(DocumentLibraryState library)
+    {
+        // Un conjunto: con miles de documentos ocultos, buscar en la lista por cada documento es cuadrático.
+        var denied = library.Revoked.ToHashSet(StringComparer.Ordinal);
+        return (library.Published?.Manifest.Completed ?? [])
         .Where(x => DocumentReaderScope.Allows(library.ReadAudiences?.GetValueOrDefault(x.Document.ResourceId)))
         .Where(x => DocumentQueryPrefilter.Allows(x.Document.ResourceId))
         .Where(x => DocumentQueryPrefilter.Allows(x.Document.ResourceId))
-        .Where(x => !library.Revoked.Contains(x.Document.ResourceId, StringComparer.Ordinal) && EligibleForLibraryRead(library, x.Document));
+        .Where(x => !denied.Contains(x.Document.ResourceId) && EligibleForLibraryRead(library, x.Document));
+    }
 }

@@ -144,7 +144,7 @@ internal sealed partial class LocalWorkbench
     private const int ProductDocumentsPageDefault = 200;
     private const int ProductDocumentsPageMaximum = 1000;
 
-    public object ProductDocuments(CancellationToken token, int offset = 0, int limit = ProductDocumentsPageDefault, string? filter = null)
+    public object ProductDocuments(CancellationToken token, int offset = 0, int limit = ProductDocumentsPageDefault, string? filter = null, bool listOnly = false)
     {
         offset = Math.Max(0, offset);
         limit = Math.Clamp(limit, 1, ProductDocumentsPageMaximum);
@@ -157,17 +157,17 @@ internal sealed partial class LocalWorkbench
         };
         if (!ProductManageable)
             return new { manageable = false, limits, notice = "Esta instalación no administra una carpeta de documentos." };
-        var maintenance = _workspace.DocumentMaintenance(_library!, _librarySource);
-        var admin = _workspace.GetDocumentLibraryAdministration(_library!);
         // F7-H6: an indexed library can list tens of thousands of documents, so the screen pages and filters them.
-        var matching = (admin?.Documents ?? []).Where(d => string.IsNullOrWhiteSpace(filter)
-                || d.Document.Path.Contains(filter.Trim(), StringComparison.OrdinalIgnoreCase))
-            .OrderBy(d => d.Document.Path, StringComparer.Ordinal).ToList();
-        var published = admin is null ? null : matching.Skip(offset).Take(limit).Select(d => new
+        var selected = _workspace.DocumentLibraryPage(_library!, offset, limit, filter);
+        var published = selected?.Documents.Select(d => new
         {
             resourceId = d.Document.ResourceId, path = d.Document.Path, bytes = d.Document.Bytes,
             visible = d.Allowed, hiddenReason = d.Allowed ? null : d.Exclusion == "Revoked" ? "Oculto a los lectores" : "Fuera de la audiencia"
         }).ToList();
+        var page = new { offset, limit, total = selected?.Total ?? 0, all = selected?.All ?? 0, filter };
+        // Moving between pages does not look at the folder again: reading and hashing its files is what made it slow.
+        if (listOnly) return new { manageable = true, published = published ?? [], page };
+        var maintenance = _workspace.DocumentMaintenance(_library!, _librarySource);
         string? problem = null;
         List<string> inFolder = [];
         try { inFolder = _workspace.PreviewDocumentSource(_library!, _librarySource, token, indexedWhenNew: true).Select(d => d.Path).ToList(); }
@@ -179,7 +179,7 @@ internal sealed partial class LocalWorkbench
             registered = maintenance.Maintenance is not null,
             active = maintenance.Maintenance?.Active ?? true,
             published = published ?? [],
-            page = new { offset, limit, total = matching.Count, all = admin?.Documents.Count ?? 0, filter },
+            page,
             publishing = PublishJobView(),
             folderFiles = inFolder.Count,
             remaining = Math.Max(0, LibraryCapacity - inFolder.Count),

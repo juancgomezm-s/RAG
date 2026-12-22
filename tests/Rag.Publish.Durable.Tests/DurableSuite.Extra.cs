@@ -54,8 +54,11 @@ static partial class DurableSuite
    }finally{if(!child.HasExited)await Kill(child);}
   }
   {
-   var root=Path.Combine(output,"legacy");var source=Path.Combine(root,"input");Directory.CreateDirectory(source);File.WriteAllText(Path.Combine(source,"legacy.txt"),"FICTICIO LEGADO conserva flujo síncrono.");var work=Fixture.Work(root,"control",source);var plan=JsonSerializer.SerializeToElement(work.ProductPlanView(default));var result=JsonSerializer.SerializeToElement(await work.ProductPublishAsync(new(plan.GetProperty("planId").GetString(),true),default));
-   Check("legacy-publish-remains-synchronous-and-visible",!result.TryGetProperty("background",out _)&&result.GetProperty("outcome").GetString()=="Published"&&Fixture.Core(work).GetDocumentLibraryAdministration("control")!.Documents.Single().Allowed&&work.PublishJobView() is null&&work.LibraryCapacity==8);
+   var root=Path.Combine(output,"legacy");var source=Path.Combine(root,"input");Directory.CreateDirectory(source);File.WriteAllText(Path.Combine(source,"legacy.txt"),"FICTICIO LEGADO conserva flujo síncrono.");var work=Fixture.Work(root,"control",source);
+   // Una biblioteca nueva ya nace indexada: la legada es la que existía antes.
+   using(var embeddings=Fixture.Embeddings())await Fixture.Core(work).SyncDocumentLibraryAsync("control",source,embeddings);File.WriteAllText(Path.Combine(source,"nuevo.txt"),"FICTICIO LEGADO documento nuevo.");
+   var plan=JsonSerializer.SerializeToElement(work.ProductPlanView(default));var result=JsonSerializer.SerializeToElement(await work.ProductPublishAsync(new(plan.GetProperty("planId").GetString(),true),default));
+   Check("legacy-publish-remains-synchronous-and-visible",!result.TryGetProperty("background",out _)&&result.GetProperty("outcome").GetString()=="Published"&&Fixture.Core(work).GetDocumentLibraryAdministration("control")!.Documents is{Count:2} documents&&documents.All(d=>d.Allowed)&&work.PublishJobView() is null&&work.LibraryCapacity==8);
   }
   {
    var root=Path.Combine(output,"journal-integrity");var source=await Seed(root);var work=Fixture.Work(root,"control",source);await Start(work,true);await Terminal(work);var core=Fixture.Core(work);var store=Store(core);var file=Path.Combine(root,"state/workspace.json");var bytes=File.ReadAllBytes(file);

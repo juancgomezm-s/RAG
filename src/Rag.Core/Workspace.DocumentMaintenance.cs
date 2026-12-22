@@ -452,7 +452,7 @@ public sealed partial class Workspace
         var previewId = Wire.Id("library-maintenance-preview/1", library.Id, Wire.Encode(change),
             Wire.Encode(observed), library.Published?.Manifest.Id ?? "", library.Pending?.Id ?? "", Wire.Encode(library.Revoked));
         bool? denied = document is null ? null : change.Action == LibraryMaintenanceAction.Add || library.Revoked.Contains(document.ResourceId);
-        var next = new LibraryMaintenance(change.ExpectedRevision + 1, title, active, documents, paths, existing?.History ?? []);
+        var next = new LibraryMaintenance(change.ExpectedRevision + 1, title, active, documents, paths, existing?.History.ToList() ?? []);
         return (new(previewId, next.Revision, change.Action, previousPath, document, title, active, denied), next);
     }
 

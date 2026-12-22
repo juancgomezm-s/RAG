@@ -30,6 +30,14 @@ public static partial class Program
             case "documents library migrate-index":
                 args.Allow("state", "library");
                 return workspace.MigrateDocumentLibraryToIndex(library, cancellation);
+            case "documents library catalog":
+                args.Allow("state", "library", "rollback");
+                return new { status = workspace.DocumentLibraryCatalogStatus(library),
+                    preview = workspace.PreviewDocumentLibraryCatalog(library, args.Boolean("rollback", false), cancellation) };
+            case "documents library migrate-catalog":
+                args.Allow("state", "library", "preview-id", "confirm", "rollback");
+                return workspace.ApplyDocumentLibraryCatalog(library, args.Required("preview-id"), args.Boolean("confirm", false),
+                    args.Boolean("rollback", false), cancellation);
             case "documents library list":
                 args.Allow("state", "library");
                 return workspace.DocumentLibraryDocuments(library);

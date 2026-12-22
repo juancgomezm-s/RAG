@@ -27,7 +27,7 @@ public sealed partial class Workspace
         var record = new WikipediaLibraryImport(id, Paths.Relative(_store.DirectoryPath, manifestPath), manifestSha256, prefix,
             prior.Published?.Manifest.Id, prior.AccessRevision, expected, visible, "Ready");
         return _store.Update(s => { var current = RequireLibrary(s, libraryId);
-            Wire.Require(Wire.Encode(current) == Wire.Encode(prior), "Cambió la biblioteca durante la admisión.");
+            Wire.Require(SameLibrary(current, prior), "Cambió la biblioteca durante la admisión.");
             s.DocumentLibraries![libraryId] = current with { WikipediaImport = record }; return record; });
     }
 

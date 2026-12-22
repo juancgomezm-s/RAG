@@ -174,6 +174,25 @@
     }
 
     // Documentos publicados.
+    const listing = el("section", { class: "doc-section", "aria-labelledby": "doc-list-title" });
+    root.append(listing);
+    // Cambiar de página o filtrar sólo pide la lista: no vuelve a examinar la carpeta ni descarta los archivos elegidos.
+    async function turnPage(focus) {
+      if (busy) return;
+      busy = true;
+      for (const control of listing.querySelectorAll("button, input")) control.disabled = true;
+      const query = new URLSearchParams({ offset: view.offset, limit: view.limit, list: "true" });
+      if (view.filter) query.set("filter", view.filter);
+      const r = await uxFetch("/api/documents?" + query);
+      busy = false;
+      if (r.outcome.kind === "ok" && r.value.manageable) { data.published = r.value.published; data.page = r.value.page; }
+      else { status.textContent = r.outcome.kind === "ok" ? r.value.notice : r.outcome.message; view.offset = data.page.offset; view.filter = data.page.filter ?? ""; }
+      showList();
+      const target = document.getElementById(focus);
+      // En la primera o la última página el botón pulsado queda desactivado: el foco pasa al filtro.
+      (target && !target.disabled ? target : document.getElementById("doc-filter"))?.focus();
+    }
+    function showList() {
     const table = el("table", { class: "doc-table" });
     table.append(el("thead", {}, el("tr", {}, el("th", { text: "Documento" }), el("th", { text: "Tamaño" }), el("th", { text: "Para los lectores" }), isAdmin ? el("th", { text: "Acción" }) : null)));
     const body = el("tbody");
@@ -193,23 +212,25 @@
       body.append(row);
     }
     if (!data.published.length) body.append(el("tr", {}, el("td", { colspan: isAdmin ? "4" : "3", class: "muted", text: "Aún no hay documentos publicados." })));
-    setBusy(false);
-    if (message) status.textContent = message;
     table.append(body);
     const page = data.page;
     const filter = el("input", { type: "search", id: "doc-filter", placeholder: "Filtrar por nombre o carpeta", value: view.filter });
     const apply = el("button", { type: "button", class: "secondary", text: "Filtrar" });
-    const prev = el("button", { type: "button", class: "secondary", text: "Anterior", disabled: page.offset === 0 });
-    const next = el("button", { type: "button", class: "secondary", text: "Siguiente", disabled: page.offset + page.limit >= page.total });
+    const prev = el("button", { type: "button", class: "secondary", text: "Anterior", id: "doc-prev", disabled: page.offset === 0 });
+    const next = el("button", { type: "button", class: "secondary", text: "Siguiente", id: "doc-next", disabled: page.offset + page.limit >= page.total });
     const shown = page.total === 0 ? "Sin coincidencias." : `${page.offset + 1}–${Math.min(page.offset + page.limit, page.total)} de ${page.total}` + (page.total !== page.all ? ` (de ${page.all} publicados)` : "");
-    apply.addEventListener("click", () => { view.filter = filter.value.trim(); view.offset = 0; render(); });
+    apply.addEventListener("click", () => { view.filter = filter.value.trim(); view.offset = 0; turnPage("doc-filter"); });
     filter.addEventListener("keydown", (e) => { if (e.key === "Enter") apply.click(); });
-    prev.addEventListener("click", () => { view.offset = Math.max(0, view.offset - view.limit); render(); });
-    next.addEventListener("click", () => { view.offset += view.limit; render(); });
+    prev.addEventListener("click", () => { view.offset = Math.max(0, view.offset - view.limit); turnPage("doc-prev"); });
+    next.addEventListener("click", () => { view.offset += view.limit; turnPage("doc-next"); });
     const tools = el("div", { class: "settings-actions" }, el("label", { for: "doc-filter", class: "compact", text: "Buscar: " }), filter, apply);
     const pager = page.all > page.limit || view.filter ? el("div", { class: "settings-actions" }, prev, el("span", { class: "compact muted", text: shown }), next) : null;
-    root.append(el("section", { class: "doc-section", "aria-labelledby": "doc-list-title" }, el("h2", { id: "doc-list-title", text: "Documentos publicados" }),
-      page.all > page.limit || view.filter ? tools : null, table, pager));
+    listing.replaceChildren(...[el("h2", { id: "doc-list-title", text: "Documentos publicados" }),
+      page.all > page.limit || view.filter ? tools : null, table, pager].filter(Boolean));
+    }
+    showList();
+    setBusy(false);
+    if (message) status.textContent = message;
   }
   await render();
 })();
