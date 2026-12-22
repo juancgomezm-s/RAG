@@ -34,7 +34,7 @@
     }, 2000);
   }
 
-  async function render(message) {
+  async function render(message, transfer = null) {
     const query = new URLSearchParams({ offset: view.offset, limit: view.limit });
     if (view.filter) query.set("filter", view.filter);
     const r = await uxFetch("/api/documents?" + query);
@@ -83,9 +83,9 @@
       el("p", {}, el("strong", { text: "Arrastra archivos aquí" }), " o elígelos:"), input,
       el("p", { class: "compact muted", text: `Formatos: ${limits.extensions.join(" ")}. Hasta ${limits.maxDocuments} documentos de hasta ${mib(limits.maxFileBytes)} cada uno. ` +
         (data.remaining > 0 ? `Quedan ${data.remaining} lugares.` : "La biblioteca está llena: retira archivos de la carpeta para añadir otros.") +
-        (limits.maxUploadDocuments ? ` Por carga: hasta ${limits.maxUploadDocuments} archivos.` : "") }),
+        " Puedes seleccionar todos tus archivos juntos; se transfieren por lotes automáticamente." }),
       upload);
-    let chosen = [];
+    let chosen = transfer?.batches.flatMap(batch => batch.files) ?? [];
     let busy = true;
     function setBusy(value) {
       busy = value; input.disabled = value || unresolved;
@@ -97,8 +97,7 @@
     function choose(files) {
       chosen = [...files];
       const problems = [];
-      if (chosen.length > (limits.maxUploadDocuments ?? limits.maxDocuments)) problems.push(`Cada carga admite hasta ${limits.maxUploadDocuments ?? limits.maxDocuments} archivos. Divídelos en varios lotes.`);
-      if (chosen.length > data.remaining) problems.push(`Elegiste ${chosen.length} archivos y quedan ${data.remaining} lugares.`);
+      if (!transfer && chosen.length > data.remaining) problems.push(`Elegiste ${chosen.length} archivos y quedan ${data.remaining} lugares.`);
       const big = chosen.filter((f) => f.size > limits.maxFileBytes).map((f) => f.name);
       if (big.length) problems.push(`Superan ${mib(limits.maxFileBytes)}: ${big.join(", ")}.`);
       const bad = chosen.filter((f) => !limits.extensions.some((e) => f.name.toLowerCase().endsWith(e))).map((f) => f.name);
@@ -106,26 +105,41 @@
       upload.disabled = busy || unresolved || chosen.length === 0 || problems.length > 0;
       status.textContent = problems.length ? problems.join(" ") : chosen.length ? `${chosen.length} archivo(s) listos para subir.` : "";
     }
-    input.addEventListener("change", () => choose(input.files));
+    input.addEventListener("change", () => { transfer = null; choose(input.files); });
     drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("dragging"); });
     drop.addEventListener("dragleave", () => drop.classList.remove("dragging"));
     drop.addEventListener("drop", (e) => {
       e.preventDefault(); drop.classList.remove("dragging");
       if (busy || unresolved) { status.textContent = "Espera o resuelve la publicación guardada antes de soltar más archivos."; return; }
-      choose(e.dataTransfer.files);
+      transfer = null; choose(e.dataTransfer.files);
     });
     upload.addEventListener("click", async () => {
       if (busy || unresolved) return;
-      setBusy(true); status.textContent = "Subiendo…";
-      const form = new FormData();
-      for (const f of chosen) form.append("files", f, f.name);
-      form.append("language", (navigator.language || "es").split("-")[0]);
-      const u = await uxFetch("/api/documents/upload", { method: "POST", body: form });
-      if (u.outcome.kind !== "ok") { setBusy(false); status.textContent = u.outcome.message; return; }
-      await render(`Subidos: ${u.value.uploaded.join(", ")}. Revisa la vista previa y publica.`);
+      setBusy(true);
+      transfer ??= { batches: makeDocumentUploadBatches(chosen, limits.maxUploadDocuments),
+        total: chosen.length, completed: 0, language: (navigator.language || "es").split("-")[0] };
+      while (transfer.batches.length) {
+        const batch = transfer.batches[0];
+        status.textContent = `Subiendo archivos: ${transfer.completed} de ${transfer.total} confirmados…`;
+        const form = new FormData();
+        for (const f of batch.files) form.append("files", f, f.name);
+        form.append("language", transfer.language);
+        form.append("batchId", batch.id);
+        const u = await uxFetch("/api/documents/upload", { method: "POST", body: form });
+        if (u.outcome.kind !== "ok" || u.value.uploaded?.length !== batch.files.length) {
+          const message = u.outcome.kind === "ok" ? "El servidor no confirmó todo el lote." : u.outcome.message;
+          await render(`${transfer.completed} de ${transfer.total} confirmados. ${message} Pulsa Subir archivos para reanudar los pendientes.`, transfer);
+          return;
+        }
+        transfer.completed += batch.files.length;
+        transfer.batches.shift();
+      }
+      await render(`Subidos ${transfer.completed} archivos. Revisa la vista previa y publica.`);
     });
     if (limits.extensions.includes(".xlsx")) drop.append(el("p", { class: "compact muted", text: "Excel (.xlsx): cabeceras en fila 1; texto, números y fechas. Sin fórmulas, macros, vínculos externos, hojas ocultas ni celdas combinadas. No calcula totales; las celdas sin valor no son cero." }));
     root.append(el("section", { class: "doc-section", "aria-labelledby": "doc-upload-title" }, el("h2", { id: "doc-upload-title", text: "Añadir documentos" }), drop));
+    if (isAdmin && limits.maxDocuments === 8)
+      drop.append(el("p", { class: "compact muted" }, el("a", { href: "/admin.html#library-index-migration", text: "Ampliar esta biblioteca mediante la migración a SQLite" })));
     if (isAdmin && window.renderWikipediaImport) window.renderWikipediaImport({ el, root, status, blocked: unresolved,
       parentBusy: () => busy || unresolved, setBusy, refresh: render });
 
@@ -180,6 +194,7 @@
     }
     if (!data.published.length) body.append(el("tr", {}, el("td", { colspan: isAdmin ? "4" : "3", class: "muted", text: "Aún no hay documentos publicados." })));
     setBusy(false);
+    if (message) status.textContent = message;
     table.append(body);
     const page = data.page;
     const filter = el("input", { type: "search", id: "doc-filter", placeholder: "Filtrar por nombre o carpeta", value: view.filter });

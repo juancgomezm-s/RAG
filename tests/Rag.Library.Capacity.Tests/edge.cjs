@@ -14,7 +14,7 @@ const button=text=>`[...document.querySelectorAll('button')].find(e=>e.textConte
 const press=async text=>{await ev(`${button(text)}.focus();true`);await cdp('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',text:'\r',windowsVirtualKeyCode:13});await cdp('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13})};
 const go=async p=>cdp('Page.navigate',{url:origin+p});
 (async()=>{try{
- const marker=await(await fetch(origin+'/release-info.json')).json();if(!marker.qaOnly||!marker.synthetic||(phase==='indexed-publish'?marker.indexedPublish!==true:marker.capacity!==32))throw Error('Synthetic capacity QA marker required');
+ const marker=await(await fetch(origin+'/release-info.json')).json();if(!marker.qaOnly||!marker.synthetic||(phase==='indexed-publish'?marker.indexedPublish!==true:phase==='mass-upload'?marker.massUpload!==true:marker.capacity!==32))throw Error('Synthetic capacity QA marker required');
  const profile=path.join(path.resolve(out),'edge-profile'),edge=path.join(process.env['ProgramFiles(x86)']||process.env.ProgramFiles,'Microsoft/Edge/Application/msedge.exe');
  browser=cp.spawn(edge,['--headless=new','--no-first-run','--no-default-browser-check','--remote-debugging-port=0','--remote-debugging-address=127.0.0.1','--user-data-dir='+profile,'about:blank'],{stdio:'ignore',windowsHide:true});
  const active=path.join(profile,'DevToolsActivePort');for(let n=0;n<100&&!fs.existsSync(active);n++)await wait(100);const port=fs.readFileSync(active,'utf8').split('\n')[0],tabs=await(await fetch('http://127.0.0.1:'+port+'/json/list')).json();
@@ -35,14 +35,32 @@ const go=async p=>cdp('Page.navigate',{url:origin+p});
  async function upload(names){await files(names);await until(`!${button('Subir archivos')}.disabled`);await press('Subir archivos');await until("document.querySelector('#doc-files')?.files.length===0");}
  async function publish(count){await until(`!!${button('Publicar')}`);await press('Publicar');await until(`document.querySelectorAll('.doc-table tbody tr').length===${count}`);}
  const controls=(a,b)=>Array.from({length:b-a+1},(_,i)=>`control${String(i+a).padStart(2,'0')}.txt`);
+ if(phase==='mass-upload'){
+  await go('/documents.html');await until('window.capacityPlanHeld===true');await ev('window.releaseCapacityPlan();true');
+  await until("document.querySelector('#doc-files')&&!document.querySelector('#doc-files').disabled");
+  check('indexed-by-default-in-product',await ev("document.body.innerText.includes('50000 documentos')"));
+  await ev(`(()=>{const raw=window.fetch.bind(window);window.receivedBatches=[];window.fetch=async(...args)=>{const route=new URL(typeof args[0]==='string'?args[0]:args[0].url,location.href).pathname;if(route!=='/api/documents/upload')return raw(...args);const batch=args[1].body.get('batchId');window.receivedBatches.push(batch);const response=await raw(...args);if(window.receivedBatches.length===2&&response.ok)throw Error('Synthetic lost response after commit');return response;};return true;})()`);
+  await files(controls(1,13));await until(`!${button('Subir archivos')}.disabled`);await press('Subir archivos');
+  await until(`document.body.innerText.includes('Pulsa Subir archivos para reanudar los pendientes')&&!!${button('Subir archivos')}&&!${button('Subir archivos')}.disabled`);
+  check('first-eight-confirmed-and-retry-available',await ev(`document.body.innerText.includes('8 de 13 confirmados')&&!${button('Subir archivos')}.disabled`));
+  await press('Subir archivos');await until("document.body.innerText.includes('Subidos 13 archivos')");
+  check('retry-keeps-batch-identity',await ev('window.receivedBatches.length===3&&window.receivedBatches[1]===window.receivedBatches[2]'));
+  const before=await(await fetch(origin+'/api/documents')).json();check('no-duplicates-before-publish',before.folderFiles===13&&before.published.length===0);
+  await until(`!!${button('Publicar')}`);await press('Publicar');
+  await until("(async()=>{const r=await fetch('/api/documents/publish/status');window.qaJob=(await r.json()).publishing;return window.qaJob&&window.qaJob.state!=='Running'})()");
+  const job=await ev('window.qaJob');write('publish-status.json',job);check('durable-publish-job-done',job.state==='Done');
+  await until("document.querySelectorAll('.doc-table tbody tr').length===13");check('thirteen-documents-published-in-one-selection',true);await shot('Documentos-carga-masiva');
+  await go('/ask.html');await until("!!document.querySelector('#ask-question')");await ev("document.querySelector('#ask-question').value='CAPACIDADX13';true");await press('Preguntar');await until("!!document.querySelector('.ask-sources')&&document.querySelector('.ask-sources').innerText.includes('CAPACIDADX13')");
+  check('last-document-found-in-browser',true);await shot('Consulta-ultimo-documento');
+  write('result.json',{passed:checks.length,browser:await cdp('Browser.getVersion'),synthetic:true,origin});return;
+ }
  await go('/documents.html');await until("!!document.querySelector('#doc-files')");
  await until("window.capacityPlanHeld===true");
  check('pending-preview-blocks-another-upload',await ev(`document.querySelector('#doc-files').disabled&&${button('Subir archivos')}.disabled`));
  await ev("window.releaseCapacityPlan();true");await until("!document.querySelector('#doc-files').disabled");
- check('capacity-and-batch-declared-before-upload',await ev("document.body.innerText.includes('32 documentos')&&document.body.innerText.includes('Por carga: hasta 8 archivos')"));
+ check('capacity-and-automatic-batches-declared-before-upload',await ev("document.body.innerText.includes('32 documentos')&&document.body.innerText.includes('se transfieren por lotes automáticamente')"));
  if(phase==='initial'){
-  await files(['v1.pdf',...controls(1,8)]);check('nine-in-one-batch-rejected-with-guidance',await ev(`${button('Subir archivos')}.disabled&&document.body.innerText.includes('Divídelos en varios lotes')`));
-  await upload(['v1.pdf',...controls(1,7)]);await upload(controls(8,11));await publish(12);check('twelve-visible-documents',await ev("document.querySelectorAll('.doc-table tbody tr').length===12"));await shot('Documentos-12');
+  await upload(['v1.pdf',...controls(1,11)]);await publish(12);check('twelve-visible-documents',await ev("document.querySelectorAll('.doc-table tbody tr').length===12"));await shot('Documentos-12');
  }
  async function ask(q){await go('/ask.html');await until("!!document.querySelector('#ask-question')");await ev(`document.querySelector('#ask-question').value=${JSON.stringify(q)};document.querySelector('#ask-question').dispatchEvent(new Event('input',{bubbles:true}));true`);await press('Preguntar');await until("!document.querySelector('#ask-question').disabled&&!!document.querySelector('.ask-turn')");}
  await ask('Prisma Control');await until("document.querySelector('.ask-sources img')?.complete&&document.querySelector('.ask-sources img').naturalWidth>0");

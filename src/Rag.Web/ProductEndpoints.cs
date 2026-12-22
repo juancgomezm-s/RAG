@@ -393,6 +393,12 @@ internal static class ProductEndpoints
                 if (tooBig.Count > 0) return Results.BadRequest(new { error = $"Superan el máximo de {maxFile / 1048576.0:0.#} MiB por archivo: {string.Join(", ", tooBig)}." });
                 if (form.Files.Count is < 1 || form.Files.Any(f => f.Name != "files" || f.Length == 0))
                     return Results.BadRequest(new { error = "Elige al menos un archivo con contenido." });
+                if (form.Files.Count > Workspace.LibraryDocumentLimit)
+                    return Results.BadRequest(new { error = "El lote de transferencia supera el tamaño admitido." });
+                var batch = Guid.NewGuid();
+                if (form.TryGetValue("batchId", out var batchValue)
+                    && (batchValue.Count != 1 || !Guid.TryParseExact(batchValue[0], "D", out batch) || batch == Guid.Empty))
+                    return Results.BadRequest(new { error = "Identificador de lote inválido." });
                 var language = form["language"].ToString() is { Length: >= 2 } l ? l : "es";
                 workbench.EnsureProductSourceRegistered(token);
                 var files = new List<LibraryUploadFile>();
@@ -402,7 +408,7 @@ internal static class ProductEndpoints
                     await file.CopyToAsync(data, token);
                     files.Add(new(Path.GetFileName(file.FileName), language, data.ToArray()));
                 }
-                var receipts = workbench.Upload(Guid.NewGuid(), files, token);
+                var receipts = workbench.Upload(batch, files, token);
                 return Results.Ok(new { uploaded = receipts.Select(r => r.Path).ToList() });
             });
         });

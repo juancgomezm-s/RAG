@@ -33,6 +33,8 @@ implementar todo ABL ni convierte omisiones de un subconjunto en defectos.
 
 ## Construcción pendiente, por orden de ejecución
 
+**Escalabilidad y memoria de proyectos, prioridad de Juan.** El [plan de escalabilidad y memoria](PLAN_ESCALABILIDAD_Y_MEMORIA.md) amplía F7-H6 con catálogo transaccional, carga masiva, recuperación acotada por recursos, memoria compartida y alternativas de persistencia. Los incrementos se validan localmente antes de integrar a Main.
+
 Contraste actualizado de F2: [FIELD LIKE escalar y frontera de aceptación](F2_LIKE_ESCALARES.md).
 
 Caso público posterior medido: [ProDataSet de pedidos](F2_PRODATASET_PUBLICO.md).

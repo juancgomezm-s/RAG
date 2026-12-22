@@ -1,5 +1,7 @@
 # Migración administrada de biblioteca
 
+`mass-upload SALIDA_NUEVA` comprueba el alta indexada por defecto, vista previa de una carpeta con más de ocho archivos, reintento idempotente de transferencia HTTP, conflicto de ID y publicación de 23 documentos ficticios con cita tras reabrir el estado. Utiliza el host de pruebas local y embeddings deterministas de la suite.
+
 `retirement-batch SALIDA_NUEVA BINARIOS_PREVIOS` prueba intención de lote
 pre-movimiento, compatibilidad con CLI/MCP anteriores, caída/reinicio, permisos
 y reversión sin mover generaciones. [Contrato/receta](../../docs/F7_LOTE_GENERACIONES.md).

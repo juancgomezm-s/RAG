@@ -25,11 +25,13 @@ async function port(){const s=net.createServer();await new Promise(r=>s.listen(0
  const ready=path.join(out,'provider.port');provider=start(python,['-B',offline,'--ready',ready],env,'provider.log');for(let i=0;i<150&&!fs.existsSync(ready);i++){if(provider.exitCode!==null)throw Error('Synthetic provider exited');await wait(100)}
  const embedding=path.join(out,'embeddings.json');fs.writeFileSync(embedding,JSON.stringify({provider:'openai-compatible',endpoint:'http://127.0.0.1:'+Number(fs.readFileSync(ready,'utf8')),model:'rag-offline-term-hashing',modelRevision:'offline-signed-term-hashing-sha256-256-v1',dimensions:256,batchSize:8,timeoutSeconds:30,apiKeyVariable:'RAG_OFFLINE_EMBEDDING_TOKEN',remote:false,verifyModel:true}));
  const n=await port(),origin='http://127.0.0.1:'+n;
- fs.writeFileSync(path.join(app,'wwwroot/release-info.json'),JSON.stringify({qaOnly:true,synthetic:true,capacity:32}));
+ const massUpload=process.argv.includes('--mass-upload');
+ fs.writeFileSync(path.join(app,'wwwroot/release-info.json'),JSON.stringify({qaOnly:true,synthetic:true,capacity:32,massUpload}));
  async function launch(mode,phase){web=start(path.join(app,'Rag.Web.exe'),['--state',state,'--source',source,'--library','capacity','--manage-library','true','--provider',embedding,'--python',python,'--worker',path.join(workers,'extract.py'),'--port',String(n),'--ui','product',...(mode?['--library-storage','external-v1']:[])],env,phase+'.log');
   for(let i=0;i<200;i++){if(web.exitCode!==null)throw Error('Installed Web exited: '+phase);try{if((await fetch(origin+'/',{signal:AbortSignal.timeout(1000)})).status===200)return}catch{}await wait(100)}throw Error('No HTTP 200 preflight')}
  async function edge(phase){await run(process.execPath,[path.join(__dirname,'edge.cjs'),origin,path.join(out,'edge-'+phase),fixtures,phase]);}
- await launch(true,'initial');write('effective-app.json',{pid:web.pid,executable:path.join(app,'Rag.Web.exe'),dllSha256:sha(path.join(app,'Rag.Web.dll')),worker:workers,python,origin});
+ await launch(!massUpload,'initial');write('effective-app.json',{pid:web.pid,executable:path.join(app,'Rag.Web.exe'),dllSha256:sha(path.join(app,'Rag.Web.dll')),worker:workers,python,origin});
+ if(massUpload){await edge('mass-upload');const admin=await(await fetch(origin+'/api/documents')).json();check('product-published-13-documents',admin.published.length===13&&admin.folderFiles===13&&admin.limits.maxDocuments===50000);check('persisted-default-storage',readState().documentLibraries.capacity.storage==='sqlite-index/1');write('result.json',{passed:checks.length,synthetic:true,documents:13});return;}
  await edge('initial');let admin=await(await fetch(origin+'/api/documents')).json();check('12-documents-through-user-flow',admin.published.length===12&&admin.limits.maxDocuments===32);
  const saved=readState().documentLibraries.capacity;
  check('published-index-is-external',saved.published.index===null&&!!saved.published.indexFile);

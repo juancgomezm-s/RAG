@@ -9,9 +9,15 @@ public sealed partial class Workspace
             library is null ? null : LibraryStatus(library));
     });
 
-    public List<LibraryDocument> PreviewDocumentSource(string id, string? authorizedRoot, CancellationToken cancellation = default)
+    public List<LibraryDocument> PreviewDocumentSource(string id, string? authorizedRoot, CancellationToken cancellation = default,
+        bool indexedWhenNew = false)
     {
-        var library = _store.Read(state => MaintenanceLibrary(state, id, authorizedRoot));
+        var library = _store.Read(state =>
+        {
+            var candidate = MaintenanceLibrary(state, id, authorizedRoot);
+            return indexedWhenNew && state.DocumentLibraries?.ContainsKey(id) != true
+                ? candidate with { Storage = LibraryIndexStorage } : candidate;
+        });
         Wire.Require(library.Maintenance?.Active != false, "Reactiva la fuente antes de enumerar sus archivos.");
         return ReadMaintenanceSource(library, cancellation);
     }

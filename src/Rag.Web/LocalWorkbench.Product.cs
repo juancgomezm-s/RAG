@@ -10,7 +10,8 @@ internal sealed partial class LocalWorkbench
 {
     private const string ProductSourceTitle = "Documentos";
     private const int ProductSyncRounds = 16;
-    public int LibraryCapacity => _library is null ? Workspace.LibraryDocumentLimit : _workspace.DocumentLibraryCapacity(_library);
+    public int LibraryCapacity => _library is null ? Workspace.LibraryDocumentLimit
+        : _workspace.DocumentLibraryCapacity(_library, indexedWhenNew: ProductManageable);
     public void UseExternalIndexStorage()
     {
         Wire.Require(ProductManageable, "El almacenamiento externo requiere una biblioteca nueva gestionada y una carpeta explícita.");
@@ -169,7 +170,7 @@ internal sealed partial class LocalWorkbench
         }).ToList();
         string? problem = null;
         List<string> inFolder = [];
-        try { inFolder = _workspace.PreviewDocumentSource(_library!, _librarySource, token).Select(d => d.Path).ToList(); }
+        try { inFolder = _workspace.PreviewDocumentSource(_library!, _librarySource, token, indexedWhenNew: true).Select(d => d.Path).ToList(); }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or IOException) { problem = ex.Message; }
         var plan = problem is null ? TryPlan(token, out problem) : null;
         return new
@@ -205,7 +206,7 @@ internal sealed partial class LocalWorkbench
     {
         Wire.Require(ProductManageable, "Esta instalación no administra una carpeta de documentos.");
         var maintenance = _workspace.DocumentMaintenance(_library!, _librarySource);
-        var files = _workspace.PreviewDocumentSource(_library!, _librarySource, token);
+        var files = _workspace.PreviewDocumentSource(_library!, _librarySource, token, indexedWhenNew: true);
         Wire.Require(maintenance.Maintenance?.Active != false, "La fuente está desactivada. Actívala en Herramientas avanzadas › Mantenimientos.");
         var capacity = LibraryCapacity;
         Wire.Require(files.Count <= capacity,
@@ -242,6 +243,8 @@ internal sealed partial class LocalWorkbench
     {
         Wire.Require(ProductManageable, "Esta instalación no administra una carpeta de documentos.");
         var view = _workspace.DocumentMaintenance(_library!, _librarySource);
+        if (view.Status is null)
+            _workspace.RegisterIndexedDocumentLibrary(_library!, _librarySource!);
         if (view.Maintenance is not null)
         {
             Wire.Require(view.Maintenance.Active, "La fuente está desactivada. Actívala en Herramientas avanzadas › Mantenimientos.");

@@ -54,9 +54,13 @@ public sealed partial class Workspace
     internal static bool IsIndexedLibrary(DocumentLibraryState library) => library.Storage is LibraryIndexStorage or LibraryGenerationStorage or LibraryAdmittedGenerationStorage;
 
     /// <summary>Documents the library admits: eight for the legacy storage, tens of thousands when indexed.</summary>
-    public int DocumentLibraryCapacity(string libraryId) =>
-        !File.Exists(Path.Combine(_store.DirectoryPath, "workspace.json")) ? LibraryMaximumDocuments
-            : _store.Read(state => LibraryCapacity(state.DocumentLibraries?.GetValueOrDefault(libraryId)));
+    public int DocumentLibraryCapacity(string libraryId, bool indexedWhenNew = false)
+    {
+        var newCapacity = indexedWhenNew ? LibraryIndexedMaximumDocuments : LibraryMaximumDocuments;
+        return !File.Exists(Path.Combine(_store.DirectoryPath, "workspace.json")) ? newCapacity
+            : _store.Read(state => state.DocumentLibraries?.GetValueOrDefault(libraryId) is { } library
+                ? LibraryCapacity(library) : newCapacity);
+    }
 
     internal static string LibraryFolderLimitMessage(DocumentLibraryState library) => LibraryCapacity(library) == LibraryMaximumDocuments
         ? "La carpeta admite hasta ocho documentos en total." : $"La carpeta admite hasta {LibraryCapacity(library)} documentos en total.";
