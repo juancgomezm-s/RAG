@@ -41,3 +41,7 @@ Carga de carpetas completas con sus subcarpetas, sesiones que se reanudan tras r
 ## Bloque 4 construido y validado localmente
 
 La búsqueda usa como máximo la memoria para vectores que se configure (256 MiB por defecto) y lee el resto del disco, con los mismos resultados. Con 300.000 fragmentos, una consulta híbrida pasa de 3,5 s a 49 ms. Diseño, medición y límites en [búsqueda con memoria acotada](F7_BUSQUEDA_MEMORIA_ACOTADA.md). Falta medir con preguntas revisadas y vectores reales.
+
+## Bloque 5 construido y validado localmente
+
+La memoria del equipo guarda hallazgos, tareas y decisiones con evidencias e historial, en pantalla y por MCP con `consultar-contexto` y `actualizar-contexto`. Un cambio sobre una revisión antigua no se guarda y devuelve la actual. Uso, permisos y límites en [memoria del equipo](F7_MEMORIA_EQUIPO.md). Queda pendiente consultar desde ella el análisis de código.

@@ -41,6 +41,8 @@ implementar todo ABL ni convierte omisiones de un subconjunto en defectos.
 
 **Bloque 4, búsqueda con memoria acotada:** construido y validado localmente con datos sintéticos; falta medir la calidad con preguntas revisadas y vectores reales. [Detalle y límites](F7_BUSQUEDA_MEMORIA_ACOTADA.md).
 
+**Bloque 5, memoria del equipo:** construida y validada localmente en pantalla y por MCP. Queda pendiente consultar desde ella el análisis de código. [Detalle y límites](F7_MEMORIA_EQUIPO.md).
+
 Contraste actualizado de F2: [FIELD LIKE escalar y frontera de aceptación](F2_LIKE_ESCALARES.md).
 
 Caso público posterior medido: [ProDataSet de pedidos](F2_PRODATASET_PUBLICO.md).

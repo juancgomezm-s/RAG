@@ -26,6 +26,8 @@ internal sealed class ProductContext
     public required string? NetworkAuthority { get; init; }
     public required bool BusinessExample { get; init; }
     public required bool ActivityJournal { get; init; }
+    /// <summary>Memoria del equipo; null en los anfitriones que no la ofrecen.</summary>
+    public TeamMemoryService? Memory { get; init; }
     public string LocalMcpUrl => $"http://{Authority}/mcp";
     public string? NetworkMcpUrl => NetworkAuthority is null ? null : $"https://{NetworkAuthority}/mcp";
 }
@@ -280,7 +282,7 @@ internal static class ProductEndpoints
                 web = workbench.WebSearch is { } webSearch
                     ? new { enabled = workbench.WebSearchAllowed, provider = webSearch.Provider, label = webSearch.Label, external = webSearch.External, description = admin ? webSearch.Describe() : null }
                     : (object)new { enabled = false },
-                can = new { ask = workbench.HasLibrary, documents = contribute && workbench.ManagesLibrary, configure = admin, connect = admin && ctx.McpEnabled, advanced = admin },
+                can = new { ask = workbench.HasLibrary, documents = contribute && workbench.ManagesLibrary, configure = admin, connect = admin && ctx.McpEnabled, advanced = admin, memory = ctx.Memory is not null },
                 settings = new { pendingRestart = ctx.Settings.Applies && current != ctx.Settings.LoadedSha256, issues = admin ? ctx.Settings.StartupIssues : [] }
             });
         });
@@ -297,6 +299,7 @@ internal static class ProductEndpoints
 
         // ---- H2: documentos.
         DocumentUploadEndpoints.Map(app, ctx);
+        if (ctx.Memory is { } memory) TeamMemoryEndpoints.Map(app, ctx, memory);
         app.MapGet("/api/documents", (HttpContext http, CancellationToken token, int? offset, int? limit, string? filter, bool? list, bool? unreadable) =>
             ctx.CanContribute(http) ? Results.Ok(workbench.ProductDocuments(token, offset ?? 0, limit ?? 200, filter?.Length > 240 ? filter[..240] : filter, list == true, unreadable == true))
                 : Forbidden("Solo quien aporta documentos ve esta pantalla."));
@@ -512,9 +515,9 @@ internal static class ProductEndpoints
             {
                 mcp = ctx.McpEnabled, localUrl = ctx.LocalMcpUrl, networkUrl = ctx.NetworkMcpUrl,
                 identity = ctx.IdentityEnabled, credentials = ctx.IdentityEnabled,
-                tools = McpHttpEndpoint.ToolNames,
+                tools = McpHttpEndpoint.ToolsFor(ctx, contributor: true), memory = ctx.Memory is not null, library = workbench.ProductLibrary(),
                 notice = ctx.NetworkMcpUrl is not null
-                    ? "Otros equipos se conectan por HTTPS con una credencial de servicio de solo lectura."
+                    ? "Otros equipos se conectan por HTTPS con una credencial de servicio."
                     : ctx.IdentityEnabled
                         ? "El acceso desde la red está desactivado: solo se conectan clientes de este equipo. Actívalo en Configuración."
                         : "Sin identidad Windows, RAG solo atiende a este equipo. Para conectar otro equipo activa la identidad y el acceso desde la red en Configuración."

@@ -1,0 +1,14 @@
+"use strict";
+const test = require("node:test"), assert = require("node:assert/strict");
+const { parseEvidence, formatEvidence, memoryAuthor, memoryPlace } = require("../../src/Rag.Web/wwwroot/memory.js");
+test("las evidencias se leen y se escriben igual", () => {
+  const list = [{ tipo: "codigo", referencia: "src/A.cs:4", revision: "a1b2", nota: "aquí — y allí" }, { tipo: "enlace", referencia: "https://ejemplo.test/@equipo/x", revision: null, nota: null }, { tipo: "prueba", referencia: "npm test @web: 4 bien", revision: null, nota: null }];
+  assert.deepEqual(parseEvidence(formatEvidence(list)), list);
+  assert.deepEqual(parseEvidence("\n Código src/B.cs \n"), [{ tipo: "codigo", referencia: "src/B.cs", revision: null, nota: null }]);
+  assert.throws(() => parseEvidence("informe.pdf"), /Empieza cada evidencia/);
+});
+test("autor y lugar", () => {
+  assert.equal(memoryAuthor({ nombre: "Ana", comprobado: true, agente: null }), "Ana");
+  assert.equal(memoryAuthor({ nombre: "Ana", comprobado: false, agente: "Codex" }), "Ana (nombre declarado) con Codex");
+  assert.equal(memoryPlace({ alcance: "proyecto" }), "Todo el proyecto");
+});

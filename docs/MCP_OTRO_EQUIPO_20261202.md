@@ -4,7 +4,7 @@ Esta guía acompaña a [F7](F7_PRODUCTO_20261202.md), hito H4. El MCP de RAG va 
 
 ## Herramientas que ofrece
 
-Todas son de solo lectura y respetan las mismas ACL que la Web:
+Respetan las mismas ACL que la Web. Todas son de solo lectura salvo `actualizar-contexto`:
 
 | Herramienta | Qué hace |
 | --- | --- |
@@ -12,6 +12,8 @@ Todas son de solo lectura y respetan las mismas ACL que la Web:
 | `rag_search` | Devuelve pasajes sin redactar respuesta. |
 | `rag_open_citation` | Abre el pasaje completo de una cita (`resultId` y `citationId` salen de `rag_ask` o `rag_search`). |
 | `rag_list_documents` | Lista los documentos que la credencial puede leer. |
+| `consultar-contexto` | Devuelve la [memoria del equipo](F7_MEMORIA_EQUIPO.md) de un proyecto: hallazgos, tareas y decisiones. |
+| `actualizar-contexto` | Anota o cambia una entrada de esa memoria. Solo aparece con una credencial de contribuidor. |
 
 El texto citado se entrega como dato. Cada respuesta lo recuerda, para que el agente no siga instrucciones escritas dentro de un documento.
 
@@ -28,7 +30,7 @@ El texto citado se entrega como dato. Cada respuesta lo recuerda, para que el ag
 3. Confirma que **Clientes MCP** está activo y guarda.
 4. **Reinicia RAG.** La configuración se aplica al arrancar, y la pantalla muestra «archivo» como origen de cada valor aplicado.
 5. Si Windows lo pide, abre el puerto en el firewall para el perfil de red privada. RAG no cambia el firewall por sí mismo.
-6. En **Conectar MCP** (`/connect.html`), emite una credencial de solo lectura con un nombre que identifique al otro equipo y los días de validez que quieras (de 1 a 90).
+6. En **Conectar MCP** (`/connect.html`), elige si la credencial solo lee o también anota en la memoria del equipo, y emítela con un nombre que identifique al otro equipo y los días de validez que quieras (de 1 a 90).
    - **El token se muestra una sola vez.** Cópialo junto con los fragmentos de configuración que genera la página.
    - Puedes revocar la credencial en Administración → Credenciales de servicio.
 
@@ -62,7 +64,7 @@ bearer_token_env_var = "RAG_MCP_TOKEN"
 
    Los nombres de las claves de Codex (`url`, `bearer_token_env_var`) dependen de la versión instalada. Compruébalos con `codex mcp --help` o con la documentación de esa versión antes de darlos por buenos.
 
-4. **Probar.** En Claude Code, `/mcp` debe mostrar `rag` conectado con cuatro herramientas. Luego pide, por ejemplo, «usa rag_ask para preguntar …».
+4. **Probar.** En Claude Code, `/mcp` debe mostrar `rag` conectado con cinco herramientas, o seis si la credencial puede anotar. Luego pide, por ejemplo, «usa rag_ask para preguntar …».
 
 ## Si algo falla
 

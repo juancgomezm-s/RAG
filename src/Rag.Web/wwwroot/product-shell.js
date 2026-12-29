@@ -1,6 +1,6 @@
 "use strict";
 // F7: marco común de las pantallas de producto. El menú muestra solo lo que el rol de la persona puede usar:
-// Preguntar, Documentos y Administración; cada acceso interno conserva su capacidad independiente.
+// Preguntar, Documentos, Memoria del equipo y Administración; cada acceso interno conserva su capacidad independiente.
 (function () {
   const management = [
     { href: "/settings.html", label: "Configuración", capability: "configure", description: "Ajustar la aplicación y revisar los cambios antes de guardarlos." },
@@ -12,6 +12,7 @@
   const pages = [
     { href: "/ask.html", label: "Preguntar", show: () => true },
     { href: "/documents.html", label: "Documentos", show: (p) => p?.can?.documents === true },
+    { href: "/memory.html", label: "Memoria del equipo", show: (p) => p?.can?.memory === true },
     { href: "/admin.html", label: "Administración", show: hasAdministration }
   ];
 

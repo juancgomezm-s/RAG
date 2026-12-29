@@ -738,7 +738,8 @@ if (profileStateDirectory is not null && productSettings is not null)
         Workbench = workbench, Settings = productSettings, Authority = authority, Port = port, Gate = queryGate,
         IsAdmin = studioAdmin, CanContribute = productContributor, IdentityEnabled = accessPolicy is not null, Ui = productUi,
         McpEnabled = mcpEnabled, NetworkAuthority = exposure is { OpenHttp: false } ? exposure.PublicAuthority : null, BusinessExample = businessOperations is not null,
-        ActivityJournal = activityJournal is not null
+        ActivityJournal = activityJournal is not null,
+        Memory = new(new TeamMemoryStore(profileStateDirectory), workbench, accessPolicy is not null)
     };
     ProductEndpoints.Map(app, product);
     if (mcpEnabled) McpHttpEndpoint.Map(app, product);

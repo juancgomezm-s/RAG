@@ -1,5 +1,5 @@
 "use strict";
-// F7-H4: conectar un cliente MCP. Muestra la dirección, emite una credencial de solo lectura (con identidad Windows) y genera
+// F7-H4: conectar un cliente MCP. Muestra la dirección, emite una credencial (con identidad Windows) y genera
 // la configuración para Claude Code y Codex. El token se muestra una sola vez.
 (async function () {
   const root = document.getElementById("connect-root");
@@ -13,7 +13,7 @@
   if (!info.mcp) { root.append(el("p", { class: "product-notice warning" }, "Los clientes MCP están desactivados. Actívalos en ", el("a", { href: "/settings.html", text: "Configuración" }), ".")); return; }
 
   root.append(el("p", { class: "product-notice", text: info.notice }));
-  root.append(el("p", { text: "Herramientas disponibles (solo lectura): " + info.tools.join(", ") + "." }));
+  root.append(el("p", { text: "Herramientas disponibles: " + info.tools.join(", ") + "." + (info.memory ? " Todas son de solo lectura salvo actualizar-contexto, que anota en la memoria del equipo." : "") }));
 
   function snippetBlock(title, text) {
     const pre = el("pre", { text });
@@ -52,15 +52,19 @@
   if (!info.networkUrl) remote.append(el("p", { class: "product-notice warning", text: "El acceso desde la red está desactivado: la credencial solo servirá en este equipo hasta que lo actives." }));
   const nameInput = el("input", { id: "cred-name", value: "cliente-mcp", maxlength: "64" });
   const days = el("input", { id: "cred-days", value: "30", inputmode: "numeric" });
-  const issue = el("button", { type: "button", text: "Emitir credencial de solo lectura" });
+  const role = el("select", { id: "cred-role" }, el("option", { value: "reader", text: "Solo consultar" }),
+    info.memory ? el("option", { value: "contributor", text: "Consultar y anotar en la memoria del equipo" }) : null);
+  const issue = el("button", { type: "button", text: "Emitir credencial" });
   const out = el("div", { role: "status", "aria-live": "polite" });
   remote.append(el("div", { class: "settings-field" }, el("label", { for: "cred-name", text: "Nombre del cliente (letras, números, - o _)" }), nameInput),
-    el("div", { class: "settings-field" }, el("label", { for: "cred-days", text: "Días de validez (1-90)" }), days), issue, out);
+    el("div", { class: "settings-field" }, el("label", { for: "cred-days", text: "Días de validez (1-90)" }), days),
+    el("div", { class: "settings-field" }, el("label", { for: "cred-role", text: "Qué puede hacer" }), role,
+      info.memory ? el("p", { class: "compact muted", text: "Anotar requiere el rol de contribuidor, que también permite cargar y publicar documentos en esta biblioteca. Dalo solo a clientes de confianza." }) : null), issue, out);
   issue.addEventListener("click", async () => {
     issue.disabled = true;
     const space = product.library.id ? "library:" + product.library.id : "*";
     const res = await uxFetch("/api/admin/service-credentials", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: nameInput.value.trim(), expiresInDays: Number(days.value), grants: [{ space, role: "reader" }] }) });
+      body: JSON.stringify({ name: nameInput.value.trim(), expiresInDays: Number(days.value), grants: [{ space, role: role.value }] }) });
     issue.disabled = false;
     if (res.outcome.kind !== "ok") { out.replaceChildren(el("p", { class: "product-notice warning", text: res.outcome.message })); return; }
     out.replaceChildren(el("p", { class: "product-notice", text: res.value.notice }), snippetBlock("Token (se muestra una sola vez)", res.value.token));

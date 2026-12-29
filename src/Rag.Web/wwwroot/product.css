@@ -80,3 +80,16 @@
 .loyalty-period summary { cursor: pointer; font-weight: 700; }
 .loyalty-period form { display: grid; gap: .5rem; }
 .loyalty-period input, .loyalty-period select { max-width: 100%; }
+/* Memoria del equipo */
+.memory-filters { display: grid; grid-template-columns: minmax(9rem, 1fr) minmax(12rem, 2fr) minmax(8rem, 1fr); gap: 0 .8rem; align-items: end; }
+.memory-filters .settings-field > * { width: 100%; }
+.memory-filters .settings-check, .memory-filters .settings-actions { grid-column: 1 / -1; }
+.memory-entry, .memory-detail, .memory-form { margin-top: .8rem; }
+.memory-entry h2 { font-size: 1.05rem; margin: 0; }
+.memory-meta { margin: .35rem 0; overflow-wrap: anywhere; }
+.memory-body { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; margin: .5rem 0; }
+.memory-evidence { padding-left: 1.2rem; overflow-wrap: anywhere; }
+.memory-revision { border-top: 1px solid var(--line); margin-top: .7rem; }
+.memory-revision h3 { font-size: .95rem; margin: .6rem 0 0; }
+.memory-form textarea, .memory-form select { width: 100%; }
+@media (max-width: 860px) { .memory-filters { grid-template-columns: 1fr; } }
