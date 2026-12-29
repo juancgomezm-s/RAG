@@ -18,6 +18,9 @@ internal static partial class LibraryGenerationAdmission
         return Location(path) is not null ? path : null;
     }
 
+    /// <summary>Its opens are admitted one at a time: a second concurrent one of the same generation is refused, not queued.</summary>
+    internal static bool IsManagedFile(string path) => FileFamily(path) is not null;
+
     // Lock order: caller's workspace/library guards (if any), admission gate,
     // lock-free validated state/binding, shared tenure; then the OS file handle.
     // All coordination opens fail immediately if busy; no retry or lock wait.

@@ -204,13 +204,16 @@ public sealed partial class Workspace
                 return true;
             });
             var selectedDocuments = documents.ToHashSet();
+            // En una biblioteca indexada un paso completado ya tiene sus vectores: solo sirve para el mismo modelo.
+            // Con otro modelo se recorren todos los documentos, pero el texto extraído se toma del índice.
+            bool SameVectors(LibrarySync earlier) => !indexed || earlier.Space == selectedSpace;
             var library = ChangeLibrary(libraryId, current => BindProductPublishSpace(current with
             {
                 Blocked = null,
                 Pending = current.Published?.Manifest.Id == id ? null
                     : current.Pending?.Id == id ? current.Pending : new LibrarySync(id, selectedSpace, documents,
-                        current.Pending is { } previous && previous.Documents.SequenceEqual(documents) ? previous.Completed
-                            : current.Published?.Manifest.Completed.Where(step =>
+                        current.Pending is { } previous && previous.Documents.SequenceEqual(documents) && SameVectors(previous) ? previous.Completed
+                            : current.Published?.Manifest.Completed.Where(step => SameVectors(current.Published.Manifest) &&
                                 selectedDocuments.Contains(step.Document) && ReusableCheckpoint(step)).ToList() ?? [])
                         { IngestionBudget = contentBudget }
             }, selectedSpace));
@@ -349,10 +352,10 @@ public sealed partial class Workspace
 
     /// <param name="preview">Reuses the digest of large files with the same size and dates. A publication reads every file.</param>
     private List<LibraryDocument> ScanLibrary(string id, string root, CancellationToken cancellation, bool structuredPdf = false,
-        int capacity = LibraryMaximumDocuments, bool preview = false)
+        int capacity = LibraryMaximumDocuments, bool preview = false, IReadOnlySet<string>? only = null)
     {
         Snapshot snapshot;
-        try { snapshot = new InventoryScanner(_clock).Scan(root, id, LibraryProfile, LibraryExtensions, cancellation, preview); }
+        try { snapshot = new InventoryScanner(_clock).Scan(root, id, LibraryProfile, LibraryExtensions, cancellation, preview, only); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         { throw new LibrarySourceChangedException("La carpeta no se pudo enumerar de forma segura."); }
         cancellation.ThrowIfCancellationRequested();

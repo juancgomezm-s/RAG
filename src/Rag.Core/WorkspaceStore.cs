@@ -14,6 +14,9 @@ public sealed partial class WorkspaceStore
     private sealed record Envelope(int FormatVersion, string Sha256, string Payload);
     private readonly bool _readOnly;
     private readonly WorkspaceCatalog _catalog;
+    // State of a throwaway workspace: the serialized bytes that a file would hold.
+    private sealed class Memory { internal byte[]? Payload; }
+    private Memory? _memory;
     // Runs after flush and before atomic replacement; no global hook or persistence bypass.
     internal Action<string>? BeforeStateReplace { get; set; }
     // Instance-only engineering observation; no state data, persistence or public option.
@@ -32,6 +35,12 @@ public sealed partial class WorkspaceStore
 
     public static WorkspaceStore OpenReadOnly(string directory) => new(directory, readOnly: true);
 
+    /// <summary>
+    /// A workspace that is discarded when its work ends. Its state is serialized and validated like any other one, but it
+    /// stays in memory: writing and flushing it several times per document was most of the time of a publication.
+    /// </summary>
+    internal static WorkspaceStore Throwaway(string directory) => new(directory, readOnly: false) { _memory = new() };
+
     public T Read<T>(Func<WorkspaceState, T> action) => Access(false, action);
     public T Update<T>(Func<WorkspaceState, T> action) => Access(true, action);
     internal T Update<T>(Func<WorkspaceState, T> action, Func<T, bool> shouldSave) => Access(true, action, shouldSave);
@@ -39,6 +48,7 @@ public sealed partial class WorkspaceStore
     private T Access<T>(bool write, Func<WorkspaceState, T> action, Func<T, bool>? shouldSave = null)
     {
         Wire.Require(!write || !_readOnly, "El almacenamiento montado está en solo lectura.");
+        if (_memory is not null) lock (_memory) return Run(write, action, shouldSave);
         Paths.NoLinks(DirectoryPath);
         if (!Directory.Exists(DirectoryPath))
         {
@@ -51,6 +61,11 @@ public sealed partial class WorkspaceStore
         if (!_readOnly && File.Exists(lockPath) && File.GetAttributes(lockPath).HasFlag(FileAttributes.ReparsePoint))
             throw new IOException("El archivo de bloqueo no puede ser un enlace.");
         using var held = Acquire(lockPath, _readOnly);
+        return Run(write, action, shouldSave);
+    }
+
+    private T Run<T>(bool write, Func<WorkspaceState, T> action, Func<T, bool>? shouldSave)
+    {
         Phase("store.load.begin");
         var state = Load();
         Phase("store.load.end");
@@ -93,6 +108,14 @@ public sealed partial class WorkspaceStore
     internal WorkspaceState ReadAdmissionSnapshot() => Load(shareReplacement: true);
     private WorkspaceState Load(bool shareReplacement = false)
     {
+        if (_memory is not null)
+        {
+            if (_memory.Payload is null) return new() { CatalogHydrated = true };
+            var kept = JsonSerializer.Deserialize<WorkspaceState>(_memory.Payload, Wire.Json)!;
+            kept.CatalogHydrated = true;
+            Validate(kept);
+            return kept;
+        }
         if (!File.Exists(StatePath))
         {
             if (_readOnly) throw new FileNotFoundException("Falta workspace.json en la copia de solo lectura.", StatePath);
@@ -158,6 +181,12 @@ public sealed partial class WorkspaceStore
 
     private void Save(WorkspaceState state)
     {
+        if (_memory is not null)
+        {
+            Wire.Require(state.DocumentLibraries is null or { Count: 0 }, "Un espacio temporal no guarda bibliotecas.");
+            _memory.Payload = JsonSerializer.SerializeToUtf8Bytes(state, Wire.Json);
+            return;
+        }
         // Changed rows are durable first; replacing workspace.json below is what commits them.
         Phase("save.catalog.begin");
         var catalog = _catalog.Prepare(state);

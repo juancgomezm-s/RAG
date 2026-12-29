@@ -23,7 +23,7 @@ const go=async p=>cdp('Page.navigate',{url:origin+p});
  await cdp('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{const raw=window.fetch.bind(window);window.fetch=async(...args)=>{if(new URL(typeof args[0]==='string'?args[0]:args[0].url,location.href).pathname==='/api/documents/plan'&&!sessionStorage.capacityPlanHeld){sessionStorage.capacityPlanHeld='1';window.capacityPlanHeld=true;await new Promise(r=>window.releaseCapacityPlan=r);}return raw(...args);};})()`});
  if(phase==='indexed-publish'){
   await go('/documents.html');await until('window.capacityPlanHeld===true');check('upload-stays-available-during-preview',await ev("!document.querySelector('#doc-files').disabled"));await ev('window.releaseCapacityPlan();true');
-  await until(`!!${button('Publicar')}`);check('indexed-capacity-declared',await ev("document.body.innerText.includes('50000 documentos')"));await press('Publicar');
+  await until(`!!${button('Publicar')}`);check('indexed-capacity-declared',await ev("document.body.innerText.includes('100000 documentos')"));await press('Publicar');
   await until("(async()=>{const r=await fetch('/api/documents/publish/status');window.qaJob=(await r.json()).publishing;return window.qaJob&&window.qaJob.state!=='Running'})()");const job=await ev('window.qaJob');write('publish-status.json',job);
   check('publication-completes',job.state==='Done');check('completed-count-survives-seal',job.completed===marker.documents&&job.remaining===0);
   await until("document.querySelectorAll('.doc-table tbody tr').length===200");check('first-page-200',true);await shot('Documentos-publicados');await press('Siguiente');await until(`document.querySelectorAll('.doc-table tbody tr').length===${marker.documents-200}`);check('remaining-page-count',true);
@@ -35,12 +35,17 @@ const go=async p=>cdp('Page.navigate',{url:origin+p});
  async function files(names){for(let n=0;;n++)try{return await choose(names)}catch(e){if(n===20||!/node/i.test(e.message))throw e;await wait(100)}}
  async function choose(names){await until("document.querySelector('#doc-files')&&!document.querySelector('#doc-files').disabled");const d=await cdp('DOM.getDocument'),n=await cdp('DOM.querySelector',{nodeId:d.root.nodeId,selector:'#doc-files'});await cdp('DOM.setFileInputFiles',{nodeId:n.nodeId,files:names.map(n=>path.join(fixtures,n))});}
  async function upload(names){await files(names);await until(`!${button('Subir archivos')}.disabled`);await press('Subir archivos');await until("document.querySelector('#doc-files')?.files.length===0");}
- async function publish(count){await until(`!!${button('Publicar')}`);await press('Publicar');await until(`document.querySelectorAll('.doc-table tbody tr').length===${count}`);}
+ // Si la carga cambió la carpeta después de mostrar la vista previa, la página enseña la nueva y se publica esa.
+ async function publish(count){
+  const ready=`!!${button('Publicar')}&&!${button('Publicar')}.disabled`,done=`document.querySelectorAll('.doc-table tbody tr').length===${count}`;
+  for(let n=0;n<3;n++){await until(ready);await press('Publicar');await until(`${done}||document.body.innerText.includes('cambió desde la vista previa')&&${ready}`);if(await ev(done))return;}
+  throw Error('Publication needed too many reviews');
+ }
  const controls=(a,b)=>Array.from({length:b-a+1},(_,i)=>`control${String(i+a).padStart(2,'0')}.txt`);
  if(phase==='mass-upload'){
   await go('/documents.html');await until('window.capacityPlanHeld===true');await ev('window.releaseCapacityPlan();true');
   await until("document.querySelector('#doc-files')&&!document.querySelector('#doc-files').disabled");
-  check('indexed-by-default-in-product',await ev("document.body.innerText.includes('50000 documentos')"));
+  check('indexed-by-default-in-product',await ev("document.body.innerText.includes('100000 documentos')"));
   await ev(`(()=>{const raw=window.fetch.bind(window);window.sentPieces=[];window.fetch=async(...args)=>{if(args[1]?.method!=='PUT')return raw(...args);window.sentPieces.push(args[0]);const lost=window.sentPieces.length===2,response=await raw(...args);if(lost&&response.ok)throw Error('Synthetic lost response after commit');return response;};return true;})()`);
   await files(controls(1,13));await until(`!${button('Subir archivos')}.disabled`);await press('Subir archivos');
   await until("document.body.innerText.includes('Subidos 13 archivos')");

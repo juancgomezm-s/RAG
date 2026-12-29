@@ -7,7 +7,7 @@ public sealed partial class Workspace
 
     /// <summary>
     /// F7-H6: registers many new source files in one step. A single Add rescans the whole folder and rewrites the state,
-    /// which is quadratic for tens of thousands of files; a batch scans once and writes once. Each file still gets its own
+    /// which is quadratic for tens of thousands of files; a batch reads its files once and writes once. Each file still gets its own
     /// history event and starts hidden from readers, exactly like a single Add. Retrying the same batch is a no-op.
     /// </summary>
     public LibraryMaintenanceView AddDocumentMaintenanceBatch(string id, string? authorizedRoot, int expectedRevision, Guid batch,
@@ -43,7 +43,8 @@ public sealed partial class Workspace
         var known = maintenance.KnownPaths.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
         Wire.Require(ordered.All(path => !known.Contains(path)), "Una ruta del lote ya pertenece a un documento histórico.");
         ProductPublishCheckpoint?.Invoke("BeforeRegistrationScan");
-        var listed = ReadMaintenanceSource(library, cancellation).ToDictionary(item => item.Path, StringComparer.Ordinal);
+        // Only the files of this batch are read: with one batch after another, reading the whole folder each time was quadratic.
+        var listed = ReadMaintenanceSource(library, cancellation, ordered.ToHashSet(StringComparer.Ordinal)).ToDictionary(item => item.Path, StringComparer.Ordinal);
         var observed = ordered.Select(path => listed.GetValueOrDefault(path)).ToList();
         Wire.Require(observed.All(item => item is not null), "Un archivo del lote no está disponible en la fuente.");
         Wire.Require(observed.All(item => !maintenance.Documents.ContainsKey(item!.ResourceId)),

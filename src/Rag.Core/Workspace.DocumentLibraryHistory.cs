@@ -1,10 +1,16 @@
+using System.IO.Compression;
+using System.Text.Json;
+
 namespace Rag.Core;
 
 public sealed partial class Workspace
 {
     private sealed record LibraryPublicationProof(string LibraryId, LibrarySync Manifest, string AccessSha256);
-    // An indexed manifest takes about 500 bytes per document (F7-H6).
-    private const long LibraryProofMaximumBytes = 64L * 1024 * 1024;
+    // Cada documento ocupa cerca de 900 bytes en el comprobante, más lo que mida su ruta. Se cuenta ya descomprimido.
+    private const long LibraryProofMaximumBytes = 1024L * 1024 * 1024;
+    // Con muchos documentos el comprobante se guarda comprimido: ocupa menos de la mitad. Los demás siguen en texto, como siempre.
+    private const int LibraryProofPlainDocuments = 1_000;
+    private static readonly JsonSerializerOptions LibraryProofJson = new(Wire.Json) { WriteIndented = false };
 
     private string LibraryPublicationProofPath(string publicationId) =>
         Path.Combine(LibraryStorage, "publication-proofs", publicationId + ".json");
@@ -42,7 +48,8 @@ public sealed partial class Workspace
         {
             using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
-                System.Text.Json.JsonSerializer.Serialize(stream, proof, Wire.Json);
+                if (published.Manifest.Documents.Count <= LibraryProofPlainDocuments) JsonSerializer.Serialize(stream, proof, Wire.Json);
+                else using (var packed = new GZipStream(stream, CompressionLevel.Fastest, leaveOpen: true)) JsonSerializer.Serialize(packed, proof, LibraryProofJson);
                 stream.Flush(flushToDisk: true);
             }
             cancellation.ThrowIfCancellationRequested();
@@ -78,7 +85,9 @@ public sealed partial class Workspace
         if (!Directory.Exists(directory)) return [];
         IEnumerable<string> ids = publicationId is not null ? [publicationId]
             : Directory.EnumerateFiles(directory, "*.json").Select(path => Path.GetFileNameWithoutExtension(path)!);
+        var identifiers = new Dictionary<string, string>(StringComparer.Ordinal);
         var scopes = ids.Where(id => LibraryDigest(id) && id != currentScope.PublicationId
+                && MayBeEquivalentPublication(id, libraryId, current.Manifest, identifiers)
                 && IsEquivalentPublication(ReadLibraryPublicationProof(id), libraryId, current.Manifest, currentScope.AccessSha256))
             .Select(id => new DocumentLibraryReviewScope(id, currentScope.AccessSha256)).ToList();
         if (scopes.Count == 0) return scopes;
@@ -106,11 +115,10 @@ public sealed partial class Workspace
         if (!File.Exists(path)) return null;
         Wire.Require(!File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint),
             "El comprobante de publicación debe ser un archivo local.");
-        using var stream = File.OpenRead(path);
-        Wire.Require(stream.Length <= LibraryProofMaximumBytes, "El comprobante de publicación excede el tamaño permitido.");
         try
         {
-            var proof = System.Text.Json.JsonSerializer.Deserialize<LibraryPublicationProof>(stream, Wire.Json);
+            using var stream = OpenLibraryPublicationProof(path);
+            var proof = JsonSerializer.Deserialize<LibraryPublicationProof>(stream, Wire.Json);
             Wire.Require(proof is not null && ValidLibraryId(proof.LibraryId) && proof.Manifest is not null
                 && proof.Manifest.Id == publicationId && LibraryDigest(proof.AccessSha256)
                 && proof.Manifest.Space is not null && proof.Manifest.Documents is not null && proof.Manifest.Completed is not null
@@ -134,9 +142,68 @@ public sealed partial class Workspace
                 "El comprobante no acredita esa publicación.");
             return proof;
         }
-        catch (System.Text.Json.JsonException)
+        catch (Exception error) when (error is JsonException or InvalidDataException)
         {
             throw new InvalidOperationException("El comprobante de publicación no es legible.");
         }
+    }
+
+    private static Stream OpenLibraryPublicationProof(string path)
+    {
+        var file = File.OpenRead(path);
+        try
+        {
+            var packed = file.ReadByte() == 0x1f && file.ReadByte() == 0x8b;
+            file.Position = 0;
+            return new LibraryProofStream(packed ? new GZipStream(file, CompressionMode.Decompress) : file);
+        }
+        catch { file.Dispose(); throw; }
+    }
+
+    /// <summary>
+    /// El identificador de una publicación sale de su espacio vectorial y de sus documentos. Con el espacio, que está al principio del
+    /// comprobante, basta para saber si puede ser equivalente a la vigente, sin leer el resto. Ante cualquier duda se lee entero.
+    /// </summary>
+    private bool MayBeEquivalentPublication(string publicationId, string libraryId, LibrarySync current, Dictionary<string, string> identifiers)
+    {
+        DocumentVectorSpace? space = null;
+        try
+        {
+            Paths.NoLinks(LibraryPublicationProofPath(publicationId));
+            using var stream = OpenLibraryPublicationProof(LibraryPublicationProofPath(publicationId));
+            var start = new byte[4096];
+            var reader = new Utf8JsonReader(start.AsSpan(0, stream.ReadAtLeast(start, start.Length, throwOnEndOfStream: false)), isFinalBlock: false, state: default);
+            while (space is null && reader.Read())
+                if (reader is { TokenType: JsonTokenType.PropertyName, CurrentDepth: 2 } && reader.ValueTextEquals("space") && reader.Read())
+                    space = JsonSerializer.Deserialize<DocumentVectorSpace>(ref reader, Wire.Json);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or InvalidDataException or JsonException) { return true; }
+        if (space is null) return true;
+        var key = Wire.Encode(space);
+        if (!identifiers.TryGetValue(key, out var identifier))
+            identifiers[key] = identifier = LibraryManifestId(libraryId, space, current.Documents, current.IngestionBudget);
+        return identifier == publicationId;
+    }
+
+    private sealed class LibraryProofStream(Stream content) : Stream
+    {
+        private long _read;
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => _read; set => throw new NotSupportedException(); }
+        public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
+        public override int Read(Span<byte> buffer)
+        {
+            var count = content.Read(buffer);
+            Wire.Require((_read += count) <= LibraryProofMaximumBytes, "El comprobante de publicación excede el tamaño permitido.");
+            return count;
+        }
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        protected override void Dispose(bool disposing) { if (disposing) content.Dispose(); base.Dispose(disposing); }
     }
 }

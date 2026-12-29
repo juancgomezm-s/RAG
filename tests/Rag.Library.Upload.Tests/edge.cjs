@@ -68,7 +68,7 @@ const uploads = async () => (await (await fetch(origin + '/api/documents/uploads
     // ---- 1. carpeta completa, con el servidor caído a la mitad
     await open('/documents.html');
     await until(says('continúa donde iba'), 'pantalla lista');
-    check('se anuncia el máximo de cada formato', await ev(says('.md y .txt 192 MiB') + '&&' + says('.csv 256 MiB') + '&&' + says('50000 documentos')), await ev(`document.querySelector('.doc-drop .muted').textContent`));
+    check('se anuncia el máximo de cada formato', await ev(says('.md y .txt 192 MiB') + '&&' + says('.csv 256 MiB') + '&&' + says('100000 documentos')), await ev(`document.querySelector('.doc-drop .muted').textContent`));
     await choose('#doc-folder', [fixture]);
     await until(says('listos para subir'), 'carpeta leída');
     check('la carpeta se lee completa y se explica lo que se omite', await ev(says('43 archivos listos')) && await ev(says('2 archivos de otros formatos y 1 archivo de carpetas de programas')) && await ev(says('1 archivo no se puede cargar')), await ev(`document.querySelector('#doc-upload-status').textContent`));
@@ -185,7 +185,7 @@ const uploads = async () => (await (await fetch(origin + '/api/documents/uploads
 
     await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
     await wait(200);
-    check('cabe en un teléfono', await ev('document.documentElement.scrollWidth <= innerWidth'), await ev('document.documentElement.scrollWidth + " de " + innerWidth'));
+    check('cabe en un teléfono', await ev('document.documentElement.scrollWidth <= 390'), await ev('document.documentElement.scrollWidth + " de " + innerWidth'));
     await shot('6-telefono');
     console.log(`PASS ${checks} comprobaciones`);
   } catch (e) { console.error(e.message); try { await shot('fallo'); } catch { } process.exitCode = 1; }

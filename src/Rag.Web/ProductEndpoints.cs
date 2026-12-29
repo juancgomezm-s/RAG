@@ -282,7 +282,7 @@ internal static class ProductEndpoints
                 web = workbench.WebSearch is { } webSearch
                     ? new { enabled = workbench.WebSearchAllowed, provider = webSearch.Provider, label = webSearch.Label, external = webSearch.External, description = admin ? webSearch.Describe() : null }
                     : (object)new { enabled = false },
-                can = new { ask = workbench.HasLibrary, documents = contribute && workbench.ManagesLibrary, configure = admin, connect = admin && ctx.McpEnabled, advanced = admin, memory = ctx.Memory is not null },
+                can = new { ask = workbench.HasLibrary, documents = contribute && workbench.ManagesLibrary, configure = admin, connect = admin && ctx.McpEnabled, maintain = admin && workbench.HasLibrary, advanced = admin, memory = ctx.Memory is not null },
                 settings = new { pendingRestart = ctx.Settings.Applies && current != ctx.Settings.LoadedSha256, issues = admin ? ctx.Settings.StartupIssues : [] }
             });
         });
@@ -300,6 +300,7 @@ internal static class ProductEndpoints
         // ---- H2: documentos.
         DocumentUploadEndpoints.Map(app, ctx);
         if (ctx.Memory is { } memory) TeamMemoryEndpoints.Map(app, ctx, memory);
+        UpkeepEndpoints.Map(app, ctx);
         app.MapGet("/api/documents", (HttpContext http, CancellationToken token, int? offset, int? limit, string? filter, bool? list, bool? unreadable) =>
             ctx.CanContribute(http) ? Results.Ok(workbench.ProductDocuments(token, offset ?? 0, limit ?? 200, filter?.Length > 240 ? filter[..240] : filter, list == true, unreadable == true))
                 : Forbidden("Solo quien aporta documentos ve esta pantalla."));
@@ -465,7 +466,8 @@ internal static class ProductEndpoints
                 effective = new
                 {
                     ui = ctx.Ui, identity = ctx.IdentityEnabled ? "windows" : "local", network = ctx.NetworkAuthority,
-                    activity = ctx.ActivityJournal, business = ctx.BusinessExample, mcp = ctx.McpEnabled, web = workbench.WebSearch?.Describe()
+                    activity = ctx.ActivityJournal, business = ctx.BusinessExample, mcp = ctx.McpEnabled, web = workbench.WebSearch?.Describe(),
+                    vectorMemoryMiB = LibraryVectorMemory.LimitMebibytes
                 },
                 issues = ctx.Settings.StartupIssues,
                 windows = OperatingSystem.IsWindows()

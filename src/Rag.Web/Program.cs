@@ -100,7 +100,7 @@ try
                 or "--repository-catalog" or "--enable-repository-sync" or "--repository-fixture"
                 or "--code-analysis-source" or "--code-analysis-state-copy" or "--remote-database-fixture" or "--openedge-odbc-host" or "--http-api-host" or "--loyalty-http-demo" or "--editorial-fixture"
                 or "--connector-fixture" or "--enable-code-jobs" or "--points-example-visual-links" or "--code-runtime-observations" or "--query-code-runtime" or "--code-query-observations" or "--code-analysis-mounts" or "--document-page-evidence" or "--identity" or "--access-policy" or "--business-operations-fixture" or "--business-scope" or "--business-source-age-minutes" or "--bind" or "--bind-port" or "--public-name" or "--allowed-clients" or "--https-certificate" or "--https-certificate-password-env" or "--activity-journal" or "--activity-retention-days" or "--business-package" or "--business-package-root" or "--ui" or "--mcp"
-                or "--security-config" or "--web-search" or "--web-search-endpoint" or "--web-search-key-env" or "--web-search-engine-env" or "--web-search-allowed-domains" or "--web-search-excluded-domains" or "--web-search-freshness" or "--web-search-max-results" or "--web-search-libraries"
+                or "--security-config" or "--web-search" or "--web-search-endpoint" or "--web-search-key-env" or "--web-search-engine-env" or "--web-search-allowed-domains" or "--web-search-excluded-domains" or "--web-search-freshness" or "--web-search-max-results" or "--web-search-libraries" or ProductSettings.VectorMemoryOption
             && !args[i + 1].StartsWith("--", StringComparison.Ordinal) && options.TryAdd(args[i], args[i + 1]),
             "Argumentos inválidos. Consulte --help.");
     }
@@ -113,6 +113,12 @@ try
     Wire.Require(productUi is "product" or "workbench", "--ui admite product o workbench.");
     Wire.Require(options.GetValueOrDefault("--mcp", "true") is "true" or "false", "--mcp admite true o false.");
     mcpEnabled = options.GetValueOrDefault("--mcp", "true") == "true";
+    if (options.TryGetValue(ProductSettings.VectorMemoryOption, out var vectorMemory))
+    {
+        Wire.Require(int.TryParse(vectorMemory, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var mebibytes)
+            && mebibytes <= LibraryVectorMemory.MaximumMebibytes, $"{ProductSettings.VectorMemoryOption} admite de 0 a {LibraryVectorMemory.MaximumMebibytes}.");
+        LibraryVectorMemory.LimitMebibytes = mebibytes;
+    }
     // F8-W: búsqueda web de respaldo (desactivada por defecto). Un valor inválido o una clave ausente impide arrancar con ella.
     webSearch = WebSearchConfiguration.FromOptions(options);
     if (options.TryGetValue("--identity", out var identityMode))

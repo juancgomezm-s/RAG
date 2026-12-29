@@ -93,3 +93,10 @@
 .memory-revision h3 { font-size: .95rem; margin: .6rem 0 0; }
 .memory-form textarea, .memory-form select { width: 100%; }
 @media (max-width: 860px) { .memory-filters { grid-template-columns: 1fr; } }
+/* Uso y mantenimiento */
+#upkeep-root p, #upkeep-root li { overflow-wrap: anywhere; }
+#upkeep-space h3 { font-size: 1rem; margin: 1rem 0 .2rem; }
+#upkeep-space table { table-layout: fixed; }
+#upkeep-space th, #upkeep-space td { min-width: 0; white-space: normal; }
+#upkeep-space tbody th { background: none; font-weight: 500; }
+#upkeep-space :is(th, td):nth-child(n+2) { text-align: right; width: 24%; }

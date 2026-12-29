@@ -101,7 +101,7 @@ static partial class MigrationSuite
    Check("publication-identity-acl-and-audiences-preserved",after.Published!.Manifest.Id==before.Published.Manifest.Id&&Wire.Encode(after.Revoked)==Wire.Encode(before.Revoked)&&Wire.Encode(after.ReadAudiences)==Wire.Encode(before.ReadAudiences));
    Check("existing-citation-same-bytes-after-migration",core.ResolveDocumentLibraryCitation("one",selected).Segment.Text==original.Segment.Text);
    Check("hidden-content-not-found-after-migration",core.SearchDocumentLibraryLexical("one",new("secreto",DocumentHybridMode.Lexical)).Search?.Hits.Count==0);
-   var fresh=new Workspace(Path.Combine(root,"state"));Check("restart-keeps-sqlite-capacity-and-receipt",fresh.IsIndexedDocumentLibrary("one")&&fresh.DocumentLibraryCapacity("one")==50000&&MigrationFixture.Library(fresh).IndexMigration!.State=="Converted");
+   var fresh=new Workspace(Path.Combine(root,"state"));Check("restart-keeps-sqlite-capacity-and-receipt",fresh.IsIndexedDocumentLibrary("one")&&fresh.DocumentLibraryCapacity("one")==100000&&MigrationFixture.Library(fresh).IndexMigration!.State=="Converted");
    Check("old-apply-preview-cannot-replay",Reject(()=>fresh.ApplyDocumentLibraryMigration("one",preview.PreviewId!,true)));
    var undo=fresh.PreviewDocumentLibraryMigration("one",true);var undone=fresh.ApplyDocumentLibraryMigration("one",undo.PreviewId!,true,true);var restored=MigrationFixture.Library(fresh);
    Check("guarded-rollback-restores-original-manifest-and-capacity",undone.State=="RolledBack"&&!fresh.IsIndexedDocumentLibrary("one")&&fresh.DocumentLibraryCapacity("one")==Workspace.LibraryCapacity(before)&&restored.Storage==before.Storage&&restored.Published!.Manifest.Id==before.Published.Manifest.Id);

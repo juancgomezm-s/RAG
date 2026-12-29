@@ -4,6 +4,7 @@
 (function () {
   const management = [
     { href: "/settings.html", label: "Configuración", capability: "configure", description: "Ajustar la aplicación y revisar los cambios antes de guardarlos." },
+    { href: "/upkeep.html", label: "Uso y mantenimiento", capability: "maintain", description: "Ver el espacio y la memoria que se usan, comprobar la biblioteca y preparar respaldos." },
     { href: "/connect.html", label: "Conectar un cliente MCP", capability: "connect", description: "Consultar la conexión MCP y emitir una credencial de lectura cuando esté habilitada." },
     { href: "/index.html", label: "Herramientas avanzadas", capability: "advanced", description: "Revisar Código, fuentes, mantenimientos, automatizaciones y operación." }
   ];
@@ -29,7 +30,9 @@
   }
 
   async function load() {
-    const response = await fetch("/api/product", { cache: "no-store" }).catch(() => null);
+    const ask = () => fetch("/api/product", { cache: "no-store" });
+    // Sin esta respuesta la página diría que faltan permisos: un corte de red se reintenta una vez.
+    const response = await ask().catch(() => new Promise((done) => setTimeout(done, 500)).then(ask)).catch(() => null);
     if (!response || !response.ok) return null;
     return response.json();
   }

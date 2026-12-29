@@ -9,15 +9,20 @@ namespace Rag.Core;
 /// <summary>Bounded, local-only backup of one RAG state directory. It never opens declared external dependencies.</summary>
 public static class LocalWorkspaceBackup
 {
-    public const int MaxFiles = 4096;
-    public const long MaxFileBytes = 128L * 1024 * 1024;
-    public const long MaxTotalBytes = 512L * 1024 * 1024;
-    public const int MaxManifestBytes = 1024 * 1024;
-    public const long MaxPackageBytes = 516L * 1024 * 1024;
+    // Bloque 6: a library of any admitted size has to fit in its backup. Files are read, hashed and written as streams, so these
+    // bounds only stop a damaged or hostile package; what limits a real backup is the free space.
+    public const int MaxFiles = 400_000;
+    public const long MaxFileBytes = 1L << 40;
+    public const long MaxTotalBytes = 1L << 42;
+    public const int MaxManifestBytes = 160 * 1024 * 1024;
+    public const long MaxPackageBytes = 1L << 42;
+    private const int MaxWorkspaceBytes = 512 * 1024 * 1024;
+    /// <summary>From this size, compressing harder costs minutes and saves almost nothing: vectors hardly compress.</summary>
+    private const long FastCompressionBytes = 32L * 1024 * 1024;
     private const string Format = "rag-local-workspace-backup";
     private const int FormatVersion = 1;
-    private const int MaxCentralDirectoryBytes = 8 * 1024 * 1024;
-    private const int MaxTreeEntries = 8192;
+    private const int MaxCentralDirectoryBytes = 512 * 1024 * 1024;
+    private const int MaxTreeEntries = 1_200_000;
     private static readonly JsonSerializerOptions ManifestJson = CreateManifestJson();
     private static readonly string[] ExternalDependencies =
     [
@@ -40,7 +45,7 @@ public static class LocalWorkspaceBackup
         List<ManifestFile> Files, List<string> LockFiles, List<string> ExternalDependencies,
         List<string> Limitations);
     private sealed record Snapshot(List<ManifestFile> Files, List<string> LockFiles, long TotalBytes);
-    private sealed record CentralItem(string Name, uint CompressedBytes, uint ExpandedBytes, uint LocalOffset,
+    private sealed record CentralItem(string Name, long CompressedBytes, long ExpandedBytes, long LocalOffset,
         ushort Flags, ushort Method, uint Crc, uint ExternalAttributes);
 
     public static LocalWorkspaceBackupInspection Inspect(string stateDirectory,
@@ -121,11 +126,11 @@ public static class LocalWorkspaceBackup
                 {
                     var manifestEntry = zip.CreateEntry("manifest.json", CompressionLevel.Optimal);
                     using (var output = manifestEntry.Open()) output.Write(manifestBytes);
-                    foreach (var item in before.Files)
+                    foreach (var (item, content) in ReadAhead(state, before.Files, cancellationToken))
                     {
                         cancellationToken.ThrowIfCancellationRequested();
-                        var entry = zip.CreateEntry("files/" + item.RelativePath, CompressionLevel.Optimal);
-                        using var input = OpenRegularRead(state, item.RelativePath);
+                        var entry = zip.CreateEntry("files/" + item.RelativePath, item.Bytes >= FastCompressionBytes ? CompressionLevel.Fastest : CompressionLevel.Optimal);
+                        using Stream input = content is null ? OpenRegularRead(state, item.RelativePath) : new MemoryStream(content, writable: false);
                         using var output = entry.Open();
                         var observed = CopyAndHash(input, output, item.Bytes, cancellationToken);
                         if (observed.Bytes != item.Bytes || !FixedEquals(observed.Sha256, item.Sha256))
@@ -156,7 +161,10 @@ public static class LocalWorkspaceBackup
     }
 
     public static LocalWorkspaceBackupVerifyResult Verify(string packagePath,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) => Verify(packagePath, MaxTotalBytes, cancellationToken);
+
+    /// <summary>Rejects a package whose content is larger than <paramref name="maximumContent"/> before expanding it.</summary>
+    public static LocalWorkspaceBackupVerifyResult Verify(string packagePath, long maximumContent, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         string? path = null;
@@ -165,14 +173,14 @@ public static class LocalWorkspaceBackup
             path = SafeFullPath(packagePath, "PackagePathInvalid");
             EnsureLocalPath(path, "PackagePathInvalid");
             RequireSafeFile(path, "PackagePathInvalid");
-            return VerifyPackage(path, cancellationToken).Result;
+            return VerifyPackage(path, cancellationToken, maximumContent).Result;
         }
         catch (OperationCanceledException) { throw; }
         catch (LocalWorkspaceBackupException ex)
         {
             return InvalidVerify([new(ex.Code, ex.RelativePath)], null);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or JsonException
             or ArgumentException or NotSupportedException or OverflowException)
         {
             return InvalidVerify([new("PackageInvalid", null)], null);
@@ -283,7 +291,7 @@ public static class LocalWorkspaceBackup
     }
 
     private static (LocalWorkspaceBackupVerifyResult Result, Manifest? Manifest, string? ManifestSha256)
-        VerifyPackage(string path, CancellationToken cancellationToken)
+        VerifyPackage(string path, CancellationToken cancellationToken, long maximumContent = MaxTotalBytes)
     {
         RequireSafeFile(path, "PackagePathInvalid");
         var packageInfo = new FileInfo(path);
@@ -326,6 +334,7 @@ public static class LocalWorkspaceBackup
             var manifest = JsonSerializer.Deserialize<Manifest>(manifestBytes, ManifestJson)
                 ?? throw Fail("ManifestInvalid", "El manifiesto está vacío.");
             ValidateManifest(manifest);
+            if (manifest.TotalBytes > maximumContent) throw Fail("TotalSizeLimit", "El contenido del paquete supera el máximo de esta verificación.");
             if (manifest.Files.Count + 1 != entryByName.Count)
                 throw Fail("ArchiveEntryUnexpected", "El número de archivos ZIP no coincide con el manifiesto.");
             var expectedNames = manifest.Files.Select(f => "files/" + f.RelativePath).ToHashSet(StringComparer.Ordinal);
@@ -424,32 +433,62 @@ public static class LocalWorkspaceBackup
                 if (new FileInfo(absolute).Length != 0) throw Fail("UnsupportedEntry", "El archivo de lock no está vacío; se conserva y se bloquea el respaldo.", lockPath);
             }
         }
-        var files = new List<ManifestFile>();
+        var included = entries.Where(x => !lockPaths.Contains(x)).Order(StringComparer.Ordinal).ToArray();
+        if (included.Length > MaxFiles) throw Fail("FileCountLimit", "El estado supera el número de archivos permitido.", included[MaxFiles]);
+        var files = InspectFiles(root, included, cancellationToken);
         long total = 0;
-        foreach (var relative in entries.OrderBy(x => x, StringComparer.Ordinal))
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (lockPaths.Contains(relative)) continue;
-            ValidateNoUnresolvedArtifact(relative);
-            var absolute = CombineRelative(root, relative);
-            RequireRegularFile(absolute, relative);
-            var info = new FileInfo(absolute);
-            if (info.Length > MaxFileBytes) throw Fail("FileSizeLimit", "Un archivo supera el límite por archivo.", relative);
-            total = checked(total + info.Length);
-            if (total > MaxTotalBytes) throw Fail("TotalSizeLimit", "El estado supera el total de bytes permitido.", relative);
-            if (files.Count >= MaxFiles) throw Fail("FileCountLimit", "El estado supera el número de archivos permitido.", relative);
-            var hashed = HashFile(absolute, MaxFileBytes, cancellationToken);
-            var after = new FileInfo(absolute);
-            if (hashed.Bytes != info.Length || after.Length != info.Length || after.LastWriteTimeUtc != info.LastWriteTimeUtc)
-                throw Fail("StateChanged", "Un archivo cambió durante el inventario.", relative);
-            files.Add(new(relative, hashed.Bytes, hashed.Sha256, new DateTimeOffset(info.LastWriteTimeUtc, TimeSpan.Zero)));
-        }
+        foreach (var file in files)
+            if ((total = checked(total + file.Bytes)) > MaxTotalBytes) throw Fail("TotalSizeLimit", "El estado supera el total de bytes permitido.", file.RelativePath);
         if (entries.Contains(".workspace.initialized", StringComparer.OrdinalIgnoreCase)
             && !entries.Contains("workspace.json", StringComparer.OrdinalIgnoreCase))
             throw Fail("WorkspaceStateInvalid", "Falta workspace.json en un estado previamente inicializado.");
         ValidateWorkspaceIfPresent(root, cancellationToken);
         ValidatePathCollisions(files.Select(x => x.RelativePath).Concat(lockPaths));
         return new(files, lockPaths.OrderBy(x => x, StringComparer.Ordinal).ToList(), total);
+    }
+
+    private const int ReadAheadBytes = 1024 * 1024, ReadAheadFiles = 64;
+
+    private static List<ManifestFile> InspectFiles(string root, string[] paths, CancellationToken cancellationToken)
+    {
+        var files = new ManifestFile[paths.Length];
+        // The files of one index generation share an admission that refuses instead of waiting: one at a time.
+        var shared = Enumerable.Range(0, paths.Length).Where(i => LibraryGenerationAdmission.IsManagedFile(Path.Combine(root, paths[i]))).ToHashSet();
+        foreach (var i in shared) Inspect(i);
+        FileReaders.InParallel(paths.Length, cancellationToken, i => { if (!shared.Contains(i)) Inspect(i); });
+        return [.. files];
+
+        void Inspect(int i)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var relative = paths[i];
+            ValidateNoUnresolvedArtifact(relative);
+            var absolute = CombineRelative(root, relative);
+            RequireRegularFile(absolute, relative);
+            var info = new FileInfo(absolute);
+            if (info.Length > MaxFileBytes) throw Fail("FileSizeLimit", "Un archivo supera el límite por archivo.", relative);
+            var hashed = HashFile(absolute, MaxFileBytes, cancellationToken);
+            var after = new FileInfo(absolute);
+            if (hashed.Bytes != info.Length || after.Length != info.Length || after.LastWriteTimeUtc != info.LastWriteTimeUtc)
+                throw Fail("StateChanged", "Un archivo cambió durante el inventario.", relative);
+            files[i] = new(relative, hashed.Bytes, hashed.Sha256, new DateTimeOffset(info.LastWriteTimeUtc, TimeSpan.Zero));
+        }
+    }
+
+    /// <summary>The files in their order, with the content of the small ones already read.</summary>
+    private static IEnumerable<(ManifestFile File, byte[]? Content)> ReadAhead(string root, List<ManifestFile> files, CancellationToken cancellationToken)
+    {
+        foreach (var chunk in files.Chunk(ReadAheadFiles))
+        {
+            var contents = new byte[]?[chunk.Length];
+            FileReaders.InParallel(chunk.Length, cancellationToken, i =>
+            {
+                if (chunk[i].Bytes > ReadAheadBytes || LibraryGenerationAdmission.IsManagedFile(Path.Combine(root, chunk[i].RelativePath))) return;
+                using var input = OpenRegularRead(root, chunk[i].RelativePath);
+                contents[i] = ReadBounded(input, ReadAheadBytes + 1, cancellationToken, "StateChanged");
+            });
+            for (var i = 0; i < chunk.Length; i++) yield return (chunk[i], contents[i]);
+        }
     }
 
     private static void Walk(string root, string relativeDirectory, List<string> files, CancellationToken cancellationToken)
@@ -506,7 +545,7 @@ public static class LocalWorkspaceBackup
         try
         {
             using var input = OpenRegularRead(root, "workspace.json");
-            var bytes = ReadBounded(input, checked((int)MaxFileBytes), cancellationToken, "WorkspaceStateInvalid");
+            var bytes = ReadBounded(input, MaxWorkspaceBytes, cancellationToken, "WorkspaceStateInvalid");
             // The pointer and its catalog rows are one state: a copy with only one of them is not a backup.
             WorkspaceCatalog.Verify(root, ValidateWorkspaceBytes(bytes));
         }
@@ -531,7 +570,7 @@ public static class LocalWorkspaceBackup
         }
         cancellationToken.ThrowIfCancellationRequested();
         using var input = entries.First(x => x.Key.Equals("files/" + item.RelativePath, StringComparison.OrdinalIgnoreCase)).Value.Open();
-        var bytes = ReadBounded(input, (int)Math.Min(MaxFileBytes, int.MaxValue), cancellationToken, "WorkspaceStateInvalid");
+        var bytes = ReadBounded(input, MaxWorkspaceBytes, cancellationToken, "WorkspaceStateInvalid");
         var state = ValidateWorkspaceBytes(bytes);
         if (state.DocumentCatalog is { Count: > 0 } && !manifest.Files.Any(x => x.RelativePath.Equals(WorkspaceCatalog.FileName, StringComparison.OrdinalIgnoreCase)))
             throw Fail("WorkspaceStateInvalid", "El paquete no incluye el catálogo documental que nombra workspace.json.", WorkspaceCatalog.FileName);
@@ -825,18 +864,19 @@ public static class LocalWorkspaceBackup
         var disk = BinaryPrimitives.ReadUInt16LittleEndian(end[4..]);
         var centralDisk = BinaryPrimitives.ReadUInt16LittleEndian(end[6..]);
         var diskCount = BinaryPrimitives.ReadUInt16LittleEndian(end[8..]);
-        var count = BinaryPrimitives.ReadUInt16LittleEndian(end[10..]);
-        var centralBytes = BinaryPrimitives.ReadUInt32LittleEndian(end[12..]);
-        var centralOffset = BinaryPrimitives.ReadUInt32LittleEndian(end[16..]);
-        var eocdAbsolute = length - tailLength + eocd;
-        if (disk != 0 || centralDisk != 0 || diskCount != count || count is 0 or ushort.MaxValue
-            || centralBytes == uint.MaxValue || centralOffset == uint.MaxValue || centralBytes > MaxCentralDirectoryBytes
-            || (long)centralOffset + centralBytes != eocdAbsolute)
-            throw Fail("UnsupportedEntry", "No se admite ZIP64, ZIP dividido o directorio central fuera de límites.");
+        long count = BinaryPrimitives.ReadUInt16LittleEndian(end[10..]);
+        long centralBytes = BinaryPrimitives.ReadUInt32LittleEndian(end[12..]);
+        long centralOffset = BinaryPrimitives.ReadUInt32LittleEndian(end[16..]);
+        var directoryEnd = length - tailLength + eocd;
+        if (disk != 0 || centralDisk != 0 || diskCount != count) throw Fail("UnsupportedEntry", "No se admite un ZIP dividido.");
+        if (count == ushort.MaxValue || centralBytes == uint.MaxValue || centralOffset == uint.MaxValue)
+            (count, centralBytes, centralOffset, directoryEnd) = ReadZip64End(stream, directoryEnd);
+        if (count is < 1 or > MaxFiles + 1 || centralBytes is < 0 or > MaxCentralDirectoryBytes || centralOffset < 0 || centralOffset + centralBytes != directoryEnd)
+            throw Fail("UnsupportedEntry", "El directorio central del ZIP está fuera de límites.");
         var central = new byte[(int)centralBytes];
         stream.Position = centralOffset;
         ReadExactly(stream, central);
-        var result = new List<CentralItem>(count);
+        var result = new List<CentralItem>((int)count);
         var cursor = 0;
         var utf8 = new UTF8Encoding(false, true);
         while (cursor < central.Length)
@@ -847,20 +887,19 @@ public static class LocalWorkspaceBackup
             var flags = BinaryPrimitives.ReadUInt16LittleEndian(central.AsSpan(cursor + 8, 2));
             var method = BinaryPrimitives.ReadUInt16LittleEndian(central.AsSpan(cursor + 10, 2));
             var crc = BinaryPrimitives.ReadUInt32LittleEndian(central.AsSpan(cursor + 16, 4));
-            var compressed = BinaryPrimitives.ReadUInt32LittleEndian(central.AsSpan(cursor + 20, 4));
-            var expanded = BinaryPrimitives.ReadUInt32LittleEndian(central.AsSpan(cursor + 24, 4));
+            long compressed = BinaryPrimitives.ReadUInt32LittleEndian(central.AsSpan(cursor + 20, 4));
+            long expanded = BinaryPrimitives.ReadUInt32LittleEndian(central.AsSpan(cursor + 24, 4));
             var nameLength = BinaryPrimitives.ReadUInt16LittleEndian(central.AsSpan(cursor + 28, 2));
             var extraLength = BinaryPrimitives.ReadUInt16LittleEndian(central.AsSpan(cursor + 30, 2));
             var commentLength = BinaryPrimitives.ReadUInt16LittleEndian(central.AsSpan(cursor + 32, 2));
             var diskStart = BinaryPrimitives.ReadUInt16LittleEndian(central.AsSpan(cursor + 34, 2));
             var external = BinaryPrimitives.ReadUInt32LittleEndian(central.AsSpan(cursor + 38, 4));
-            var localOffset = BinaryPrimitives.ReadUInt32LittleEndian(central.AsSpan(cursor + 42, 4));
+            long localOffset = BinaryPrimitives.ReadUInt32LittleEndian(central.AsSpan(cursor + 42, 4));
             var recordSize = checked(46 + nameLength + extraLength + commentLength);
-            if (cursor + recordSize > central.Length || compressed == uint.MaxValue || expanded == uint.MaxValue
-                || localOffset == uint.MaxValue || diskStart != 0)
-                throw Fail("UnsupportedEntry", "No se admite ZIP64 o entrada multidisco.");
+            if (cursor + recordSize > central.Length || diskStart != 0)
+                throw Fail("UnsupportedEntry", "No se admite una entrada truncada o multidisco.");
             var name = utf8.GetString(central, cursor + 46, nameLength);
-            if (extraLength > 0) RejectZip64Extra(central.AsSpan(cursor + 46 + nameLength, extraLength));
+            ReadZip64Extra(central.AsSpan(cursor + 46 + nameLength, extraLength), ref expanded, ref compressed, ref localOffset);
             result.Add(new(name, compressed, expanded, localOffset, flags, method, crc, external));
             cursor += recordSize;
         }
@@ -877,21 +916,22 @@ public static class LocalWorkspaceBackup
             var localFlags = BinaryPrimitives.ReadUInt16LittleEndian(local.AsSpan(6, 2));
             var localMethod = BinaryPrimitives.ReadUInt16LittleEndian(local.AsSpan(8, 2));
             var localCrc = BinaryPrimitives.ReadUInt32LittleEndian(local.AsSpan(14, 4));
-            var localCompressed = BinaryPrimitives.ReadUInt32LittleEndian(local.AsSpan(18, 4));
-            var localExpanded = BinaryPrimitives.ReadUInt32LittleEndian(local.AsSpan(22, 4));
+            long localCompressed = BinaryPrimitives.ReadUInt32LittleEndian(local.AsSpan(18, 4));
+            long localExpanded = BinaryPrimitives.ReadUInt32LittleEndian(local.AsSpan(22, 4));
             var localNameLength = BinaryPrimitives.ReadUInt16LittleEndian(local.AsSpan(26, 2));
             var localExtraLength = BinaryPrimitives.ReadUInt16LittleEndian(local.AsSpan(28, 2));
-            if (localFlags != item.Flags || localMethod != item.Method || (localFlags & 0x0041) != 0
-                || localCompressed == uint.MaxValue || localExpanded == uint.MaxValue)
-                throw Fail("UnsupportedEntry", "La cabecera local usa flags, método o tamaños ZIP no admitidos.");
+            if (localFlags != item.Flags || localMethod != item.Method || (localFlags & 0x0041) != 0)
+                throw Fail("UnsupportedEntry", "La cabecera local usa flags o método ZIP no admitidos.");
             var localName = new byte[localNameLength];
             ReadExactly(stream, localName);
             if (!StringComparer.Ordinal.Equals(utf8.GetString(localName), item.Name))
                 throw Fail("PackageInvalid", "Los nombres de cabecera local y directorio central no coinciden.");
             var localExtras = new byte[localExtraLength];
             ReadExactly(stream, localExtras);
-            if (localExtras.Length > 0) RejectZip64Extra(localExtras);
-            if ((localFlags & 0x0008) == 0 && (localCrc != item.Crc || localCompressed != item.CompressedBytes || localExpanded != item.ExpandedBytes))
+            // An entry over 4 GiB written as it is read leaves its sizes after the content (flag 8); the central directory has them.
+            var trailing = (localFlags & 0x0008) != 0; long noOffset = 0;
+            if (!trailing) ReadZip64Extra(localExtras, ref localExpanded, ref localCompressed, ref noOffset);
+            if (!trailing && (localCrc != item.Crc || localCompressed != item.CompressedBytes || localExpanded != item.ExpandedBytes))
                 throw Fail("PackageInvalid", "Los tamaños/CRC de cabecera local y directorio central no coinciden.");
             var dataEnd = checked(stream.Position + item.CompressedBytes);
             if (dataEnd > centralOffset) throw Fail("PackageInvalid", "El contenido ZIP se superpone al directorio central.");
@@ -899,8 +939,32 @@ public static class LocalWorkspaceBackup
         return result;
     }
 
-    private static void RejectZip64Extra(ReadOnlySpan<byte> extras)
+    /// <summary>The totals of a ZIP with more than 65,534 entries or 4 GiB, which do not fit in its classic end record.</summary>
+    private static (long Count, long Bytes, long Offset, long End) ReadZip64End(FileStream stream, long classicEnd)
     {
+        var locator = new byte[20];
+        if (classicEnd < 20 + 56) throw Fail("PackageInvalid", "Falta el final ZIP64 del paquete.");
+        stream.Position = classicEnd - 20;
+        ReadExactly(stream, locator);
+        var recordOffset = BinaryPrimitives.ReadInt64LittleEndian(locator.AsSpan(8));
+        if (BinaryPrimitives.ReadUInt32LittleEndian(locator) != 0x07064b50 || BinaryPrimitives.ReadUInt32LittleEndian(locator.AsSpan(4)) != 0
+            || BinaryPrimitives.ReadUInt32LittleEndian(locator.AsSpan(16)) != 1 || recordOffset != classicEnd - 20 - 56)
+            throw Fail("PackageInvalid", "El final ZIP64 del paquete no es válido.");
+        var record = new byte[56];
+        stream.Position = recordOffset;
+        ReadExactly(stream, record);
+        var count = BinaryPrimitives.ReadInt64LittleEndian(record.AsSpan(32));
+        if (BinaryPrimitives.ReadUInt32LittleEndian(record) != 0x06064b50 || BinaryPrimitives.ReadInt64LittleEndian(record.AsSpan(4)) != 44
+            || BinaryPrimitives.ReadUInt32LittleEndian(record.AsSpan(16)) != 0 || BinaryPrimitives.ReadUInt32LittleEndian(record.AsSpan(20)) != 0
+            || BinaryPrimitives.ReadInt64LittleEndian(record.AsSpan(24)) != count)
+            throw Fail("PackageInvalid", "El final ZIP64 del paquete no es válido.");
+        return (count, BinaryPrimitives.ReadInt64LittleEndian(record.AsSpan(40)), BinaryPrimitives.ReadInt64LittleEndian(record.AsSpan(48)), recordOffset);
+    }
+
+    /// <summary>Replaces the sizes that the header declares as "in the ZIP64 field". That field without any of them is rejected.</summary>
+    private static void ReadZip64Extra(ReadOnlySpan<byte> extras, ref long expanded, ref long compressed, ref long offset)
+    {
+        var pending = expanded == uint.MaxValue || compressed == uint.MaxValue || offset == uint.MaxValue;
         var cursor = 0;
         while (cursor < extras.Length)
         {
@@ -908,8 +972,26 @@ public static class LocalWorkspaceBackup
             var id = BinaryPrimitives.ReadUInt16LittleEndian(extras[cursor..]);
             var len = BinaryPrimitives.ReadUInt16LittleEndian(extras[(cursor + 2)..]);
             if (cursor + 4 + len > extras.Length) throw Fail("PackageInvalid", "Campo extra ZIP fuera de límites.");
-            if (id == 0x0001) throw Fail("UnsupportedEntry", "No se admite ZIP64.");
+            if (id == 0x0001)
+            {
+                if (!pending) throw Fail("UnsupportedEntry", "El ZIP repite tamaños ZIP64 que no necesita.");
+                var values = extras.Slice(cursor + 4, len);
+                expanded = Next(ref values, expanded); compressed = Next(ref values, compressed); offset = Next(ref values, offset);
+                if (values.Length != 0) throw Fail("PackageInvalid", "El campo ZIP64 tiene datos de más.");
+                pending = false;
+            }
             cursor += 4 + len;
+        }
+        if (pending) throw Fail("PackageInvalid", "Falta el campo ZIP64 de una entrada.");
+
+        static long Next(ref ReadOnlySpan<byte> values, long declared)
+        {
+            if (declared != uint.MaxValue) return declared;
+            if (values.Length < 8) throw Fail("PackageInvalid", "El campo ZIP64 está truncado.");
+            var value = BinaryPrimitives.ReadInt64LittleEndian(values);
+            if (value < 0) throw Fail("PackageInvalid", "El campo ZIP64 no es válido.");
+            values = values[8..];
+            return value;
         }
     }
 

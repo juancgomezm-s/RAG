@@ -10,7 +10,7 @@
     if (packet?.format !== "rag-backup-verification/1" || packet.restored !== false || packet.workspaceChanged !== false
       || typeof r?.valid !== "boolean" || !Number.isSafeInteger(r.fileCount) || r.fileCount < 0
       || !Number.isSafeInteger(r.totalBytes) || r.totalBytes < 0 || !Array.isArray(r.issues)
-      || !Array.isArray(r.files) || r.files.length > 4096 || !Array.isArray(r.externalDependencies)
+      || !Array.isArray(r.files) || r.files.length > 400000 || !Array.isArray(r.externalDependencies)
       || !Array.isArray(r.limitations)) throw new Error("Respuesta de verificación no reconocida.");
     const host = byId("backup-verify-result"); host.replaceChildren();
     host.append(node("h4", r.valid ? "Integridad del paquete verificada" : "Paquete no válido"),
@@ -21,7 +21,8 @@
     if (r.stateDirectory) host.append(node("p", "Origen declarado del respaldo (no se abre): " + r.stateDirectory));
     for (const issue of r.issues) host.append(node("p", "Incidencia: " + issue.code + (issue.relativePath ? " · " + issue.relativePath : "")));
     const files = node("details", ""); files.append(node("summary", `Archivos del manifiesto (${r.files.length})`));
-    for (const file of r.files) files.append(node("p", `${file.relativePath} · ${file.bytes} bytes · ${file.sha256}`));
+    for (const file of r.files.slice(0, 2000)) files.append(node("p", `${file.relativePath} · ${file.bytes} bytes · ${file.sha256}`));
+    if (r.files.length > 2000) files.append(node("p", `Se muestran los primeros 2000 de ${r.files.length}.`));
     host.append(files, node("h4", "Dependencias externas no incluidas"));
     for (const value of r.externalDependencies) host.append(node("p", String(value)));
     host.append(node("h4", "Límites de esta verificación"));

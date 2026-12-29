@@ -88,7 +88,7 @@ const tool = async (name, args) => { const r = await fetch(origin + '/mcp', { me
     await shot('3-listado');
     await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
     await press('Los importes'); await until(says('Historial'), 'detalle'); await wait(200);
-    check('cabe en un teléfono', await ev('document.documentElement.scrollWidth <= innerWidth'), await ev('document.documentElement.scrollWidth + " de " + innerWidth'));
+    check('cabe en un teléfono', await ev('document.documentElement.scrollWidth <= 390'), await ev('document.documentElement.scrollWidth + " de " + innerWidth'));
     await shot('4-telefono');
     check('sin errores de JavaScript', errors.length === 0, errors.join(' | '));
     console.log(`PASS ${checks} comprobaciones`);

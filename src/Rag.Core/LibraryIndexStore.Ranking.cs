@@ -205,6 +205,49 @@ internal sealed partial class LibraryIndexStore
         }
     }
 
+    // ---------------------------------------------------------------- upkeep
+
+    internal string? CheckContent(CancellationToken cancellation)
+    {
+        using var connection = Connect();
+        return DatabaseCheck.Problem(connection, cancellation);
+    }
+
+    /// <summary>Problem of the copy of the vectors; null when it is right or this index does not use one.</summary>
+    internal string? CheckVectorCopy(CancellationToken cancellation)
+    {
+        lock (_preparationGate) if (OpenBlocks() is null) return null;
+        using var connection = _blocks!.Connect();
+        return DatabaseCheck.Problem(connection, cancellation);
+    }
+
+    internal void RebuildVectorCopy(string publicationId, CancellationToken cancellation)
+    {
+        var publication = ReadPublication(publicationId) ?? throw new InvalidOperationException("Publicación de índice desconocida.");
+        using var tenure = LibraryGenerationAdmission.Enter(_path, _admissionSeal);
+        lock (_preparationGate)
+        {
+            Wire.Require(OpenBlocks() is { IsReadOnly: false }, "La copia de vectores no se puede escribir en este momento.");
+            // A search that is still running finishes with the vectors of the index.
+            lock (_rankingGate) while (_maps.Count > 0) Forget(_maps[^1]);
+            try { _blocks!.Clear(); }
+            catch (SqliteException)
+            {
+                // Damaged beyond what a deletion can fix: it only holds copies, so the file starts again.
+                _blocks!.Dispose(); _blocksOpened = false;
+                LibraryVectorBlocks.Delete(_path);
+                Wire.Require(OpenBlocks() is not null, "La copia de vectores no se puede escribir en este momento.");
+            }
+            MapFor(publication, vectors: true, cancellation);
+        }
+    }
+
+    private LibraryVectorBlocks? OpenBlocks()
+    {
+        if (!_blocksOpened) { _blocks = _inspection ? null : LibraryVectorBlocks.TryOpen(_path, IsReadOnly); _blocksOpened = true; }
+        return _blocks;
+    }
+
     // ---------------------------------------------------------------- vector blocks
 
     private const int BuildBytes = 32 * 1024 * 1024;
@@ -214,8 +257,7 @@ internal sealed partial class LibraryIndexStore
     {
         var spaceId = SpaceId(map.Space);
         var ids = new long[map.Versions.Length];
-        if (!_blocksOpened) { _blocks = _inspection ? null : LibraryVectorBlocks.TryOpen(_path, IsReadOnly); _blocksOpened = true; }
-        if (_blocks is { } blocks)
+        if (OpenBlocks() is { } blocks)
             try
             {
                 var known = blocks.List(spaceId, cancellation);

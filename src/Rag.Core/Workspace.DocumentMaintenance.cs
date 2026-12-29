@@ -303,9 +303,9 @@ public sealed partial class Workspace
             library.IngestionBudget.Profile.Id, publicationId, library.Pending?.Id ?? "", encodedEligible);
     }
 
-    private List<LibraryDocument> ReadMaintenanceSource(DocumentLibraryState library, CancellationToken cancellation)
+    private List<LibraryDocument> ReadMaintenanceSource(DocumentLibraryState library, CancellationToken cancellation, IReadOnlySet<string>? only = null)
     {
-        try { return ScanLibrary(library.Id, library.Root, cancellation, capacity: LibraryCapacity(library), preview: true); }
+        try { return ScanLibrary(library.Id, library.Root, cancellation, capacity: LibraryCapacity(library), preview: true, only: only); }
         catch (LibrarySourceChangedException ex) { throw new InvalidOperationException(ex.Message, ex); }
     }
 

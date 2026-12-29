@@ -99,7 +99,7 @@ internal static class Uploads
         Rejects("una selección mayor que la biblioteca se rechaza", () =>
         {
             for (var block = 0; block < 51; block++) core.DeclareLibraryUploadFiles(Id, input, session, Me, Enumerable.Range(block * 1000, 1000).Select(i => Entry($"muchos/{i}.txt")).ToList(), true);
-        }, "admite 50000 documentos");
+        }, "admite 100000 documentos");
         core.DiscardLibraryUpload(Id, input, session, Me);
         Check("descartar borra lo temporal", !Directory.Exists(Folder(input, session)) && core.ListLibraryUploads(Id, input, Me).Count == 0);
 

@@ -6,3 +6,5 @@
 .admin-directory h3 { margin-top: 0; }
 .admin-shell pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .admin-shell input, .admin-shell textarea, .admin-shell select { max-width: 100%; }
+/* Un enlace guardado deja el encabezado entero a la vista, no a medio píxel del borde. */
+#administration-maintenance :is(h1, h2, h3, h4, h5, h6) { scroll-margin-top: .5rem; }

@@ -6,7 +6,8 @@ namespace Rag.Web;
 /// <summary>Verify an uploaded local backup; never restore it or mutate workspace state.</summary>
 internal static class WorkspaceBackupEndpoints
 {
-    internal const long UploadLimit = 64L * 1024 * 1024;
+    /// <summary>The screen checks small packages; a larger one is verified with the command, on the computer that has it.</summary>
+    internal const long UploadLimit = 64L * 1024 * 1024, ContentLimit = 512L * 1024 * 1024;
     private static readonly SemaphoreSlim Gate = new(1);
 
     internal static void Map(WebApplication app)
@@ -43,7 +44,7 @@ internal static class WorkspaceBackupEndpoints
                     }
                 }
                 if (bytes == 0) return Results.BadRequest(new { error = "El paquete está vacío." });
-                var result = await Task.Run(() => LocalWorkspaceBackup.Verify(temporary, context.RequestAborted), context.RequestAborted);
+                var result = await Task.Run(() => LocalWorkspaceBackup.Verify(temporary, ContentLimit, context.RequestAborted), context.RequestAborted);
                 var drill = operation == "drill"
                     ? await Task.Run(() => WorkspaceBackupDrill.Run(temporary, result, context.RequestAborted), context.RequestAborted) : null;
                 return Results.Ok(new { drill, format = "rag-backup-verification/1", uploadedBytes = bytes,

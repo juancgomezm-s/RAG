@@ -22,8 +22,11 @@ internal sealed record ProductMcpSettings(bool Enabled);
 /// <summary>F8-W: búsqueda web de respaldo. Las claves se guardan por NOMBRE de variable de entorno, nunca su valor.</summary>
 internal sealed record ProductWebSettings(bool Enabled, string? Provider, string? Endpoint, string? KeyEnv, string? EngineEnv,
     string? AllowedDomains, string? ExcludedDomains, string? Freshness, int? MaxResults, List<string>? AllowedLibraries = null);
+/// <summary>Bloque 6: memoria que las búsquedas por significado pueden conservar entre consultas.</summary>
+internal sealed record ProductResourceSettings(int? VectorMemoryMiB);
 internal sealed record ProductSettingsDocument(string? Version, string? Ui, ProductIdentitySettings? Identity, ProductNetworkSettings? Network,
-    ProductActivitySettings? Activity, ProductBusinessSettings? Business, ProductMcpSettings? Mcp, ProductWebSettings? Web = null);
+    ProductActivitySettings? Activity, ProductBusinessSettings? Business, ProductMcpSettings? Mcp, ProductWebSettings? Web = null,
+    ProductResourceSettings? Resources = null);
 internal sealed record ProductSettingsChangeInput(ProductSettingsDocument? Settings, string? PreviewId);
 internal sealed record ProductSettingsIssue(string Group, string Message);
 
@@ -38,6 +41,8 @@ internal sealed class ProductSettings
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
     };
 
+    internal const string VectorMemoryOption = "--vector-memory-mib", VectorMemoryVariable = "RAG_VECTOR_MEMORY_MIB";
+
     // Grupos y las opciones de arranque que sustituyen.
     internal static readonly (string Id, string Label, string[] Options)[] Groups =
     [
@@ -47,7 +52,8 @@ internal sealed class ProductSettings
         ("activity", "Diario de actividad", ["--activity-journal", "--activity-retention-days"]),
         ("business", "Fuente de negocio", ["--business-operations-fixture", "--business-scope", "--business-source-age-minutes"]),
         ("mcp", "Clientes MCP", ["--mcp"]),
-        ("web", "Búsqueda web", WebSearchConfiguration.OptionNames)
+        ("web", "Búsqueda web", WebSearchConfiguration.OptionNames),
+        ("resources", "Recursos", [VectorMemoryOption])
     ];
 
     // Modos de ensayo o especiales que tienen opciones fijas: el archivo no se aplica en ellos.
@@ -88,6 +94,7 @@ internal sealed class ProductSettings
     {
         foreach (var (id, _, keys) in Groups) Origins[id] = keys.Any(options.ContainsKey) ? "arranque" : "defecto";
         if (options.ContainsKey("--security-config")) Origins["identity"] = "arranque";
+        if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable(VectorMemoryVariable))) Origins["resources"] = "arranque";
         if (SpecialModes.Any(options.ContainsKey)) return;
         Applies = true;
         var document = ReadFile(out var error);
@@ -129,6 +136,7 @@ internal sealed class ProductSettings
                 ("--web-search-max-results", web.MaxResults?.ToString(System.Globalization.CultureInfo.InvariantCulture)),
                 ("--web-search-libraries", web.AllowedLibraries is null ? null : web.AllowedLibraries.Count == 0 ? "[]" : string.Join(',', web.AllowedLibraries))]);
         else if (document.Web is { Enabled: false } && Origins["web"] != "arranque") Origins["web"] = "archivo";
+        Apply("resources", [(VectorMemoryOption, document.Resources?.VectorMemoryMiB?.ToString(System.Globalization.CultureInfo.InvariantCulture))]);
     }
 
     /// <summary>Normaliza el documento: rellena la versión y quita lo que no aplica a un grupo desactivado.</summary>
@@ -147,7 +155,9 @@ internal sealed class ProductSettings
             ? new(true, Trim(input.Web.Provider), Trim(input.Web.Endpoint), input.Web.Provider == "searxng" ? null : Trim(input.Web.KeyEnv),
                 input.Web.Provider == "google" ? Trim(input.Web.EngineEnv) : null, Trim(input.Web.AllowedDomains), Trim(input.Web.ExcludedDomains),
                 Trim(input.Web.Freshness), input.Web.MaxResults, input.Web.AllowedLibraries)
-            : new(false, null, null, null, null, null, null, null, null, input.Web.AllowedLibraries));
+            : new(false, null, null, null, null, null, null, null, null, input.Web.AllowedLibraries),
+        // Un programa anterior a este grupo rechaza el archivo entero si lo encuentra: solo se guarda cuando cambia algo.
+        input.Resources?.VectorMemoryMiB is null or LibraryVectorMemory.DefaultMebibytes ? null : input.Resources);
 
     private static string? Trim(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
@@ -234,6 +244,8 @@ internal sealed class ProductSettings
             }
             catch (ArgumentException ex) { Fail("web", ex.Message); }
         }
+        if (document.Resources?.VectorMemoryMiB is not null and not (>= 0 and <= LibraryVectorMemory.MaximumMebibytes))
+            Fail("resources", $"La memoria para vectores debe estar entre 0 y {LibraryVectorMemory.MaximumMebibytes} MiB.");
         return issues;
     }
 
@@ -295,6 +307,8 @@ internal sealed class ProductSettings
             catch (ArgumentException) { return "activa (" + v.Provider + ")"; }
         }
         if (Web(before?.Web) != Web(after.Web)) changes.Add($"Búsqueda web: {Web(before?.Web)} → {Web(after.Web)}");
+        static int Memory(ProductResourceSettings? v) => v?.VectorMemoryMiB ?? LibraryVectorMemory.DefaultMebibytes;
+        if (Memory(before?.Resources) != Memory(after.Resources)) changes.Add($"Memoria para vectores: {Memory(before?.Resources)} MiB → {Memory(after.Resources)} MiB");
         return changes;
     }
 }

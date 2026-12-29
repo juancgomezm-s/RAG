@@ -41,7 +41,7 @@ internal static class WorkspaceBackupDrill
                     while ((count = input.Read(buffer)) != 0)
                     {
                         token.ThrowIfCancellationRequested(); copied += count;
-                        if (copied > file.Bytes || bytes + copied > LocalWorkspaceBackup.MaxTotalBytes) throw new InvalidDataException("ExpandedLimit");
+                        if (copied > file.Bytes || bytes + copied > WorkspaceBackupEndpoints.ContentLimit) throw new InvalidDataException("ExpandedLimit");
                         output.Write(buffer, 0, count);
                     }
                     if (copied != file.Bytes) throw new InvalidDataException("LengthMismatch");

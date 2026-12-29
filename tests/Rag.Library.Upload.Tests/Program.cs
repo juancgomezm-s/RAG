@@ -99,7 +99,7 @@ async Task Published(int expected)
 var screen = (await Get("/api/documents")).Body;
 var limits = screen.GetProperty("limits");
 Check("una biblioteca nueva anuncia el máximo de cada formato", limits.GetProperty("fileBytes").GetProperty(".txt").GetInt64() == 192L * 1048576 && limits.GetProperty("fileBytes").GetProperty(".docx").GetInt64() == 64L * 1048576
-    && limits.GetProperty("maxDocuments").GetInt32() == 50000 && !limits.GetProperty("fileBytes").TryGetProperty(".pdf", out _), limits.GetProperty("fileBytes").ToString());
+    && limits.GetProperty("maxDocuments").GetInt32() == 100000 && !limits.GetProperty("fileBytes").TryGetProperty(".pdf", out _), limits.GetProperty("fileBytes").ToString());
 Check("sin fuente registrada no hay cargas", (await Get(Uploads)).Body.GetProperty("uploads").GetArrayLength() == 0);
 Check("quien solo lee no carga", (await Post(Uploads, new { }, role: "lector")).Status == 403 && (await Get(Uploads, role: "lector")).Status == 403);
 Check("otro origen no carga", (await Call(HttpMethod.Post, Uploads, JsonContent.Create(new { }), sameOrigin: false)).Status == 403);

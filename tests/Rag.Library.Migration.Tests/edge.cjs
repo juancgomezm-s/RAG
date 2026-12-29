@@ -8,6 +8,13 @@ const ev=async expression=>{const r=await cdp('Runtime.evaluate',{expression,ret
 const until=async e=>{for(let i=0;i<900;i++){if(await ev(e))return;await wait(100)}throw Error('UI timeout '+e)};
 const press=async text=>{await ev(`[...document.querySelectorAll('button')].find(b=>b.textContent===${JSON.stringify(text)}).focus();true`);await cdp('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',text:'\r',windowsVirtualKeyCode:13});await cdp('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13})};
 const api=(p,b)=>ev(`(async()=>{const r=await fetch(${JSON.stringify(p)},${b===undefined?"{cache:'no-store'}":JSON.stringify({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)})});return {status:r.status,value:await r.json().catch(()=>null)}})()`);
+// The page stays usable while it publishes: wait for this job, not for a control.
+async function publishFromPage(){
+ const current=async()=>(await api('/api/documents/publish/status')).value.publishing,earlier=(await current())?.job;
+ await until("[...document.querySelectorAll('button')].some(b=>b.textContent==='Publicar')");await press('Publicar');
+ for(let n=0;n<300;n++){const job=await current();if(job&&job.job!==earlier&&job.state!=='Running'){if(job.state!=='Done')throw Error('Publication ended as '+job.state);return;}await new Promise(r=>setTimeout(r,100));}
+ throw Error('Publication did not finish');
+}
 const run=(exe,args)=>new Promise((r,j)=>{const p=cp.spawn(exe,args,{cwd:repo,windowsHide:true,stdio:'inherit'});p.on('error',j);p.on('exit',c=>c===0?r():j(Error('Fixture generator failed')))});
 async function stop(p){if(p&&p.exitCode===null){p.kill();await new Promise(r=>p.once('exit',r))}}
 (async()=>{try{
@@ -93,7 +100,7 @@ async function stop(p){if(p&&p.exitCode===null){p.kill();await new Promise(r=>p.
   // publish its detected update through Documentos, rather than add a homonym.
   fs.copyFileSync(path.join(out,'pdf/v2.pdf'),target);
   await cdp('Page.navigate',{url:origin+'/documents.html'});await until("!!document.querySelector('#doc-files')&&!document.querySelector('#doc-files').disabled");
-  await until("[...document.querySelectorAll('button')].some(b=>b.textContent==='Publicar')");await press('Publicar');await until("![...document.querySelectorAll('button')].some(b=>b.textContent==='Publicando.')&&!document.querySelector('#doc-files').disabled");
+  await publishFromPage();
   await cdp('Page.navigate',{url:origin+'/ask.html'});await until("!!document.querySelector('#ask-question')");await press('Nueva conversación');const after=await question();
   check('normal-Documents-update-asks-new-version-page-image',after.text.includes('ZX45')&&after.text.includes('página 3')&&!after.embedded&&hash((await read(after.src)).bytes)!==hash(firstImage.bytes));
   fs.writeFileSync(path.join(out,'current-revision.png'),Buffer.from((await cdp('Page.captureScreenshot',{format:'png'})).data,'base64'));
@@ -185,7 +192,7 @@ async function stop(p){if(p&&p.exitCode===null){p.kill();await new Promise(r=>p.
    fs.writeFileSync(path.join(out,'generation-rolled-back.png'),Buffer.from((await cdp('Page.captureScreenshot',{format:'png'})).data,'base64'));
   }
   await cdp('Page.navigate',{url:origin+'/documents.html'});await until("!!document.querySelector('#doc-files')&&!document.querySelector('#doc-files').disabled");
-  fs.writeFileSync(path.join(out,'later.txt'),'FICTICIO publicación tras revocación');const dom=await cdp('DOM.getDocument'),upload=await cdp('DOM.querySelector',{nodeId:dom.root.nodeId,selector:'#doc-files'});await cdp('DOM.setFileInputFiles',{nodeId:upload.nodeId,files:[path.join(out,'later.txt')]});await press('Subir archivos');await until("[...document.querySelectorAll('button')].some(b=>b.textContent==='Publicar')");await press('Publicar');await until("![...document.querySelectorAll('button')].some(b=>b.textContent==='Publicando.')&&!document.querySelector('#doc-files').disabled");
+  fs.writeFileSync(path.join(out,'later.txt'),'FICTICIO publicación tras revocación');const dom=await cdp('DOM.getDocument'),upload=await cdp('DOM.querySelector',{nodeId:dom.root.nodeId,selector:'#doc-files'});await cdp('DOM.setFileInputFiles',{nodeId:upload.nodeId,files:[path.join(out,'later.txt')]});await press('Subir archivos');await publishFromPage();
   await stop(host);await launch('admin');
   for(const [name,url] of [['image',before.src],['citation',oldBase],['original',oldOriginal]])check('revoked-'+name+'-denied-after-publication-and-restart',(await read(url)).status!==200);
   const denied=(await api('/api/sessions/'+saved)).value;check('revoked-session-redacts-text-images-and-links',denied.turns.some(t=>t.withheld&&t.sourcePage==null&&t.answer==null)&&!JSON.stringify(denied).includes(oldView.sourceSha256)&&!JSON.stringify(denied).includes(oldBase));
@@ -209,7 +216,7 @@ async function stop(p){if(p&&p.exitCode===null){p.kill();await new Promise(r=>p.
  const afterFailure=await question();check('failed-migration-keeps-original-figure-and-citation',afterFailure.src===before.src&&afterFailure.text.includes('ZX30'));
  await stop(host);await launch('admin');await admin();await review();const docs=(await api('/api/documents')).value;const hidden=docs.published.find(x=>x.path.endsWith('hidden.txt'));
  await api('/api/documents/'+encodeURIComponent(hidden.resourceId)+'/visibility',{visible:false});await confirm();await press('Aplicar operación confirmada');await until(`${section}.innerText.includes('No se pudo aplicar')`);check('stale-preview-rejected-in-real-UI',(await api('/api/library-migration')).value.status.storage===(external?'external-index/1':'legacy'));
- await review();await confirm();await press('Aplicar operación confirmada');await until(`${section}.innerText.includes('Migración completada')&&${section}.innerText.includes('50000')`);const converted=(await api('/api/library-migration')).value.status;check('migration-sealed-with-verified-backup',converted.storage==='sqlite-index/1'&&converted.receipt.state==='Converted');
+ await review();await confirm();await press('Aplicar operación confirmada');await until(`${section}.innerText.includes('Migración completada')&&${section}.innerText.includes('100000')`);const converted=(await api('/api/library-migration')).value.status;check('migration-sealed-with-verified-backup',converted.storage==='sqlite-index/1'&&converted.receipt.state==='Converted');
  const snapshot=JSON.parse(fs.readFileSync(path.join(root,'state/document-library/migrations',converted.receipt.id.replaceAll('-','')+'.json')));check('local-recovery-point-contains-versioned-figure-and-original',snapshot.figures.length>0&&snapshot.figures[0].report.figures[0].pngBase64.length>0&&snapshot.versions.some(v=>v.document.path.endsWith('v1.pdf')&&v.original.length>0));
  await ev(`${section}.querySelector('h2').scrollIntoView({block:'start'});true`);fs.writeFileSync(path.join(out,'administracion-convertida.png'),Buffer.from((await cdp('Page.captureScreenshot',{format:'png'})).data,'base64'));
  const after=await question();check('sqlite-query-preserves-image-page-version',after.src===before.src&&after.text.includes('ZX30')&&after.text.includes('página 2')&&!after.embedded);await ev("[...document.querySelectorAll('button')].find(b=>b.textContent==='Ver cita de la p\u00e1gina 2').click();true");await until("[...document.querySelectorAll('.ask-source-detail')].some(x=>!x.hidden&&x.innerText.includes('ZX30'))");check('old-citation-remains-open-after-conversion',true);fs.writeFileSync(path.join(out,'sqlite-figure-citation.png'),Buffer.from((await cdp('Page.captureScreenshot',{format:'png'})).data,'base64'));

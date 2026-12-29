@@ -67,7 +67,9 @@ public static class PortableCodeRecovery
         }
         return rights.OrderBy(p=>p.Key,StringComparer.Ordinal).Select(p=>new PortableRootAccess(p.Key,p.Value)).ToList();
     }
-    private static List<PortableRootFile> Files(string root, CancellationToken ct,int maxFiles=4096,long maxBytes=LocalWorkspaceBackup.MaxTotalBytes)
+    // Code roots are checked file by file with their permissions: this budget is theirs, not that of a backup.
+    private const long MaxRootFileBytes=128L*1024*1024,MaxRootBytes=512L*1024*1024;
+    private static List<PortableRootFile> Files(string root, CancellationToken ct,int maxFiles=4096,long maxBytes=MaxRootBytes)
     {
         Wire.Require(Directory.Exists(root),"Falta la raíz autorizada; aprovisione su copia local antes de restaurar.");
         var files=new List<PortableRootFile>();long bytes=0;var pending=new Stack<string>();pending.Push(root);var directories=0;
@@ -82,7 +84,7 @@ public static class PortableCodeRecovery
             Wire.Require(!attributes.HasFlag(FileAttributes.ReparsePoint),"La raíz contiene un enlace; no se sigue.");
             if(attributes.HasFlag(FileAttributes.Directory)){if(folder==root && Path.GetFileName(entry)==".git")continue; pending.Push(entry);continue;}
             var f=new FileInfo(entry);bytes=checked(bytes+f.Length);
-            Wire.Require(files.Count<maxFiles && f.Length<=LocalWorkspaceBackup.MaxFileBytes && bytes<=maxBytes,"La raíz excede el presupuesto de verificación offline.");
+            Wire.Require(files.Count<maxFiles && f.Length<=MaxRootFileBytes && bytes<=maxBytes,"La raíz excede el presupuesto de verificación offline.");
             var relative=Paths.Relative(root,entry);Wire.Require(Paths.SafeRelative(relative),"Ruta fuera de la raíz.");files.Add(new(relative,f.Length,Hash(entry),Access(entry)));
             }
         }
@@ -132,14 +134,14 @@ public static class PortableCodeRecovery
         var roots=new List<PortableCodeRoot>();
         foreach(var r in originals)
         {
-            var files=Files(r,ct,4096-roots.Sum(r=>r.Files.Count),LocalWorkspaceBackup.MaxTotalBytes-roots.Sum(r=>r.Files.Sum(f=>f.Bytes)));
+            var files=Files(r,ct,4096-roots.Sum(r=>r.Files.Count),MaxRootBytes-roots.Sum(r=>r.Files.Sum(f=>f.Bytes)));
             var sameRoot=repositories.SelectMany(c=>c.Trees).Where(t=>t.Original==r).ToList();
             Wire.Require(sameRoot.Select(t=>(t.Snapshot.Commit,t.Snapshot.ManifestSha256,t.Subfolder)).Distinct().Count()<=1,"La materialización comparte identidades incompatibles.");
             var tree=sameRoot.FirstOrDefault();
             if(tree is not null)Wire.Require(PortableRepositoryRecovery.SameFiles(files,tree.Snapshot.Files),"La materialización no coincide con el manifiesto.");
             roots.Add(new(Wire.Id("portable-root/1",r),r,tree?.Snapshot.Commit??Commit(r),files){GitSubfolder=tree is null?null:tree.Subfolder??""});
         }
-        Wire.Require(roots.Sum(r=>r.Files.Count)<=4096&&roots.Sum(r=>r.Files.Sum(f=>f.Bytes))<=LocalWorkspaceBackup.MaxTotalBytes,"Presupuesto agregado de raíces excedido.");
+        Wire.Require(roots.Sum(r=>r.Files.Count)<=4096&&roots.Sum(r=>r.Files.Sum(f=>f.Bytes))<=MaxRootBytes,"Presupuesto agregado de raíces excedido.");
         foreach(var space in spaces)foreach(var s in space.State.Snapshots.Values)
         {
             var root=roots.Single(r=>r.Original==s.Root);
@@ -173,9 +175,9 @@ public static class PortableCodeRecovery
                 &&root.Id==Wire.Id("portable-root/1",root.Original)&&root.Files is not null&&root.Files.Count<=4096
                 &&(root.Commit is null||root.Commit.Length is 40 or 64&&root.Commit.All(Uri.IsHexDigit))
                 &&root.Files.Select(f=>f.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count()==root.Files.Count
-                &&root.Files.All(f=>Paths.SafeRelative(f.Path)&&!f.Path.Contains(':')&&f.Bytes is >=0 and <=LocalWorkspaceBackup.MaxFileBytes&&Hash(f.Sha256)
+                &&root.Files.All(f=>Paths.SafeRelative(f.Path)&&!f.Path.Contains(':')&&f.Bytes is >=0 and <=MaxRootFileBytes&&Hash(f.Sha256)
                     &&f.Access is not null&&f.Access.All(a=>a.Sid.StartsWith("S-",StringComparison.Ordinal)&&a.Sid.Length<=184)),"Recibo de raíz inválido.");
-        Wire.Require(inventory.Roots.Sum(r=>r.Files.Count)<=4096&&inventory.Roots.Sum(r=>r.Files.Sum(f=>f.Bytes))<=LocalWorkspaceBackup.MaxTotalBytes,"Presupuesto agregado de raíces excedido.");
+        Wire.Require(inventory.Roots.Sum(r=>r.Files.Count)<=4096&&inventory.Roots.Sum(r=>r.Files.Sum(f=>f.Bytes))<=MaxRootBytes,"Presupuesto agregado de raíces excedido.");
         foreach(var space in inventory.Spaces)
             Wire.Require((space.RelativeState=="."||Paths.SafeRelative(space.RelativeState)&&(space.RelativeState.StartsWith("code-analysis/",StringComparison.Ordinal)||space.RelativeState.StartsWith("repository-analysis/code-analysis/",StringComparison.Ordinal)))
                 &&space.Snapshots is{Count:>0}&&space.Snapshots.Select(s=>s.Id).Distinct().Count()==space.Snapshots.Count

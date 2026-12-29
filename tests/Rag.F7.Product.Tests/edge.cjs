@@ -31,7 +31,7 @@ const clickText=async (selector,text)=>ev(`(()=>{const b=[...document.querySelec
  await go('/');await until("!!document.querySelector('#ask-question')");
  check('product-home-without-technical-selectors',await ev("document.querySelector('h1').innerText==='Preguntar'&&!document.querySelector('#mode')&&!!document.querySelector('#ask-question')"));
  await go('/documents.html');await until("!!document.querySelector('#doc-files')");
- check('document-limits-before-upload',await ev("document.body.innerText.includes('50000 documentos')&&document.body.innerText.includes('256 MiB')"));
+ check('document-limits-before-upload',await ev("document.body.innerText.includes('100000 documentos')&&document.body.innerText.includes('256 MiB')"));
  const dom=await cdp('DOM.getDocument');const file=await cdp('DOM.querySelector',{nodeId:dom.root.nodeId,selector:'#doc-files'});
  await cdp('DOM.setFileInputFiles',{nodeId:file.nodeId,files:[path.join(fixtures,'v1.pdf')]});await until(`!${button('Subir archivos')}.disabled`);await press('Subir archivos');
  await until(`!!${button('Publicar')}&&document.body.innerText.includes('v1.pdf')`);await shot('Documentos-preview');await press('Publicar');
@@ -71,7 +71,7 @@ const clickText=async (selector,text)=>ev(`(()=>{const b=[...document.querySelec
  const canonical=await(await fetch(origin+'/api/sessions/'+sessions.items[0].id)).json();check('stored-citations-use-full-published-path',canonical.turns.filter(t=>t.citations.length).every(t=>t.citations.every(c=>c.unitPath===red&&!c.withheld)));
  const rpc=async(method,params)=>{const res=await fetch(origin+'/mcp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})});return {status:res.status,body:await res.json()};};
  const init=await rpc('initialize',{protocolVersion:'2025-06-18',capabilities:{},clientInfo:{name:'local-f7-QA',version:'1'}});check('MCP-HTTP-initialize',init.status===200&&init.body.result.protocolVersion==='2025-06-18');
- const tools=await rpc('tools/list',{});check('MCP-HTTP-readonly-tools',tools.body.result.tools.length===4);
+ const tools=await rpc('tools/list',{});check('MCP-HTTP-readonly-tools',tools.body.result.tools.length===6&&tools.body.result.tools.filter(t=>!t.annotations?.readOnlyHint).map(t=>t.name).join()==='actualizar-contexto');
  const asked=await rpc('tools/call',{name:'rag_ask',arguments:{question:'Prisma Control'}});const answer=asked.body.result.structuredContent;check('MCP-HTTP-real-documents-and-citation',answer.citations.length>0&&answer.citations[0].quote.includes('ZX30'));
  const cite=answer.citations[0],opened=await rpc('tools/call',{name:'rag_open_citation',arguments:{resultId:cite.resultId,citationId:cite.citationId}});check('MCP-HTTP-open-citation',!opened.body.result.isError&&opened.body.result.structuredContent.text.includes('ZX30'));
  const rejected=await rpc('tools/call',{name:'rag_ask',arguments:{question:'¿Cuántos puntos tiene Juan Carlos?'}});check('MCP-document-tool-does-not-infer-points',rejected.body.result.isError===true);

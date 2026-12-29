@@ -12,7 +12,7 @@ public sealed partial class Workspace
     internal const string LibraryIndexStorage = "sqlite-index/1";
     internal const string LibraryGenerationStorage = "sqlite-index-generation/1";
     internal const string LibraryAdmittedGenerationStorage = "sqlite-index-generation/2";
-    internal const int LibraryIndexedMaximumDocuments = 50000;
+    internal const int LibraryIndexedMaximumDocuments = 100_000;
     private const int IndexedEmbeddingBatch = 64;
     private const int IndexedEmbeddingSegments = 256;
     private static readonly TimeSpan IndexedCheckpointInterval = TimeSpan.FromSeconds(30);
@@ -256,7 +256,7 @@ public sealed partial class Workspace
         try
         {
             // A throwaway workspace per version: nothing accumulates in a shared workspace.json.
-            var staging = new Workspace(scratch, _clock);
+            var staging = new Workspace(WorkspaceStore.Throwaway(scratch), _clock);
             var step = await StageLibraryDocument(staging, root, document, extractPdfByExtractor, extractPdfFromVerifiedBytes,
                 expectedPdfPreviews, cancellation).ConfigureAwait(false);
             store.PutVersion(staging.ReadLibraryVersionBundle(document.VersionId, step.ResultId), cancellation);
@@ -318,8 +318,8 @@ public sealed partial class Workspace
         }
         cancellation.ThrowIfCancellationRequested();
         var latest = ScanLibrary(libraryId, root, cancellation, structuredPdf, LibraryCapacity(registered));
-        foreach (var document in pending.Documents)
-            VerifyLibraryBytes(LibraryVersionRoot(document), document, Path.GetFileName(document.Path), cancellation);
+        FileReaders.InParallel(pending.Documents.Count, cancellation, i =>
+            VerifyLibraryBytes(LibraryVersionRoot(pending.Documents[i]), pending.Documents[i], Path.GetFileName(pending.Documents[i].Path), cancellation));
         using var access = OpenLibraryLock("access", cancellation: cancellation);
         ProductPublishCheckpoint?.Invoke("BeforeSeal");
         var library = ChangeLibrary(libraryId, current =>

@@ -171,6 +171,8 @@ internal static class AccessRouteClassifier
         "/api/documents/{resourceId}/visibility", "/api/settings", "/api/settings/preview", "/api/settings/apply", "/api/connect",
         // Bloque 5: borrar una entrada de la memoria del equipo con su historial. Leer es de lector y escribir, de contribuidor.
         "/api/team-memory/entries/{id}/erase",
+        // Bloque 6: uso de espacio y memoria, comprobación y mantenimiento de la biblioteca.
+        "/api/upkeep", "/api/upkeep/start", "/api/upkeep/cancel",
         // F8-W: mantenimiento de la búsqueda web (estado y prueba real del proveedor).
         "/api/web-search", "/api/web-search/test",
         "/api/library/access", "/api/library/read-audiences", "/api/library/tag-sets/define", "/api/library/schema/preview", "/api/library/schema/apply", "/api/connectors", "/api/connectors/{id}", "/api/connectors/{id}/state", "/api/connectors/{id}/documents/access",

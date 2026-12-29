@@ -116,6 +116,11 @@
   form.append(group("web", "Búsqueda web", "Solo se consulta cuando tus documentos no tienen coincidencias o no alcanzan para responder, o cuando la persona lo pide. Los resultados se muestran aparte, con su enlace.",
     webOn.node, webRestrict.node, webLibraries.node, webScopeHelp, webProviderNode, webEndpoint.node, webKey.node, webEngine.node, webAllowed.node, webExcluded.node, webFreshNode, webMax.node, webNotice));
 
+  // Recursos (bloque 6)
+  const vectorMemory = field("vector-memory", "Memoria para la búsqueda por significado (MiB)", s.resources?.vectorMemoryMiB ?? data.effective.vectorMemoryMiB ?? 256, { inputmode: "numeric" },
+    "Por defecto, 256. Con más memoria se lee menos del disco; las respuestas son las mismas. Con 0 no se conserva nada entre preguntas. El uso real se ve en «Uso y mantenimiento».");
+  form.append(group("resources", "Recursos", null, vectorMemory.node));
+
   const previewButton = el("button", { type: "button", text: "Revisar cambios" });
   const save = el("button", { type: "button", text: "Guardar", hidden: true });
   const result = el("div", { class: "settings-changes" });
@@ -136,6 +141,7 @@
       keyEnv: webKey.input.value, engineEnv: webEngine.input.value, allowedDomains: webAllowed.input.value, excludedDomains: webExcluded.input.value,
       freshness: webFresh.value || null, maxResults: num(String(webMax.input.value)),
       allowedLibraries: webRestrict.input.checked ? webLibraries.input.value.split(",").map(id => id.trim()).filter(Boolean) : null };
+    if (origin.resources !== "arranque") { const mib = num(vectorMemory.input.value); doc.resources = { vectorMemoryMiB: mib === null || Number.isInteger(mib) ? mib : -1 }; }
     return doc;
   }
   let reviewed = null;

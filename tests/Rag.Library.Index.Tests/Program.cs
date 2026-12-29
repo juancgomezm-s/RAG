@@ -416,7 +416,7 @@ Check("maintenance-batch-replay", maintained.AddDocumentMaintenanceBatch(Maintai
 Rejects(() => maintained.AddDocumentMaintenanceBatch(MaintainedId, maintainedRoot, 1, Guid.NewGuid(), ["m-0000.md"]),
     "Cambió el mantenimiento", "maintenance-batch-stale-revision");
 var preview = maintained.PreviewLibraryRefresh(MaintainedId);
-var maintainedSync = await maintained.SyncDocumentLibraryAsync(MaintainedId, maintainedRoot, embeddings, maxDocuments: 50000, previewId: preview.Id);
+var maintainedSync = await maintained.SyncDocumentLibraryAsync(MaintainedId, maintainedRoot, embeddings, maxDocuments: 100000, previewId: preview.Id);
 Check("maintenance-batch-publish-hidden", maintainedSync.Outcome == LibrarySyncOutcome.Published
     && maintainedSync.Library.PublishedDocuments == 300 && maintainedSync.Library.AccessibleDocuments == 0,
     $"{maintainedSync.Outcome} {maintainedSync.Library.Blocked} {maintainedSync.Library.PublishedDocuments}");

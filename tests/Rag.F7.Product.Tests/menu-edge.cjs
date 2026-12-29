@@ -37,7 +37,7 @@ const clickText=async (selector,text)=>ev(`(()=>{const b=[...document.querySelec
    check(role+'-primary-'+mobile,same(await labels(),expected));
    check(role+'-ask-current-'+mobile,await ev("document.querySelector('#product-rail [aria-current=page]').getAttribute('href')==='/ask.html'"));
    await go('/admin.html');await until("document.querySelector('#administration-options').children.length>0");
-   check(role+'-management-links-'+mobile,await ev("document.querySelectorAll('#administration-options a').length")===(role==='administrator'?3:0));
+   check(role+'-management-links-'+mobile,await ev("document.querySelectorAll('#administration-options a').length")===(role==='administrator'?4:0));
    check(role+'-no-overflow-'+mobile,await ev("document.documentElement.scrollWidth<=innerWidth"));
    if(role!=='administrator')check(role+'-no-maintenance-'+mobile,await ev("document.querySelector('#administration-maintenance').hidden"));
    else{
@@ -50,7 +50,7 @@ const clickText=async (selector,text)=>ev(`(()=>{const b=[...document.querySelec
      // Tab through the real navigation, then follow its parent with Enter.
      await ev("document.querySelector('#product-rail a[href=\"/ask.html\"]').focus();true");
      let tabbed=false;for(let i=0;i<5;i++){await cdp('Input.dispatchKeyEvent',{type:'keyDown',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});await cdp('Input.dispatchKeyEvent',{type:'keyUp',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});if(await ev("document.activeElement.getAttribute('href')==='/admin.html'")){tabbed=true;break;}}
-     check('keyboard-tab-parent-'+route+'-'+mobile,tabbed);await enter('#product-rail a[href="/admin.html"]');await until("location.pathname==='/admin.html'&&document.querySelectorAll('#administration-options a').length===3");
+     check('keyboard-tab-parent-'+route+'-'+mobile,tabbed);await enter('#product-rail a[href="/admin.html"]');await until("location.pathname==='/admin.html'&&document.querySelectorAll('#administration-options a').length===4");
     }
    }
   }
@@ -58,11 +58,11 @@ const clickText=async (selector,text)=>ev(`(()=>{const b=[...document.querySelec
  // Presentation-only capability combinations; authentication and negative API checks are separate real server tests.
  await cdp('Network.setExtraHTTPHeaders',{headers:{Authorization:'Bearer '+tokens.reader}});
  await cdp('Fetch.enable',{patterns:[{urlPattern:origin+'/api/product',requestStage:'Request'}]});
- for(let mask=0;mask<8;mask++){
-  override={can:{ask:true,documents:false,configure:!!(mask&1),connect:!!(mask&2),advanced:!!(mask&4)},user:{identity:true,name:'Fixture de capacidades'},settings:{}};
+ for(let mask=0;mask<16;mask++){
+  override={can:{ask:true,documents:false,configure:!!(mask&1),connect:!!(mask&2),advanced:!!(mask&4),maintain:!!(mask&8)},user:{identity:true,name:'Fixture de capacidades'},settings:{}};
   await go('/admin.html');await until("document.querySelector('#administration-options').children.length>0");
   const hrefs=await ev("[...document.querySelectorAll('#administration-options a')].map(a=>a.getAttribute('href'))");
-  const expected=['/settings.html','/connect.html','/index.html'].filter((_,i)=>mask&(1<<i));
+  const expected=[['/settings.html',1],['/upkeep.html',8],['/connect.html',2],['/index.html',4]].filter(([,bit])=>mask&bit).map(([href])=>href);
   check('independent-capabilities-'+mask,same(hrefs,expected));
   check('partial-role-has-hub-'+mask,(await labels()).includes('Administración')===(mask!==0));
   if(mask===2||mask===4){await shot('partial-'+mask);check('partial-never-sends-to-settings-'+mask,!hrefs.includes('/settings.html')&&await ev("location.pathname==='/admin.html'"));}

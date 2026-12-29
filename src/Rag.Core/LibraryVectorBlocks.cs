@@ -114,10 +114,18 @@ internal sealed class LibraryVectorBlocks : IDisposable
             catch (Exception ex) when (ex is SqliteException or InvalidOperationException && !readOnly && attempt == 0 && !Busy(ex))
             {
                 // Damaged or from another version: it only holds copies, so it starts again.
-                foreach (var suffix in new[] { "-wal", "-shm", "" })
-                    try { File.Delete(path + suffix); } catch (IOException) { return null; } catch (UnauthorizedAccessException) { return null; }
+                if (!Delete(indexPath)) return null;
             }
             catch (Exception ex) when (ex is SqliteException or InvalidOperationException or IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>Deletes the copy of an index. False when another program has it open.</summary>
+    internal static bool Delete(string indexPath)
+    {
+        if (PathFor(indexPath) is not { } path) return false;
+        foreach (var suffix in new[] { "-wal", "-shm", "" })
+            try { File.Delete(path + suffix); } catch (IOException) { return false; } catch (UnauthorizedAccessException) { return false; }
+        return true;
     }
 
     private static bool Busy(Exception ex) => ex is SqliteException { SqliteErrorCode: raw.SQLITE_BUSY or raw.SQLITE_LOCKED or raw.SQLITE_FULL or raw.SQLITE_CANTOPEN };
@@ -144,15 +152,20 @@ internal sealed class LibraryVectorBlocks : IDisposable
         if (!IsReadOnly)
         {
             // Blocks are read whole: large pages need fewer reads. The size only applies to a new file.
+            // An identifier is never used twice, not even by the file that replaces this one: a search that started before
+            // a copy was built again would take the vectors of another document.
             command.CommandText = """
                 PRAGMA page_size=32768; PRAGMA journal_mode=WAL;
                 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
                 INSERT OR IGNORE INTO meta(key, value) VALUES('format', 'library-vector-blocks/1');
-                CREATE TABLE IF NOT EXISTS blocks(id INTEGER PRIMARY KEY, space_id TEXT NOT NULL, version_id TEXT NOT NULL,
+                CREATE TABLE IF NOT EXISTS blocks(id INTEGER PRIMARY KEY AUTOINCREMENT, space_id TEXT NOT NULL, version_id TEXT NOT NULL,
                     first_seq INTEGER NOT NULL, segments INTEGER NOT NULL, data BLOB NOT NULL);
                 CREATE UNIQUE INDEX IF NOT EXISTS blocks_version ON blocks(space_id, version_id, segments, first_seq);
+                INSERT INTO sqlite_sequence(name, seq) SELECT 'blocks', $first WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name='blocks');
                 """;
+            command.Parameters.AddWithValue("$first", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() * 1024);
             command.ExecuteNonQuery();
+            command.Parameters.Clear();
         }
         command.CommandText = "SELECT value FROM meta WHERE key='format'";
         Wire.Require(command.ExecuteScalar() as string == Format, "Formato de copia de vectores no admitido.");
@@ -217,6 +230,15 @@ internal sealed class LibraryVectorBlocks : IDisposable
             foreach (var value in ids) { id.Value = value; command.ExecuteNonQuery(); }
         }
         transaction.Commit();
+    }
+
+    /// <summary>Removes every block and returns the space to the disk.</summary>
+    internal void Clear()
+    {
+        using var connection = Connect();
+        using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM blocks; VACUUM; PRAGMA wal_checkpoint(TRUNCATE);";
+        command.ExecuteNonQuery();
     }
 
     /// <summary>Reads blocks by identifier without copying them: the span is valid until the next read.</summary>
