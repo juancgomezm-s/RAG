@@ -6,6 +6,12 @@ using Rag.Core;
 using Rag.Web;
 
 var mode=args[0];var root=Path.GetFullPath(args[1]);
+if(mode=="catalog-restart"){CatalogSuite.Restart(root,args[2],args[3]);return;}
+if(mode=="catalog"){await CatalogSuite.Run(root);return;}
+if(mode=="catalog-bench-seed"){CatalogSuite.BenchSeed(root,int.Parse(args[2]));return;}
+if(mode=="catalog-bench-read"){CatalogSuite.BenchRead(root);return;}
+if(mode=="catalog-bench-migrate"){Console.WriteLine(Wire.Encode(CatalogSuite.Migrate(new Workspace(Path.Combine(root,"state")),id:"sample")));return;}
+if(mode=="catalog-mass-upload"){await MassUploadSuite.Run(root,true);return;}
 if(mode=="mass-upload"){await MassUploadSuite.Run(root);return;}
 if(mode=="retirement-batch"){await RetirementBatchSuite.Run(root,Path.GetFullPath(args[2]));return;}
 if(mode=="retirement-batch-child"){RetirementBatchSuite.Child(root);return;}

@@ -151,6 +151,8 @@ public sealed partial class WorkspaceStore
             PortableCodeRecovery.Hydrate(DirectoryPath, state);
             return state;
         }
+        catch (JsonException ex) when (ex.Path?.StartsWith("$.documentCatalog", StringComparison.Ordinal) == true)
+        { throw new InvalidDataException("El catálogo de este espacio lo creó la revisión f8341b0 (document-catalog/1), que esta versión no lee. Se conserva intacto: ábrelo con esa revisión o recupera su respaldo workspace.catalog-before-*.bak.", ex); }
         catch (JsonException ex) { throw new InvalidDataException("Estado JSON inválido; se conserva el archivo para revisión.", ex); }
     }
 

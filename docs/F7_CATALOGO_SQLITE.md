@@ -26,6 +26,16 @@ Con `--rollback true` en ambas se vuelve al manifiesto único en cualquier momen
 
 **Respaldo.** `workspace.json` y `workspace-catalog.sqlite` son un solo estado. El respaldo integrado comprueba ambos y rechaza un paquete con sólo uno, o con el diario de SQLite sin resolver. Si se copia a mano, copiar los dos con el servicio detenido.
 
+**Formato único.** La revisión `f8341b0` publicó en Main otro catálogo (`document-catalog/1`), sustituido por este el 28-12-2026. Los dos usan `documentCatalog` con formas distintas y no se convierten entre sí. Un espacio migrado con aquella revisión se rechaza intacto, con un mensaje que indica cómo recuperarlo: abrirlo con esa revisión o restaurar su `workspace.catalog-before-<revisión>.bak`, que no contiene los cambios posteriores.
+
+## Listado por páginas
+
+`ListDocumentLibraryPage` devuelve lo que puede ver el lector (revocaciones, audiencias, rutas vigentes y prefiltro), hasta 200 por página. `ListDocumentLibraryAdministrationPage` devuelve los publicados por ruta, con filtro, hasta 1.000. Ambas API proceden de `f8341b0` y también funcionan con bibliotecas sin migrar.
+
+```powershell
+rag documents library page --library ID --offset 0 --limit 50 --state DIR
+```
+
 ## Medición (22-12-2026)
 
 Mismo corpus sintético de 5.000 documentos de una línea, 20 visibles, embeddings deterministas de 32 dimensiones, Windows. «Antes» es `55e27eb`.
@@ -40,6 +50,17 @@ Mismo corpus sintético de 5.000 documentos de una línea, 20 visibles, embeddin
 | Pico de memoria del proceso | 639 MiB | 282 MiB |
 
 Son medias de pocas repeticiones en un equipo en uso: valen como orden de magnitud. Publicar una edición sigue costando segundos porque vuelve a leer y verificar toda la carpeta; no depende del manifiesto. No se midió con embeddings reales ni con más de 5.000 documentos.
+
+Comparación del 28-12-2026 con el catálogo de `f8341b0`, mismo corpus de 5.000 documentos y mismo equipo, proceso ya abierto:
+
+| Operación | Manifiesto único | `f8341b0` | Este catálogo |
+| --- | --- | --- | --- |
+| Página de 100 documentos | 287 ms | 184 ms | 2,4 ms |
+| Leer el estado | 207 ms | 286 ms | 3 ms |
+| Cambiar un acceso | 404 ms | 901 ms | 36 ms |
+| Publicar una edición | 13,2 s | 15,7 s | 14,4 s |
+
+En la primera consulta de un proceso nuevo ocurre lo contrario con la memoria. Con 15.000 documentos sintéticos (`catalog-bench-read`), este catálogo tiene un pico de 176 MiB y asigna 257 MiB, porque carga el manifiesto para compartirlo; el manifiesto único, 258 y 335 MiB. `f8341b0` documentó 99 y 98 MiB en Linux, sin repetir aquí. El tiempo, cerca de un segundo, no mejora respecto al manifiesto único.
 
 ## Límites que siguen
 
@@ -57,6 +78,8 @@ Son medias de pocas repeticiones en un equipo en uso: valen como orden de magnit
 
 ## Pruebas
 
+Las pruebas de `f8341b0` se conservan adaptadas a este formato en `Library.Migration`: modos `catalog` (22) y `catalog-mass-upload` (14).
+
 ```powershell
 dotnet build tests/Rag.Library.Catalog.Tests -c Release /p:IncludeBundledOmniIkRuntime=false
 dotnet artifacts/bin/Rag.Library.Catalog.Tests/Release/net10.0/Rag.IntegrationTests.dll suite artifacts/catalogo-nuevo
@@ -65,6 +88,8 @@ dotnet artifacts/bin/Rag.Library.Catalog.Tests/Release/net10.0/Rag.IntegrationTe
 46 controles: 400 cambios al azar comparados con lo releído del disco, identidad de citas en ambos sentidos, revocación entre procesos, cuatro escritores simultáneos, muerte del proceso antes de confirmar y durante la publicación, cancelación, reanudación, respaldo, catálogo ausente o alterado, y migración desde legado con reversión. `seed SALIDA N` y `probe SALIDA` repiten la medición.
 
 Regresión local del 22-12-2026: índice 161, migración 122 y con índice externo 143, publicación durable 75, admisión 55 y de archivos 27, retención 25 y aplicada 52, generaciones 32, 21 y 27, lote 18, MCP 38, referencias portables 21, recuperación portable 34 y de código 29, acceso 23, capacidad 29, memoria 37, fases 27, historia 15, compactación 13, carga masiva 12, F7 23 y 9 de interfaz, Wikipedia 32, XLSX 52, conectores 150, y el recorrido Edge de publicación durable.
+
+Regresión repetida el 28-12-2026 tras integrar Main: mismos recuentos, conectores 152, más los dos modos anteriores. `Manifest.Phases` se omite sola con menos de 2.816 MiB libres: ocurrió una vez con otras suites en paralelo y pasó sus 27 controles al repetirla.
 
 Tres pruebas se actualizaron porque describían un comportamiento ya cambiado: `Library.Index` esperaba podar una versión que hoy se conserva como historia, `Publish.Durable` creaba una biblioteca legada que hoy nace indexada, y `Workspace.Memory` mide a propósito el manifiesto único. `Library.Migration` lote vuelve al manifiesto único para abrirlo con binarios anteriores.
 

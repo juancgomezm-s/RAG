@@ -162,9 +162,9 @@ Rejects("revoked-citation-denied", () => new Workspace(main).ResolveDocumentLibr
 Check("other-process-sees-revocation", await Wait(Spawn("expect-hidden", main, "doc-003.txt")) == 0);
 Check("child-process-restores-access", await Wait(Spawn("access", main, "doc-003.txt", "true")) == 0);
 Check("this-process-sees-the-other-one", (await Search(main, "clave3")).Contains("doc-003.txt"));
-var page = core.DocumentLibraryPage(Id, 5, 3)!; var admin = core.GetDocumentLibraryAdministration(Id)!;
+var page = core.ListDocumentLibraryAdministrationPage(Id, 5, 3)!; var admin = core.GetDocumentLibraryAdministration(Id)!;
 Check("page-equals-administration", page.Total == 12 && Wire.Encode(page.Documents) == Wire.Encode(admin.Documents.OrderBy(d => d.Document.Path, StringComparer.Ordinal).Skip(5).Take(3)));
-Check("page-filters", core.DocumentLibraryPage(Id, 0, 10, "DOC-01")!.Total == 2 && core.DocumentLibraryPage("otra", 0, 10) is null);
+Check("page-filters", core.ListDocumentLibraryAdministrationPage(Id, 0, 10, "DOC-01")!.Total == 2 && core.ListDocumentLibraryAdministrationPage("otra", 0, 10) is null);
 Check("shared-instance-never-changes-in-place", WorkspaceCatalog.SharedInstanceIntact(main, Id));
 
 // ---- 4. Procesos concurrentes.

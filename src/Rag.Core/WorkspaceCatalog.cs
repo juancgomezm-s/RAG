@@ -644,6 +644,7 @@ internal sealed class WorkspaceCatalog
     private sealed class RowDigest
     {
         private readonly ulong[] _sum = new ulong[4];
+        private byte[] _buffer = new byte[4096];
         internal RowDigest() { }
         internal RowDigest(string hex)
         {
@@ -655,7 +656,19 @@ internal sealed class WorkspaceCatalog
         private void Apply(string kind, string key, long order, string json, bool subtract)
         {
             Span<byte> hash = stackalloc byte[32];
-            SHA256.HashData(Encoding.UTF8.GetBytes(string.Create(CultureInfo.InvariantCulture, $"{kind}\n{key.Length}\n{key}\n{order}\n{json}")), hash);
+            // The reused buffer matters when tens of thousands of rows are read.
+            var needed = Encoding.UTF8.GetMaxByteCount(kind.Length + key.Length + json.Length + 40);
+            if (_buffer.Length < needed) _buffer = new byte[Math.Max(needed, _buffer.Length * 2)];
+            var length = Encoding.UTF8.GetBytes(kind, _buffer);
+            _buffer[length++] = (byte)'\n';
+            key.Length.TryFormat(_buffer.AsSpan(length), out var written, default, CultureInfo.InvariantCulture); length += written;
+            _buffer[length++] = (byte)'\n';
+            length += Encoding.UTF8.GetBytes(key, _buffer.AsSpan(length));
+            _buffer[length++] = (byte)'\n';
+            order.TryFormat(_buffer.AsSpan(length), out written, default, CultureInfo.InvariantCulture); length += written;
+            _buffer[length++] = (byte)'\n';
+            length += Encoding.UTF8.GetBytes(json, _buffer.AsSpan(length));
+            SHA256.HashData(_buffer.AsSpan(0, length), hash);
             UInt128 carry = subtract ? 1u : 0u;
             for (var i = 0; i < 4; i++)
             {

@@ -174,6 +174,7 @@ public static partial class Program
                 case "documents library register-indexed":
                 case "documents library migrate-index":
                 case "documents library catalog":
+                case "documents library page":
                 case "documents library migrate-catalog":
                 case "documents library seal-wikipedia":
                     result = RunDocumentLibrary(command, parsed, workspace, createEmbeddingProvider, createGenerationProvider, cancellation);
@@ -1087,6 +1088,7 @@ public static partial class Program
     documents library seal-wikipedia --library ID --manifest PREPARED/wikipedia.json [--state DIR]
     documents library status [--library ID --state DIR]
     documents library list --library ID [--state DIR]
+    documents library page --library ID [--offset N --limit N --state DIR]
     documents library access --library ID --path RUTA --allowed true|false [--state DIR]
     documents library search --library ID --spec JSON --provider JSON [--state DIR]
     documents library answer --library ID --spec JSON --provider JSON --generator JSON [--state DIR]

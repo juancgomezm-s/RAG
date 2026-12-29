@@ -1,7 +1,10 @@
 namespace Rag.Core;
 
 public sealed record LibraryCatalogMigrationResult(string Library, string State, long Revision, long Rows, string Digest);
-public sealed record LibraryDocumentPage(int Offset, int Limit, int Total, int All, List<LibraryAccessDocument> Documents);
+public sealed record DocumentLibraryPage(string LibraryId, string? PublicationId, long AccessRevision, int Total,
+    int Offset, int Limit, List<LibraryDocument> Documents);
+public sealed record DocumentLibraryAdministrationPage(bool Maintained, bool Active, int All, int Total,
+    List<LibraryAccessDocument> Documents);
 
 /// <summary>
 /// Bloque 2: moves an indexed library between the rows of workspace-catalog.sqlite and the single JSON manifest of earlier
@@ -79,10 +82,25 @@ public sealed partial class Workspace
             : new LibraryCatalogMigrationResult(id, "RolledBack", 0, 0, ""));
     }
 
-    /// <summary>One page of the published documents, by path, without copying the rest of the library.</summary>
-    public LibraryDocumentPage? DocumentLibraryPage(string libraryId, int offset, int limit, string? filter = null)
+    /// <summary>One page of what the current reader may see, in publication order: revocations, audiences and prefilter apply.</summary>
+    public DocumentLibraryPage ListDocumentLibraryPage(string libraryId, int offset, int limit)
     {
-        Wire.Require(offset >= 0 && limit is >= 1 and <= 1000, "Página de documentos inválida.");
+        Wire.Require(ValidLibraryId(libraryId) && offset >= 0 && limit is >= 1 and <= 200, "Página de catálogo inválida.");
+        return _store.Read(state =>
+        {
+            var library = RequireLibrary(state, libraryId);
+            var total = 0;
+            var documents = new List<LibraryDocument>(limit);
+            foreach (var step in VisibleLibraryDocuments(library))
+                if (total++ >= offset && documents.Count < limit) documents.Add(step.Document);
+            return new DocumentLibraryPage(libraryId, library.Published?.Manifest.Id, library.AccessRevision, total, offset, limit, documents);
+        });
+    }
+
+    /// <summary>One page of the published documents for administration, by path, without copying the rest of the library.</summary>
+    public DocumentLibraryAdministrationPage? ListDocumentLibraryAdministrationPage(string libraryId, int offset, int limit, string? filter = null)
+    {
+        Wire.Require(ValidLibraryId(libraryId) && offset >= 0 && limit is >= 1 and <= 1000 && (filter?.Length ?? 0) <= 240, "Página administrativa inválida.");
         filter = string.IsNullOrWhiteSpace(filter) ? null : filter.Trim();
         return _store.Read(state =>
         {
@@ -98,7 +116,8 @@ public sealed partial class Workspace
                 return new LibraryAccessDocument(document, exclusion is null, exclusion)
                 { Audiences = library.ReadAudiences?.GetValueOrDefault(document.ResourceId) ?? [] };
             }).ToList();
-            return new LibraryDocumentPage(offset, limit, matching.Count, documents.Count, page);
+            return new DocumentLibraryAdministrationPage(library.Maintenance is not null, library.Maintenance?.Active ?? true,
+                documents.Count, matching.Count, page);
         });
     }
 }

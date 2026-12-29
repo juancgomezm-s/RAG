@@ -10,7 +10,7 @@ using Rag.Web;
 
 static class MassUploadSuite
 {
-    internal static async Task Run(string output)
+    internal static async Task Run(string output, bool migrateCatalog = false)
     {
         if (Directory.Exists(output)) throw new InvalidOperationException("Use a fresh synthetic test directory.");
         Directory.CreateDirectory(output);
@@ -79,6 +79,7 @@ static class MassUploadSuite
             using var firstResponse = await Upload(first, Enumerable.Range(1, 8));
             var firstReceipt = await Parse(firstResponse);
             Check("first-upload-registers-sqlite", core.IsIndexedDocumentLibrary("one") && firstReceipt.GetProperty("uploaded").GetArrayLength() == 8);
+            if (migrateCatalog) Check("catalog-migration-after-first-batch",CatalogSuite.Migrate(core,rollback:true).State=="RolledBack"&&CatalogSuite.Migrate(core).State=="Converted");
             using var replay = await Upload(first, Enumerable.Range(1, 8));
             Check("lost-response-retry-replays-identical-paths", (await Parse(replay)).GetRawText() == firstReceipt.GetRawText());
             using var conflict = await Upload(first, Enumerable.Range(1, 8), "alterado");
@@ -98,6 +99,11 @@ static class MassUploadSuite
                 await Task.Delay(100);
             }
             Check("durable-publication-completed", job.GetProperty("state").GetString() == "Done" && job.GetProperty("completed").GetInt32() == 23);
+            if (migrateCatalog)
+            {
+                var paged=await Read("/api/documents?offset=3&limit=5&filter=doc-");
+                Check("catalog-http-page",paged.GetProperty("page").GetProperty("total").GetInt32()==13 && paged.GetProperty("published").GetArrayLength()==5);
+            }
             var fresh = new Workspace(Path.Combine(output, "state"));
             Check("reopen-preserves-complete-library", fresh.IsIndexedDocumentLibrary("one") && fresh.GetDocumentLibraryStatus("one").AccessibleDocuments == 23);
             var hit = fresh.SearchDocumentLibraryLexical("one", new("MASIVO13", DocumentHybridMode.Lexical)).Search!.Hits.Single();

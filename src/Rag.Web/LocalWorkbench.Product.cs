@@ -158,7 +158,7 @@ internal sealed partial class LocalWorkbench
         if (!ProductManageable)
             return new { manageable = false, limits, notice = "Esta instalación no administra una carpeta de documentos." };
         // F7-H6: an indexed library can list tens of thousands of documents, so the screen pages and filters them.
-        var selected = _workspace.DocumentLibraryPage(_library!, offset, limit, filter);
+        var selected = _workspace.ListDocumentLibraryAdministrationPage(_library!, offset, limit, filter);
         var published = selected?.Documents.Select(d => new
         {
             resourceId = d.Document.ResourceId, path = d.Document.Path, bytes = d.Document.Bytes,
@@ -167,7 +167,6 @@ internal sealed partial class LocalWorkbench
         var page = new { offset, limit, total = selected?.Total ?? 0, all = selected?.All ?? 0, filter };
         // Moving between pages does not look at the folder again: reading and hashing its files is what made it slow.
         if (listOnly) return new { manageable = true, published = published ?? [], page };
-        var maintenance = _workspace.DocumentMaintenance(_library!, _librarySource);
         string? problem = null;
         List<string> inFolder = [];
         try { inFolder = _workspace.PreviewDocumentSource(_library!, _librarySource, token, indexedWhenNew: true).Select(d => d.Path).ToList(); }
@@ -176,8 +175,8 @@ internal sealed partial class LocalWorkbench
         return new
         {
             manageable = true, limits,
-            registered = maintenance.Maintenance is not null,
-            active = maintenance.Maintenance?.Active ?? true,
+            registered = selected?.Maintained ?? false,
+            active = selected?.Active ?? true,
             published = published ?? [],
             page,
             publishing = PublishJobView(),

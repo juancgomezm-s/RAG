@@ -38,6 +38,9 @@ public static partial class Program
                 args.Allow("state", "library", "preview-id", "confirm", "rollback");
                 return workspace.ApplyDocumentLibraryCatalog(library, args.Required("preview-id"), args.Boolean("confirm", false),
                     args.Boolean("rollback", false), cancellation);
+            case "documents library page":
+                args.Allow("state", "library", "offset", "limit");
+                return workspace.ListDocumentLibraryPage(library, args.Integer("offset", 0), args.Integer("limit", 50));
             case "documents library list":
                 args.Allow("state", "library");
                 return workspace.DocumentLibraryDocuments(library);
