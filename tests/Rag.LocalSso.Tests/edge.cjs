@@ -20,7 +20,7 @@ const ev=async expression=>{const r=await send('Runtime.evaluate',{expression,aw
  let loaded=false;for(let i=0;i<120;i++){loaded=await ev("!!document.querySelector('#product-rail nav a')");if(loaded)break;await wait(100);}
  check('normal-Edge-Preguntar-loaded-without-credential-entry',loaded);
  check('Windows-SID-identical',await ev(`fetch('/api/identity').then(async r=>r.ok&&(await r.json()).sid===${JSON.stringify(sid)})`));sid='';
- check('three-admin-destinations',await ev("document.querySelectorAll('#product-rail nav a').length===3"));
+ check('admin-destinations',await ev("[...document.querySelectorAll('#product-rail nav a')].map(a=>a.textContent.trim()).join()==='Preguntar,Documentos,Memoria del equipo,Administración'"));
  const shot=await send('Page.captureScreenshot',{format:'png'});fs.writeFileSync(path.join(out,'Preguntar.png'),Buffer.from(shot.data,'base64'));
  write('result.json',{passed:checks.length,browserVersion:(await send('Browser.getVersion')).product,authAllowlistFlag:false,credentialEntry:false,defaultPolicyUnchanged:true,statuses});
 }catch(e){write('failure.json',{message:e.message,statuses});process.exitCode=1;}finally{if(ws){try{await send('Browser.close');}catch{}ws.close();}if(child&&!child.killed){try{child.kill();}catch{}}write('closed.json',{closeRequested:true});}})();

@@ -943,6 +943,32 @@ public sealed class RepositorySourceCatalog
         return snapshot;
     }
 
+    /// <summary>
+    /// One file of the published copy of a repository, checked against its manifest without reading the rest of the tree.
+    /// Null when the repository has no copy in use; without bytes when the copy does not have that file.
+    /// </summary>
+    public (string Commit, byte[]? Bytes)? ReadCurrentFile(string id, string path)
+    {
+        using var held = AcquireKnownSourceLock(id);
+        var configuration = Configuration(id);
+        if (!configuration.Registration.Active) return null;
+        var snapshot = CurrentSnapshot(ReadState(id, configuration.Registration, configuration.Number), configuration.Number);
+        if (snapshot is null || !IsSnapshotBoundTo(snapshot, configuration.Registration, configuration.Number)) return null;
+        // The copy of a subfolder names its files from there; who works on the repository names them from its root.
+        var folder = configuration.Registration.Source.Subfolder is { Length: > 0 } subfolder ? subfolder.Trim('/') + "/" : null;
+        var inside = folder is not null && path.StartsWith(folder, StringComparison.OrdinalIgnoreCase) ? path[folder.Length..] : null;
+        var stamp = snapshot.Files.FirstOrDefault(x => string.Equals(x.Path, path, StringComparison.OrdinalIgnoreCase))
+            ?? (inside is null ? null : snapshot.Files.FirstOrDefault(x => string.Equals(x.Path, inside, StringComparison.OrdinalIgnoreCase)));
+        if (stamp is null) return (snapshot.Commit, null);
+        var file = Path.Combine(Tree(id, snapshot), stamp.Path.Replace('/', Path.DirectorySeparatorChar));
+        Paths.NoLinks(Path.GetDirectoryName(file)!);
+        var info = new FileInfo(file);
+        Wire.Require(info.Exists && !info.Attributes.HasFlag(FileAttributes.ReparsePoint) && info.Length == stamp.Bytes, "Falta un archivo del árbol fijado.");
+        var bytes = File.ReadAllBytes(file);
+        Wire.Require(Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)) == stamp.Sha256, "Un archivo del árbol fijado cambió.");
+        return (snapshot.Commit, bytes);
+    }
+
     public string SnapshotRoot(string id, string snapshotId)
     {
         var snapshot = Open(id, snapshotId);

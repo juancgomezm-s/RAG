@@ -56,6 +56,8 @@ internal sealed partial class CodeWorkbench
     private const string StructureKind = "abl.structure.v1", StructureMapKind = "abl.structure-map.v1";
     private const string ContractKind = "abl.contract.v1", ContractMapKind = "abl.contract-map.v1";
     private readonly string? _root;
+    /// <summary>Carpeta de código fija de la instalación (--code-root), si la hay.</summary>
+    internal string? Root => _root;
     private readonly WorkspaceStore? _store;
     private readonly Workspace? _workspace;
     private readonly AnalysisProfile? _configuredProfile;

@@ -162,7 +162,9 @@ internal static class AccessRouteClassifier
         // F5 UX-H5/H6: preguntar a un agente o experiencia publicados es lectura; el servidor aplica permisos y audiencias de la biblioteca.
         "/api/agents/{id}/ask", "/api/experiences/{id}/ask",
         // F7-H1/H4: la consulta de producto y el MCP por HTTP son lectura; el servidor aplica rol y audiencias.
-        "/api/ask", "/mcp", "/api/loyalty-period/read"
+        "/api/ask", "/mcp", "/api/loyalty-period/read",
+        // Lo que el equipo sabe de una respuesta: lleva la pregunta en el cuerpo y no cambia nada.
+        "/api/team-memory/relevant"
     ];
     // Cambios de permisos, fuentes, configuración, respaldo, auditoría o catálogos publicados.
     private static readonly string[] AdministratorPatterns =

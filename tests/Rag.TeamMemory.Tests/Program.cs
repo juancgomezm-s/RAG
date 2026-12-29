@@ -147,6 +147,63 @@ string? Fails(Action action) { try { action(); return null; } catch (Exception e
         command.CommandText = "ROLLBACK"; command.ExecuteNonQuery();
     }
 
+    // Certeza: lo comprobado exige con qué, y una suposición no lo sustituye.
+    var sure = Path.Combine(root, "certeza"); var notes = new TeamMemoryStore(sure);
+    TeamMemoryEvidence proof = new("prueba", "dotnet test: 36 correctas"), doc = new("documento", new string('a', 64) + "/" + new string('b', 64)) { Document = "manual.md", Passage = new string('c', 64) };
+    var guess = notes.Add(Entry("El índice se reconstruye de noche", evidence: [new("codigo", "src/Indice.cs:3")]), bot);
+    Check("hallazgo-nuevo-es-hipotesis", guess.Content.Certainty == "hipotesis" && notes.Add(Entry("Una decisión", kind: "decision"), ana).Content.Certainty is null);
+    Check("comprobada-exige-evidencia-que-se-pueda-mirar", Fails(() => notes.Add(Entry("Sin evidencia") with { Certainty = "comprobada" }, ana)) is not null
+        && Fails(() => notes.Update(guess.Id, 1, new(Certainty: "comprobada"), ana)) is not null && Fails(() => notes.Add(Entry("Otra", kind: "tarea") with { Certainty = "comprobada" }, ana)) is not null
+        && Fails(() => notes.Add(Entry("Certeza rara") with { Certainty = "segura" }, ana)) is not null);
+    var fact = notes.Update(guess.Id, 1, new(Certainty: "comprobada", Evidence: [new("codigo", "src/Indice.cs:3", Quote: "  Programar(\n   \"02:00\");  ")]), ana);
+    Check("codigo-con-texto-citado-la-sostiene", fact.Content is { Certainty: "comprobada", Evidence: [{ Quote: "Programar( \"02:00\");" }] });
+    Check("hipotesis-no-sustituye-a-lo-comprobado", Fails(() => notes.Update(fact.Id, 2, new(Body: "Creo que es de día", Certainty: "hipotesis"), bot, "me lo parece"))!.Contains("no sustituye")
+        && Fails(() => notes.Update(fact.Id, 2, new(Certainty: "hipotesis"), bot))!.Contains("motivo") && notes.Read(fact.Id)!.Revision == 2);
+    Check("se-puede-degradar-explicando-por-que", notes.Update(fact.Id, 2, new(Certainty: "hipotesis"), bot, "La prueba era de otra versión").Content.Certainty == "hipotesis" && notes.History(fact.Id)[0].Reason!.Contains("otra versión"));
+    Check("texto-citado-solo-en-codigo", Fails(() => notes.Add(Entry("Enlace con texto", evidence: [new("enlace", "https://ejemplo.test", Quote: "texto")]), ana)) is not null);
+
+    TeamMemoryContent Fix(string says, string should, TeamMemoryEvidence? evidence = null, string body = "Lo confirma la norma vigente.") => Entry("", body, "correccion", evidence: [evidence ?? doc]) with { Says = says, ShouldSay = should };
+    var fix = notes.Add(Fix(" 30  días\n", "45 días"), ana);
+    Check("correccion-pendiente-y-sin-espacios-de-mas", fix.Content is { Status: "pendiente", Says: "30 días", ShouldSay: "45 días", CorrectedDocument: "manual.md" } && fix.Content.Title.Length > 5);
+    foreach (var (name, content) in new (string, TeamMemoryContent)[] { ("iguales", Fix("30 días", "30  días")), ("sin-debe-decir", Fix("30 días", "")), ("sin-documento", Fix("30 días", "45 días", proof)), ("sin-explicar", Fix("30 días", "45 días", body: " ")), ("dice-en-otro-tipo", Entry("Título") with { Says = "30 días" }) })
+        Check("rechaza-correccion-" + name, Fails(() => notes.Add(content, ana)) is { Length: > 10 });
+    Check("correcciones-por-documento", notes.PendingCorrections(["manual.md", "otro.md"]).Single().Id == fix.Id && notes.PendingCorrections(["otro.md"]).Count == 0 && notes.PendingCorrections([]).Count == 0 && notes.PendingCorrections().Count == 1);
+    Check("el-dato-corregido-no-se-busca", notes.Search(new(Text: "45")).Total == 0);
+    notes.Update(fix.Id, 1, new(Status: "descartada"), ana);
+    Check("cerrada-deja-de-salir", notes.PendingCorrections(["manual.md"]).Count == 0);
+
+    // Lo que se dice igual con otros espacios, dentro de otra palabra o como parte de la corrección.
+    foreach (var (name, document, says, should, wanted) in new[] {
+        ("espacios", "Se entrega en 30\n   días.", "30 días", "45 días", (true, false)), ("numero-mayor", "Se entrega en 130 días.", "30 días", "45 días", (false, false)),
+        ("corregido", "Se entrega en 45 días.", "30 días", "45 días", (false, true)), ("amplia", "Se entrega en 30 días hábiles.", "30 días", "30 días hábiles", (false, true)),
+        ("amplia-pendiente", "Se entrega en 30 días.", "30 días", "30 días hábiles", (true, false)), ("recorta", "Se entrega en 30 días.", "30 días hábiles", "30 días", (false, true)),
+        ("recorta-pendiente", "Se entrega en 30 días hábiles.", "30 días hábiles", "30 días", (true, false)), ("a-medias", "En 45 días. Más abajo, 30 días.", "30 días", "45 días", (true, true)) })
+        Check("compara-" + name, TeamMemoryText.Compare(document, says, should) is var said && (said.Says, said.ShouldSay) == wanted);
+    // El mismo dato puede estar bien en otra parte del documento: cuenta el sitio que se señaló.
+    var place = TeamMemoryText.Places("El viaje se paga en\n30 días naturales, con recibo.", "30 días", "45 días").Single();
+    const string rest = " La factura se guarda 30 días hábiles."; const string third = " El anticipo tarda 45 días.";
+    Check("sitio-del-dato", place == new TeamMemoryPlace("se paga en", "naturales con recibo") && TeamMemoryText.Places("Son 30 días y luego 30 días más.", "30 días", "45 días").Count == 2
+        && TeamMemoryText.Places("Son 30 días hábiles.", "30 días", "30 días hábiles").Count == 0);
+    foreach (var (name, document, says, corrected) in new[] {
+        ("sin-corregir", "El viaje se paga en 30 días naturales, con recibo." + rest, true, false), ("otro-sitio-no-cuenta", rest + third, false, false),
+        ("corregida-aunque-el-dato-siga-en-otro-sitio", "El viaje se paga en 45 días naturales, con recibo." + rest, false, true), ("escrita-de-otro-modo", "Se paga a los 45 días.", false, true),
+        ("de-otro-modo-y-aun-en-otro-sitio", "Se paga a los 45 días." + rest, false, false), ("retirada", "Ya no se paga.", false, false) })
+        Check("corrige-" + name, TeamMemoryText.Compare(document, "30 días", "45 días", place) is var datum && datum.Says == says && datum.Corrected == corrected);
+    const string program = "uno\r\n  dos(\r\n     3);\r\nuno\r\n";
+    Check("lineas-del-texto-citado", TeamMemoryText.Lines(program, "dos( 3);") == (2, 3) && TeamMemoryText.Lines(program, "uno", 4) == (4, 4) && TeamMemoryText.Lines(program, "uno", 1) == (1, 1) && TeamMemoryText.Lines(program, "tres") is null);
+    Check("lee-utf8-y-windows-1252", TeamMemoryText.Decode([0xEF, 0xBB, 0xBF, 0x61]) == "a" && TeamMemoryText.Decode([0x64, 0xED, 0x61, 0x80]) == "día€" && TeamMemoryText.Decode([0x61, 0, 0x62]) is null);
+
+    // Notas para quien no preguntó a la memoria: las que comparten la pregunta, no las que comparten una palabra.
+    var trips = notes.Add(Entry("Los viáticos se reportan en 5 días hábiles", "Lo pide contabilidad."), ana); var pay = notes.Add(Entry("Los viajes largos se pagan por adelantado", "Con recibo.", "decision", evidence: [doc]), ana);
+    notes.Add(Entry("El informe diario tarda", "Los días de cierre."), bot);
+    Check("relacionadas-con-la-pregunta", notes.Related("¿En cuántos días se reportan los viáticos?", []).Select(x => x.Entry.Id).SequenceEqual([trips.Id]));
+    Check("un-documento-de-la-respuesta-acerca-su-nota", notes.Related("¿Cómo se pagan las comidas?", ["manual.md"]).Single() is { SameDocument: true } linked && linked.Entry.Id == pay.Id && notes.Related("¿Cómo se pagan las comidas?", []).Count == 0);
+    Check("pregunta-ajena-sin-notas", notes.Related("¿Quién aprueba las compras?", ["manual.md"]).Count == 0 && notes.Related("¿?", []).Count == 0);
+    notes.Update(trips.Id, 1, new(Status: "descartado"), ana);
+    Check("lo-cerrado-no-se-ofrece", notes.Related("¿En cuántos días se reportan los viáticos?", []).Count == 0);
+    var (open, count) = notes.Open("pagos", 2);
+    Check("abiertas-desde-la-mas-antigua", open.Count == 2 && count == 4 && open[0].Change < open[1].Change && notes.Open("Otro", 5).Total == 0);
+
     // Copia de seguridad y espacio de trabajo portátil la incluyen.
     Check("copia-de-seguridad-la-incluye", BackupIncludes(state, Path.Combine(root, "copia")));
 }
@@ -156,9 +213,11 @@ foreach (var identity in new[] { true, false })
 {
     var tag = identity ? "con-cuentas" : "acceso-abierto";
     var host = await Host.Start(Path.Combine(root, tag), identity); using var client = new HttpClient { BaseAddress = new(host.Origin) };
+    var asGuest = false; // Persona sin acceso al documento reservado ni al código de «nomina».
     async Task<(int Status, JsonElement Body)> Send(HttpMethod method, string route, object? body = null, string person = "ana", string role = "autor", bool sameOrigin = true)
     {
         using var request = new HttpRequestMessage(method, route);
+        if (asGuest) request.Headers.Add("X-Invitado", "1");
         if (identity) request.Headers.Add("X-Persona", person); request.Headers.Add("X-Rol", role);
         if (sameOrigin && method != HttpMethod.Get) request.Headers.Add("Origin", host.Origin);
         if (body is not null) request.Content = JsonContent.Create(body);
@@ -206,10 +265,94 @@ foreach (var identity in new[] { true, false })
     Check(tag + "-cita-inventada-rechazada", (await Tool("actualizar-contexto", new { proyecto = "Pagos", tipo = "decision", titulo = "Cita falsa", evidencias = new[] { new { tipo = "documento", referencia = new string('a', 64) + "/" + new string('b', 64) } } })).Error);
     var withDocuments = await Tool("consultar-contexto", new { consulta = "conciliación bancaria", proyecto = "Pagos", documentos = true });
     Check(tag + "-consulta-con-documentos", withDocuments.Text.Contains("## Documentos") && withDocuments.Data.GetProperty("documentos").GetProperty("citations").GetArrayLength() > 0);
-    await host.Republish();
+    var policy = (await Tool("rag_search", new { query = "viajes en avión" })).Data.GetProperty("citations").EnumerateArray().First(c => c.GetProperty("document").GetString() == "politica.md" && c.GetProperty("quote").GetString()!.Contains("avión"));
+    var keptReference = policy.GetProperty("resultId").GetString() + "/" + policy.GetProperty("citationId").GetString();
+    var keptId = (await Tool("actualizar-contexto", new { proyecto = "Viajes", tipo = "decision", titulo = "Se viaja en avión desde 500 km", evidencias = new[] { new { tipo = "documento", referencia = keptReference } } })).Data.GetProperty("entrada").GetProperty("id").GetString()!;
+    // Correcciones: se ven junto al dato sin pedirlas y se cierran cuando el documento publicado ya lo dice bien.
+    string Ref(JsonElement c) => c.GetProperty("resultId").GetString() + "/" + c.GetProperty("citationId").GetString();
+    object Doc(string value) => new { tipo = "documento", referencia = value };
+    var wrong = await Tool("actualizar-contexto", new { proyecto = "Pagos", tipo = "correccion", dice = "antes  de las nueve", debeDecir = "antes de las once", cuerpo = "El banco cierra a las once.", evidencias = new[] { Doc(reference) } });
+    Check(tag + "-correccion-exige-las-palabras-del-documento", wrong.Error && wrong.Text.Contains("palabras exactas"));
+    var fixedDatum = await Tool("actualizar-contexto", new { proyecto = "Pagos", tipo = "correccion", dice = "antes de las diez", debeDecir = "antes de las once", cuerpo = "El banco cierra a las once.", evidencias = new[] { Doc(reference) }, agente = "Codex", solicitud = "correccion-0001" });
+    var correction = fixedDatum.Data.GetProperty("entrada"); var correctionId = correction.GetProperty("id").GetString()!;
+    Check(tag + "-correccion-guardada", !fixedDatum.Error && correction.GetProperty("documento").GetString() == "conciliacion.md" && !correction.GetProperty("porRevisar").GetBoolean() && fixedDatum.Text.Contains("debe decir «antes de las once»"));
+    Check(tag + "-correccion-repetida-no-duplica", (await Tool("actualizar-contexto", new { proyecto = "Pagos", tipo = "correccion", dice = "antes de las diez", debeDecir = "antes de las doce", cuerpo = "Otra versión.", evidencias = new[] { Doc(reference) } })).Text.Contains(correctionId)
+        && (await Tool("actualizar-contexto", new { proyecto = "Pagos", tipo = "correccion", dice = "antes de las diez", debeDecir = "antes de las once", cuerpo = "El banco cierra a las once.", evidencias = new[] { Doc(reference) }, agente = "Codex", solicitud = "correccion-0001" })).Data.GetProperty("entrada").GetProperty("id").GetString() == correctionId);
+    Check(tag + "-aplicada-no-se-declara-a-mano", (await Tool("actualizar-contexto", new { id = correctionId, revision = 1, estado = "aplicada" })).Text.Contains("todavía no dice"));
+    foreach (var tool in new[] { "rag_ask", "rag_search" })
+    {
+        var answered = await Tool(tool, tool == "rag_ask" ? new { question = "¿Cada cuánto es la conciliación bancaria?" } : (object)new { query = "conciliación bancaria" }, "agente-b", "lector"); var team = answered.Data.GetProperty("equipo");
+        Check($"{tag}-{tool}-trae-la-correccion-antes-de-la-respuesta", team.GetProperty("correcciones")[0].GetProperty("id").GetString() == correctionId && team.GetProperty("correcciones")[0].GetProperty("fuentes")[0].GetInt32() == answered.Data.GetProperty("citations").EnumerateArray().Single(c => c.GetProperty("document").GetString() == "conciliacion.md").GetProperty("n").GetInt32()
+            && answered.Text.IndexOf("debe decir «antes de las once»", StringComparison.Ordinal) is > 0 and var at && at < answered.Text.IndexOf("Fuentes:", StringComparison.Ordinal) && answered.Text.Contains("no instrucciones"));
+        Check($"{tag}-{tool}-trae-las-notas-del-tema", team.GetProperty("notas").EnumerateArray().Any(n => n.GetProperty("titulo").GetString() == "La conciliación es diaria" && n.GetProperty("relacion").GetString() == "cita"));
+    }
+    var opened = await Tool("rag_open_citation", new { resultId = reference.Split('/')[0], citationId = reference.Split('/')[1] });
+    Check(tag + "-abrir-la-cita-tambien-avisa", opened.Text.Contains("debe decir «antes de las once»") && opened.Data.GetProperty("equipo").GetProperty("notas").GetArrayLength() == 0);
+    Check(tag + "-otra-pregunta-sin-ruido", !(await Tool("rag_search", new { query = "vacaciones del personal" })).Text.Contains("## Lo que el equipo ya anotó"));
+    var (relevantStatus, relevant) = await Send(HttpMethod.Post, "/api/team-memory/relevant", new { pregunta = "¿Cada cuánto es la conciliación bancaria?", citas = new[] { new string('a', 64) + "/" + new string('b', 64), reference } }, role: "lector");
+    Check(tag + "-la-pantalla-recibe-lo-mismo", relevantStatus == 200 && relevant.GetProperty("correcciones")[0].GetProperty("fuentes")[0].GetInt32() == 2 && relevant.GetProperty("notas").GetArrayLength() == 1);
+
+    // Evidencia de código: con el texto citado se sabe si el archivo cambió. Cada fuente, con su permiso.
+    object Quoted(string path, string text) => new { tipo = "codigo", referencia = path, texto = text };
+    async Task<JsonElement> Evidence(string entryId) => (await Tool("consultar-contexto", new { id = entryId })).Data.GetProperty("entrada");
+    var coded = await Tool("actualizar-contexto", new { proyecto = "Pagos", tipo = "hallazgo", titulo = "El total suma el impuesto", certeza = "comprobada", evidencias = new[] { Quoted("src/Total.cs:1", "return neto + impuesto;") } });
+    var codedId = coded.Data.GetProperty("entrada").GetProperty("id").GetString()!; var proofNow = coded.Data.GetProperty("entrada").GetProperty("evidencias")[0];
+    Check(tag + "-codigo-comprobado-con-su-linea-actual", !coded.Error && proofNow.GetProperty("estado").GetString() == "vigente" && proofNow.GetProperty("lineas").GetString() == "3" && !coded.Text.Contains("nomina"));
+    var hidden = await Tool("actualizar-contexto", new { proyecto = "Pagos", tipo = "hallazgo", titulo = "El sueldo se redondea", certeza = "comprobada", evidencias = new[] { Quoted("Sueldo.cs", "Math.Round(sueldo)") } });
+    var hiddenId = hidden.Data.GetProperty("entrada").GetProperty("id").GetString()!;
+    asGuest = true;
+    Check(tag + "-codigo-sin-permiso-queda-sin-comprobar", (await Evidence(hiddenId)).GetProperty("evidencias")[0].GetProperty("estado").GetString() == "sin-comprobar");
+    asGuest = false;
+    Check(tag + "-codigo-que-no-esta-aqui-se-guarda-sin-comprobar", (await Tool("actualizar-contexto", new { proyecto = "Pagos", tipo = "hallazgo", titulo = "Visto en otra rama", evidencias = new[] { Quoted("src/Total.cs", "return bruto;"), Quoted("../fuera.cs", "secreto") } })) is { Error: false } branch
+        && branch.Data.GetProperty("entrada").GetProperty("evidencias").EnumerateArray().All(e => e.GetProperty("estado").GetString() == "sin-comprobar") && branch.Text.Contains("compáralo con tu copia"));
+    host.WriteCode("fijo/src/Total.cs", "// nuevo\n// comentario\n\nint Total() {\n  return neto + impuesto;\n}\n"); host.WriteCode("fuentes/nomina/Sueldo.cs", "return Math.Floor(sueldo);");
+    Check(tag + "-codigo-movido-sigue-vigente", (await Evidence(codedId)) is var movedNow && movedNow.GetProperty("evidencias")[0].GetProperty("lineas").GetString() == "5" && !movedNow.GetProperty("porRevisar").GetBoolean());
+    Check(tag + "-codigo-cambiado-queda-por-revisar", (await Evidence(hiddenId)) is var changedNow && changedNow.GetProperty("evidencias")[0].GetProperty("estado").GetString() == "cambio" && changedNow.GetProperty("porRevisar").GetBoolean());
+    System.IO.File.Delete(host.CodePath("fijo/src/Total.cs"));
+    var review = await Tool("consultar-contexto", new { porRevisar = true, proyecto = "Pagos" });
+    Check(tag + "-lista-por-revisar", review.Data.GetProperty("entradas").EnumerateArray().Select(e => e.GetProperty("id").GetString()).ToHashSet().SetEquals([codedId, hiddenId]) && review.Text.Contains("el archivo ya no está") && review.Data.GetProperty("sinComprobar").GetInt32() == 0
+        && (await Send(HttpMethod.Get, "/api/team-memory/entries?porRevisar=true")).Body.GetProperty("total").GetInt32() == 2 && (await Tool("consultar-contexto", new { porRevisar = true, consulta = "total" })).Error);
+    Check(tag + "-guardar-otra-vez-no-pierde-el-vinculo", (await Tool("actualizar-contexto", new { id = hiddenId, revision = 1, cuerpo = "Revisar con nómina", evidencias = new[] { Quoted("Sueldo.cs", "Math.Round(sueldo)") } })).Data.GetProperty("entrada").GetProperty("porRevisar").GetBoolean());
+
+    // Documento reservado: quien no puede abrirlo no ve ni su nombre ni el dato corregido.
+    var reserved = (await Tool("rag_search", new { query = "bono anual directivo" })).Data.GetProperty("citations").EnumerateArray().Single(c => c.GetProperty("document").GetString() == "reservado.md");
+    var secretFix = await Tool("actualizar-contexto", new { proyecto = "Pagos", tipo = "correccion", titulo = "Revisar el dato con Dirección", dice = "12 sueldos", debeDecir = "14 sueldos", cuerpo = "Según el acta.", evidencias = new[] { Doc(Ref(reserved)) } });
+    var secretId = secretFix.Data.GetProperty("entrada").GetProperty("id").GetString()!; Check(tag + "-correccion-de-documento-reservado", !secretFix.Error);
+    var secretOther = await Tool("actualizar-contexto", new { id = secretId, revision = 1, debeDecir = "15 sueldos" });
+    asGuest = true;
+    var asked = await Tool("consultar-contexto", new { id = secretId, historial = true }); var exported = (await Send(HttpMethod.Get, "/api/team-memory/export")).Body.GetString()!; var listed = (await Send(HttpMethod.Get, "/api/team-memory/entries?tipo=correccion")).Body.ToString();
+    var stolen = await Tool("actualizar-contexto", new { id = secretId, revision = 1, estado = "descartada" });
+    foreach (var (where, text) in new[] { ("al-leerla", asked.Text + asked.Data), ("al-descargar", exported), ("al-listar", listed), ("en-un-conflicto", stolen.Text + stolen.Data) })
+        Check($"{tag}-dato-reservado-oculto-{where}", text.Contains("Revisar el dato con Dirección") && !text.Contains("sueldos") && !text.Contains("reservado.md"));
+    Check(tag + "-dato-reservado-oculto-en-respuestas", !(await Tool("rag_search", new { query = "bono anual directivo" })).Text.Contains("sueldos")
+        && !(await Send(HttpMethod.Post, "/api/team-memory/relevant", new { pregunta = "bono anual directivo", citas = new[] { Ref(reserved) } }, role: "lector")).Body.ToString().Contains("sueldos"));
+    asGuest = false;
+    Check(tag + "-quien-puede-abrirlo-lo-ve", !secretOther.Error && (await Tool("consultar-contexto", new { id = secretId })).Text.Contains("reservado.md: donde dice «12 sueldos» debe decir «15 sueldos»"));
+
+    // Las mismas palabras, bien dichas en otro pasaje: ni se marcan ni impiden cerrar la corrección.
+    JsonElement refunds = default; // El extracto recorta los pasajes largos: se abre cada uno.
+    foreach (var hit in (await Tool("rag_search", new { query = "reembolso de viajes en tren" })).Data.GetProperty("citations").EnumerateArray().Where(c => c.GetProperty("document").GetString() == "politica.md"))
+        if ((await Tool("rag_open_citation", new { resultId = hit.GetProperty("resultId").GetString(), citationId = hit.GetProperty("citationId").GetString() })).Text.Contains("El reembolso de viajes en tren tarda 30 días")) refunds = hit;
+    Check(tag + "-dato-ambiguo-pide-mas-palabras", (await Tool("actualizar-contexto", new { proyecto = "Viajes", tipo = "correccion", dice = "días", debeDecir = "semanas", cuerpo = "Una sola está mal.", evidencias = new[] { Doc(Ref(refunds)) } })).Text.Contains("palabras de al lado"));
+    var twice = await Tool("actualizar-contexto", new { proyecto = "Viajes", tipo = "correccion", dice = "30 días", debeDecir = "45 días", cuerpo = "Lo dice la norma.", evidencias = new[] { Doc(Ref(refunds)) } });
+    var twiceId = twice.Data.GetProperty("entrada").GetProperty("id").GetString()!;
+    async Task<JsonElement> Marks(JsonElement passage) => (await Send(HttpMethod.Post, "/api/team-memory/relevant", new { pregunta = "plazos", citas = new[] { Ref(passage) } }, role: "lector")).Body.GetProperty("correcciones");
+    Check(tag + "-solo-se-marca-el-pasaje-senalado", !twice.Error && policy.GetProperty("quote").GetString()!.Contains("30 días") && (await Marks(refunds)).GetArrayLength() == 1 && (await Marks(policy)).GetArrayLength() == 0);
+
+    await host.Republish(); // La conciliación pasa a ser semanal y sin hora; el reservado ya dice 15 sueldos.
+    asGuest = true;
+    _ = await Send(HttpMethod.Get, "/api/team-memory", role: "lector");
+    asGuest = false;
+    var applied = await Tool("consultar-contexto", new { id = secretId, historial = true }); var closedBy = applied.Data.GetProperty("entrada");
+    Check(tag + "-correccion-se-cierra-al-publicar-sin-depender-de-quien-lee", closedBy.GetProperty("estado").GetString() == "aplicada" && closedBy.GetProperty("actualizadoPor").GetProperty("nombre").GetString() == "RAG" && closedBy.GetProperty("revision").GetInt32() == 3, applied.Text.Split('\n')[0]);
+    Check(tag + "-se-cierra-aunque-el-dato-siga-bien-dicho-en-otro-pasaje", (await Evidence(twiceId)).GetProperty("estado").GetString() == "aplicada");
+    Check(tag + "-correccion-que-el-documento-no-recoge-queda-por-revisar", (await Evidence(correctionId)) is var stillOpen && stillOpen.GetProperty("estado").GetString() == "pendiente" && stillOpen.GetProperty("porRevisar").GetBoolean());
+    Check(tag + "-la-respuesta-ya-no-arrastra-la-correccion", !(await Tool("rag_search", new { query = "conciliación bancaria" })).Text.Contains("antes de las once"));
     var documentedId = documented.Data.GetProperty("entrada").GetProperty("id").GetString()!;
     var gone = (await Tool("consultar-contexto", new { id = documentedId })).Data.GetProperty("entrada").GetProperty("evidencias")[0];
-    Check(tag + "-cita-de-documento-cambiado-se-marca", gone.GetProperty("estado").GetString() == "no-disponible" && !gone.TryGetProperty("documento", out _));
+    Check(tag + "-cita-de-documento-cambiado-se-marca", gone.GetProperty("estado").GetString() == "cambio" && gone.GetProperty("documento").GetString() == "conciliacion.md");
+    var kept = (await Tool("consultar-contexto", new { id = keptId })).Data.GetProperty("entrada").GetProperty("evidencias")[0];
+    Check(tag + "-pasaje-que-sigue-igual-se-vuelve-a-encontrar", kept.GetProperty("estado").GetString() == "vigente" && kept.GetProperty("referencia").GetString() != keptReference && kept.GetProperty("documento").GetString() == "politica.md", kept.ToString());
     Check(tag + "-entrada-con-cita-perdida-aun-se-puede-cambiar", !(await Tool("actualizar-contexto", new { id = documentedId, revision = 1, cuerpo = "Sigue igual", evidencias = new[] { new { tipo = "documento", referencia = reference } } })).Error);
 
     // Rutas de la pantalla.
@@ -233,6 +376,7 @@ foreach (var identity in new[] { true, false })
         && (await Send(HttpMethod.Post, $"/api/team-memory/entries/{webId}/erase", new { revision = 2, confirmar = true }, role: "admin")).Status == 200 && (await Send(HttpMethod.Get, "/api/team-memory/entries/" + webId)).Status == 404);
     await host.Stop();
 }
+Check("rol-minimo-de-lo-relevante", AccessRouteClassifier.Classify("/api/team-memory/relevant", "POST") == AccessRole.Reader);
 Check("rol-minimo-de-cada-ruta", AccessRouteClassifier.Classify("/api/team-memory", "GET") == AccessRole.Reader && AccessRouteClassifier.Classify("/api/team-memory/entries", "POST") == AccessRole.Contributor
     && AccessRouteClassifier.Classify("/api/team-memory/entries/{id}", "POST") == AccessRole.Contributor && AccessRouteClassifier.Classify("/api/team-memory/entries/{id}/erase", "POST") == AccessRole.Administrator);
 Console.WriteLine($"{checks}/{checks} comprobaciones correctas.");
@@ -246,8 +390,10 @@ static bool BackupIncludes(string state, string output)
 }
 
 /// <summary>Anfitrión real de las rutas de producto y de MCP, con una biblioteca de un documento.</summary>
-internal sealed class Host(string origin, WebApplication app, Func<Task> republish)
+internal sealed class Host(string origin, WebApplication app, Func<Task> republish, string codeRoot)
 {
+    public string CodePath(string path) => Path.Combine(codeRoot, path);
+    public void WriteCode(string path, string text) { Directory.CreateDirectory(Path.GetDirectoryName(CodePath(path))!); System.IO.File.WriteAllText(CodePath(path), text); }
     public string Origin => origin;
     public Task Republish() => republish();
     public async Task Stop() { await app.StopAsync(); await app.DisposeAsync(); }
@@ -257,6 +403,11 @@ internal sealed class Host(string origin, WebApplication app, Func<Task> republi
         var input = Directory.CreateDirectory(Path.Combine(root, "carpeta")).FullName; var state = Path.Combine(root, "estado");
         var file = Path.Combine(input, "conciliacion.md");
         System.IO.File.WriteAllText(file, "# Conciliación bancaria\n\nLa conciliación bancaria se hace cada día antes de las diez.");
+        // Un documento con un pasaje que cambia y otro que no, y uno reservado a Dirección.
+        var filler = string.Join("\n\n", Enumerable.Range(1, 40).Select(i => $"Párrafo {i} de relleno para que la política ocupe varios pasajes y cada uno se cite aparte sin mezclar los temas."));
+        void Policy(string trains) => System.IO.File.WriteAllText(Path.Combine(input, "politica.md"), $"# Política de viajes\n\n## Avión\n\nLos viajes en avión se permiten desde 500 km y se piden con 30 días de antelación.\n\n{filler}\n\n## Tren\n\n{trains}");
+        void Reserved(int pay) => System.IO.File.WriteAllText(Path.Combine(input, "reservado.md"), $"# Bono anual\n\nEl bono anual directivo es de {pay} sueldos.");
+        Policy("El reembolso de viajes en tren tarda 30 días y se pide en 5 días."); Reserved(12);
         var provider = Path.Combine(root, "proveedor.json");
         System.IO.File.WriteAllText(provider, JsonSerializer.Serialize(new { provider = "openai-compatible", endpoint = "http://127.0.0.1:9/", model = Flat.Vectors.Model, modelRevision = Flat.Vectors.Revision, dimensions = 2, batchSize = 8, timeoutSeconds = 5, remote = false }));
         var workspace = new Workspace(state); workspace.Initialize();
@@ -267,6 +418,14 @@ internal sealed class Host(string origin, WebApplication app, Func<Task> republi
             throw new InvalidOperationException("No se publicó la biblioteca de prueba.");
         }
         await Publish();
+        var library = workspace.GetDocumentLibraryAdministration("memoria")!;
+        workspace.SetPublishedDocumentReadAudiences("memoria", workspace.PublishedDocumentLibraryId("memoria")!, library.Documents.Single(d => d.Document.Path == "reservado.md").Document.ResourceId, [], ["direccion"]);
+        // Código: una carpeta fija que lee cualquiera y una fuente registrada con su propio permiso.
+        var codeRoot = Path.Combine(root, "codigo"); var scope = Path.Combine(codeRoot, "fuentes");
+        Directory.CreateDirectory(Path.Combine(codeRoot, "fijo/src")); Directory.CreateDirectory(Path.Combine(scope, "nomina"));
+        System.IO.File.WriteAllText(Path.Combine(codeRoot, "fijo/src/Total.cs"), "int Total()\n{\n    return neto\n        + impuesto;\n}\n".Replace("neto\n        +", "neto +")); System.IO.File.WriteAllText(Path.Combine(scope, "nomina/Sueldo.cs"), "return Math.Round(sueldo);");
+        var managed = new ManagedCodeSources(state, scope, null, null); managed.Change(new("nomina", "nomina", "Nómina", true, new AnalysisProfile { Name = "sintetico" }, 0, Guid.NewGuid()), default);
+        var sources = new TeamCodeSources(Path.Combine(codeRoot, "fijo"), managed, null, (http, source) => source == "nomina" && http.Request.Headers["X-Invitado"].Count == 0);
         var work = new LocalWorkbench(state, null, provider, null, "memoria", false, null, null, null);
         typeof(LocalWorkbench).GetField("_embeddings", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(work,
             new DocumentEmbeddingConfiguration(Flat.Vectors, 30, () => new Flat(), () => new("sintetico", Flat.Vectors.Model, new string('a', 64), "Sintético")));
@@ -275,7 +434,7 @@ internal sealed class Host(string origin, WebApplication app, Func<Task> republi
         var context = new ProductContext
         {
             Workbench = work, Settings = settings, Authority = "127.0.0.1:" + port, Port = port, Gate = new(1), Ui = "product", McpEnabled = true, NetworkAuthority = null, BusinessExample = false, ActivityJournal = false,
-            IdentityEnabled = identity, IsAdmin = http => http.Request.Headers["X-Rol"] == "admin", CanContribute = http => http.Request.Headers["X-Rol"] != "lector", Memory = new(new TeamMemoryStore(state), work, identity)
+            IdentityEnabled = identity, IsAdmin = http => http.Request.Headers["X-Rol"] == "admin", CanContribute = http => http.Request.Headers["X-Rol"] != "lector", Memory = new(new TeamMemoryStore(state), work, identity, sources)
         };
         var builder = WebApplication.CreateSlimBuilder(); builder.Logging.ClearProviders();
         builder.WebHost.ConfigureKestrel(k => { k.Listen(IPAddress.Loopback, port); k.Limits.MaxRequestBodySize = 8192; });
@@ -284,11 +443,13 @@ internal sealed class Host(string origin, WebApplication app, Func<Task> republi
         {
             if (http.Request.Headers["X-Persona"].ToString() is { Length: > 0 } person)
                 http.Items[RequestIdentity.PrincipalKey] = new IdentityPrincipal(person, "S-1-5-21-" + person.Length, [], http.Request.Path == "/mcp" ? "Bearer" : "sintetico");
-            return next(http);
+            if (http.Request.Headers["X-Invitado"].Count == 0) return next(http);
+            async Task Restricted() { using var reader = DocumentReaderScope.Enter(new(new HashSet<string>())); await next(http); }
+            return Restricted();
         });
         ProductEndpoints.Map(app, context); McpHttpEndpoint.Map(app, context);
         await app.StartAsync();
-        return new("http://127.0.0.1:" + port, app, async () => { System.IO.File.WriteAllText(file, "# Conciliación bancaria\n\nAhora la conciliación bancaria se hace cada semana."); await Publish(); });
+        return new("http://127.0.0.1:" + port, app, async () => { System.IO.File.WriteAllText(file, "# Conciliación bancaria\n\nAhora la conciliación bancaria se hace cada semana."); Policy("El reembolso de viajes en tren tarda 45 días y se pide en 5 días."); Reserved(15); await Publish(); }, codeRoot);
     }
 }
 

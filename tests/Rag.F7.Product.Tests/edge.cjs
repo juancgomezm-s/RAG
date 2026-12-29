@@ -58,7 +58,9 @@ const clickText=async (selector,text)=>ev(`(()=>{const b=[...document.querySelec
  await go('/documents.html');await until("!!document.querySelector('#doc-files')");
  const hdom=await cdp('DOM.getDocument'),hfile=await cdp('DOM.querySelector',{nodeId:hdom.root.nodeId,selector:'#doc-files'});
  await cdp('DOM.setFileInputFiles',{nodeId:hfile.nodeId,files:[path.join(path.dirname(fixtures),'homonym/v1.pdf')]});await until(`!${button('Subir archivos')}.disabled`);await press('Subir archivos');
- await until(`!!${button('Guardar ambas')}&&!!document.querySelector('.doc-table tbody tr')`);check('same-name-with-other-content-waits-for-a-decision',await ev("document.querySelectorAll('.doc-table tbody tr').length===1"));await press('Guardar ambas');await until(`!!${button('Publicar')}`);await press('Publicar');
+ // The page draws itself again after saving: count when it is still.
+ const holding=`!!${button('Guardar ambas')}&&!!document.querySelector('.doc-table tbody tr')`;for(let still=0;still<4;){await until(holding);await new Promise(r=>setTimeout(r,150));still=await ev(holding)?still+1:0;}
+ check('same-name-with-other-content-waits-for-a-decision',await ev("document.querySelectorAll('.doc-table tbody tr').length===1"));await press('Guardar ambas');await until(`!!${button('Publicar')}`);await press('Publicar');
  await until("document.querySelectorAll('.doc-table tbody tr').length===2");
  const overview=await(await fetch(origin+'/api/workspace')).json();
  const red=overview.management.documents.find(d=>d.document.sha256===manifest[0].sha256).document.path;

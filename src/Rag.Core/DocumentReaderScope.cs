@@ -16,6 +16,14 @@ public sealed record DocumentReaderScope(IReadOnlySet<string> Audiences)
         return new Restore(previous);
     }
 
+    /// <summary>Comprobaciones del propio servidor sobre toda la biblioteca. Quien lo use no devuelve texto a la petición en curso.</summary>
+    internal static IDisposable EnterServer()
+    {
+        var previous = CurrentScope.Value;
+        CurrentScope.Value = null;
+        return new Restore(previous);
+    }
+
     private sealed class Restore(DocumentReaderScope? previous) : IDisposable
     {
         public void Dispose() => CurrentScope.Value = previous;

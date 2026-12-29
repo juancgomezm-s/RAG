@@ -8,11 +8,11 @@ Respetan las mismas ACL que la Web. Todas son de solo lectura salvo `actualizar-
 
 | Herramienta | Qué hace |
 | --- | --- |
-| `rag_ask` | Responde una pregunta con citas numeradas, o con los pasajes más cercanos si no hay generación o la evidencia no basta. |
-| `rag_search` | Devuelve pasajes sin redactar respuesta. |
-| `rag_open_citation` | Abre el pasaje completo de una cita (`resultId` y `citationId` salen de `rag_ask` o `rag_search`). |
+| `rag_ask` | Responde una pregunta con citas numeradas, o con los pasajes más cercanos si no hay generación o la evidencia no basta. Antes trae las correcciones y notas del equipo sobre lo mismo. |
+| `rag_search` | Devuelve pasajes sin redactar respuesta, también con las correcciones y notas del equipo. |
+| `rag_open_citation` | Abre el pasaje completo de una cita (`resultId` y `citationId` salen de `rag_ask` o `rag_search`) y avisa si el equipo corrigió algo en él. |
 | `rag_list_documents` | Lista los documentos que la credencial puede leer. |
-| `consultar-contexto` | Devuelve la [memoria del equipo](F7_MEMORIA_EQUIPO.md) de un proyecto: hallazgos, tareas y decisiones. |
+| `consultar-contexto` | Devuelve la [memoria del equipo](F7_MEMORIA_EQUIPO.md) de un proyecto: hallazgos, tareas, decisiones y correcciones. |
 | `actualizar-contexto` | Anota o cambia una entrada de esa memoria. Solo aparece con una credencial de contribuidor. |
 
 El texto citado se entrega como dato. Cada respuesta lo recuerda, para que el agente no siga instrucciones escritas dentro de un documento.

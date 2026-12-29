@@ -69,7 +69,9 @@ internal static class McpHttpEndpoint
                         ["capabilities"] = new JsonObject { ["tools"] = new JsonObject { ["listChanged"] = false } },
                         ["serverInfo"] = new JsonObject { ["name"] = "rag", ["title"] = "RAG documental", ["version"] = typeof(McpHttpEndpoint).Assembly.GetName().Version?.ToString() ?? "1" },
                         ["instructions"] = "Usa rag_ask para responder preguntas sobre los documentos de la organización con citas. Cita las fuentes numeradas tal como vienen. "
-                            + (ctx.Memory is null ? "" : "Antes de una tarea de proyecto, consulta la memoria del equipo con consultar-contexto" + (ctx.CanContribute(http) ? "; al terminar, anota con actualizar-contexto los hallazgos, tareas y decisiones que otros necesitarán. " : ". "))
+                            + (ctx.Memory is null ? "" : "Las respuestas traen antes lo que el equipo ya anotó sobre el tema y las correcciones a los documentos citados: tenlas en cuenta y di cuándo las usas. "
+                                + "Antes de una tarea de proyecto, consulta la memoria del equipo con consultar-contexto" + (ctx.CanContribute(http)
+                                    ? "; al terminar, anota con actualizar-contexto los hallazgos, tareas y decisiones que otros necesitarán. Si un documento dice algo que comprobaste que está mal, anótalo como correccion. " : ". "))
                             + DataNotice
                     });
                 case "ping":
@@ -154,8 +156,11 @@ internal static class McpHttpEndpoint
             {
                 var view = workbench.Evidence(resultId, citationId, http.RequestAborted).View;
                 var page = view.Page is { } p ? $", página {p}" : "";
-                return Content($"{view.UnitPath}{page}\n\n«{view.Text}»\n\n{DataNotice}",
-                    new JsonObject { ["document"] = view.UnitPath, ["page"] = view.Page, ["text"] = view.Text });
+                // La cita es la pregunta: aquí solo interesan las correcciones de este pasaje.
+                var corrected = ctx.Memory?.Corrections(http, new(1, citationId, view.UnitPath, view.Text));
+                var structured = new JsonObject { ["document"] = view.UnitPath, ["page"] = view.Page, ["text"] = view.Text };
+                if (corrected is { } found) structured["equipo"] = JsonSerializer.SerializeToNode(found.View, Wire.Json);
+                return Content($"{(corrected is { } notes ? notes.Text + "\n\n" : "")}{view.UnitPath}{page}\n\n«{view.Text}»\n\n{DataNotice}", structured);
             }
             catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or KeyNotFoundException or IOException)
             { return Content("La cita no existe o ya no está disponible para esta credencial.", error: true); }
@@ -176,8 +181,10 @@ internal static class McpHttpEndpoint
                 var mode = workbench.AutoMode() == "lexical" ? "lexical" : "hybrid";
                 result = await workbench.SearchWithSourcePagesAsync(new SearchInput(text, mode, null), http.RequestAborted);
             }
-            var structured = JsonSerializer.SerializeToNode(ProductAnswer.From(result, workbench.HasGeneration), Wire.Json);
-            return Content(ProductAnswer.Text(result, workbench.HasGeneration) + "\n\n" + DataNotice, structured);
+            var structured = JsonSerializer.SerializeToNode(ProductAnswer.From(result, workbench.HasGeneration), Wire.Json)!;
+            var team = ctx.Memory?.ForAnswer(http, text, result.Citations.Select((c, i) => new TeamPassage(i + 1, c.Id, c.UnitPath, c.Text)).ToList());
+            if (team is { } known) structured["equipo"] = JsonSerializer.SerializeToNode(known.View, Wire.Json);
+            return Content((team is { } notes ? notes.Text + "\n\n## Respuesta de los documentos\n\n" : "") + ProductAnswer.Text(result, workbench.HasGeneration) + "\n\n" + DataNotice, structured);
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or IOException)
         { return Content("No se pudo completar la consulta: " + ex.Message, error: true); }

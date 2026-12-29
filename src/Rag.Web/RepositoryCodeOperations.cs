@@ -150,6 +150,18 @@ internal sealed class RepositoryCodeOperations
             _registrationPreviews.Remove(key);
     }
 
+    /// <summary>El archivo en la copia publicada de cada repositorio activo; sin contenido si esa copia no lo tiene.</summary>
+    public IEnumerable<(string Id, byte[]? Bytes)> CurrentFiles(string path, Func<string, bool> selected)
+    {
+        foreach (var id in _catalog.Configurations().Where(x => x.Registration.Active).Select(x => x.Registration.Id).Where(selected))
+        {
+            (string Commit, byte[]? Bytes)? file;
+            try { file = _catalog.ReadCurrentFile(id, path); }
+            catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) { continue; }
+            if (file is { } found) yield return (id, found.Bytes);
+        }
+    }
+
     public object List() => new
     {
         configured = true,

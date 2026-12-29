@@ -121,7 +121,11 @@ Check("un fragmento de 4 MiB se recibe", first.Status == 200 && first.Body.GetPr
 var damaged = await Call(HttpMethod.Put, Piece(numbers[0], Size), Bytes(big[Size..]), sha: new string('a', 64));
 Check("un fragmento dañado se rechaza y se puede repetir", damaged.Status == 409 && damaged.Body.GetProperty("error").GetString()!.Contains("dañado"));
 Check("repetir el primero no escribe dos veces", (await Call(HttpMethod.Put, Piece(numbers[0], 0), Bytes(big[..Size]))).Body.GetProperty("received").GetInt64() == Size);
-Check("un fragmento de más de 8 MiB no entra", (await Call(HttpMethod.Put, Piece(numbers[0], Size), Bytes(new byte[8 * 1048576 + 1]))).Status == 413);
+// El servidor contesta 413 y corta: con el equipo cargado, el corte puede llegar antes de que el cliente lea la respuesta.
+var refused = false;
+try { refused = (await Call(HttpMethod.Put, Piece(numbers[0], Size), Bytes(new byte[8 * 1048576 + 1]))).Status == 413; }
+catch (HttpRequestException ex) when (ex.InnerException is IOException) { refused = true; }
+Check("un fragmento de más de 8 MiB no entra", refused && (await Call(HttpMethod.Put, Piece(numbers[0], 0), Bytes(big[..Size]))).Body.GetProperty("received").GetInt64() == Size);
 Check("otra persona no ve ni toca la carga", (await Get($"{Uploads}/{session}", "eva")).Status == 404 && (await Call(HttpMethod.Put, Piece(numbers[0], Size), Bytes(big[Size..]), "eva")).Status == 404
     && (await Get(Uploads, "eva")).Body.GetProperty("uploads").GetArrayLength() == 1);
 var everyone = (await Get(Uploads, "jefatura", "admin")).Body.GetProperty("uploads").EnumerateArray().ToList();

@@ -89,6 +89,23 @@
 .memory-meta { margin: .35rem 0; overflow-wrap: anywhere; }
 .memory-body { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; margin: .5rem 0; }
 .memory-evidence { padding-left: 1.2rem; overflow-wrap: anywhere; }
+.memory-datum { border-left: .2rem solid var(--accent-border); padding: .1rem .8rem; margin: .5rem 0; overflow-wrap: anywhere; }
+.memory-datum p { margin: .3rem 0; }
+.memory-datum ins { font-weight: 650; text-decoration: none; }
+.memory-passage { margin: .6rem 0; }
+.ask-team:empty { display: none; }
+.ask-team { margin: .2rem 0 .8rem; }
+.ask-team h3 { margin: 0; font-size: 1rem; }
+.ask-team ul { margin: .4rem 0 0; padding-left: 1.2rem; display: grid; gap: .5rem; overflow-wrap: anywhere; }
+.ask-team .product-notice { margin: 0 0 .6rem; }
+.ask-team .product-notice a { color: inherit; }
+.ask-team .doc-badge { margin-left: .4rem; }
+.ask-team p { margin: .2rem 0 0; }
+.ask-note-body { white-space: pre-wrap; }
+.ask-notes { border: 1px solid var(--line); border-radius: .65rem; padding: .5rem .9rem; }
+.ask-notes summary { font-weight: 650; }
+.ask-corrected { color: var(--warning); font-weight: 650; margin: .2rem 0 .4rem; overflow-wrap: anywhere; }
+.ask-correct { margin-left: .8rem; }
 .memory-revision { border-top: 1px solid var(--line); margin-top: .7rem; }
 .memory-revision h3 { font-size: .95rem; margin: .6rem 0 0; }
 .memory-form textarea, .memory-form select { width: 100%; }

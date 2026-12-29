@@ -41,6 +41,14 @@ foreach(var entry in registrations)
  w.RunData("codigo-local",["schema.df"],maxTasks:1000);w.RunModules("codigo-local",maxTasks:1000);var data=w.DataMaps().Single().Result;var modules=w.ModuleMaps().Single().Result;var typePlan=w.PrepareSchemaTypes(data.Id,modules.ValueMapId,new("portable"));w.RunSchemaTypes(typePlan.Id);var types=w.SchemaTypeResults(typePlan.Id).Single().Result;var plan=w.PrepareDataLineage(types.Id,modules.Id,new("portable"));w.RunDataLineage(plan.Id);var result=w.DataLineageResults(plan.Id).Single().Result;var evidence=result.Report.Nodes.SelectMany(n=>n.EvidenceIds).Distinct().First();
  rows.Add(new{id=entry.Id,repositoryId=repository.Id,snapshotId=snap.Id,generation=1,resultId=result.Id,evidence,table=entry.Id=="alpha"?"LedgerAlpha":"LedgerBeta",physical});
 }
+foreach(var row in new[]{"alpha","beta"})
+{
+ // Evidencia de código de la memoria del equipo: un archivo de la copia publicada, sin recorrer el árbol.
+ var stored=registry.ReadCurrentFile(row,"src/probe.p");var short_=registry.ReadCurrentFile(row,"PROBE.p");
+ Check("current-file-of-"+row+"-read-by-either-path",stored?.Bytes is {} b1&&b1.SequenceEqual(seeds[row].Files["src/probe.p"])&&short_?.Bytes is {} b2&&b2.SequenceEqual(b1)&&stored.Value.Commit==seeds[row].Commit);
+ Check("absent-file-of-"+row+"-has-no-bytes",registry.ReadCurrentFile(row,"src/none.p") is {Bytes:null}&&registry.ReadCurrentFile(row,"../probe.p") is {Bytes:null});
+}
+Check("sources-list-only-the-selected",operations.CurrentFiles("src/probe.p",id=>id=="beta").Single() is {Id:"beta",Bytes:not null});
 var analysisPath=Path.Combine(state,"repository-analysis");var heldAnalysis=Path.Combine(output,"held-analysis");Wire.Require(Paths.Within(analysisPath,output)&&Paths.Within(heldAnalysis,output),"Own synthetic paths only");Directory.Move(analysisPath,heldAnalysis);
 try{Check("missing-anchored-analysis-diagnosed",!PortableWorkspaceRecovery.Preview(state,[]).Ready);}finally{Directory.Move(heldAnalysis,analysisPath);}
 var original=Wire.Encode(PilotContinuity.Fingerprint(state));var previewExport=PortableWorkspaceRecovery.Preview(state,[]);File.WriteAllText(Path.Combine(output,"preview.json"),Wire.Encode(previewExport));Check("materialized-catalog-preflight-ready",previewExport.Ready&&previewExport.Code!.Repositories!.Count==1&&previewExport.Code.Roots.Count==2);

@@ -8,6 +8,42 @@ public sealed partial class Workspace
         return VisibleLibraryDocuments(library).Select(x => x.Document).ToList();
     });
 
+    public string? PublishedDocumentLibraryId(string libraryId) =>
+        _store.Read(state => state.DocumentLibraries?.GetValueOrDefault(libraryId)?.Published?.Manifest.Id);
+
+    /// <summary>
+    /// The published text of one document, part by part, or null when who reads cannot open it. It comes from the
+    /// extraction and does not hash the original again: it says what is published, it is not a citation.
+    /// </summary>
+    public (LibraryDocument Document, IEnumerable<PublishedLibraryResource> Parts)? ReadCurrentLibraryDocument(string libraryId, string path,
+        CancellationToken cancellation = default)
+    {
+        var (publication, document) = _store.Read(state =>
+        {
+            var library = state.DocumentLibraries?.GetValueOrDefault(libraryId);
+            return library is null ? (null, null) : (library.Published?.Manifest.Id, VisibleLibraryDocuments(library, path).FirstOrDefault()?.Document);
+        });
+        if (publication is null || document is null) return null;
+        return (document, ReadPublishedLibraryParts(libraryId, publication, document.ResourceId, document.Sha256, cancellation));
+    }
+
+    /// <summary>
+    /// Whether a published document says some words, whoever asks: a correction is closed for everybody, not only for the
+    /// readers of the document. No text leaves this method. Null when the document is not published or could not be read.
+    /// </summary>
+    public TeamMemoryDatum? CompareLibraryDocument(string libraryId, string path, string says, string shouldSay, TeamMemoryPlace? place, CancellationToken cancellation = default)
+    {
+        using var server = DocumentReaderScope.EnterServer();
+        if (ReadCurrentLibraryDocument(libraryId, path, cancellation) is not { } current) return null;
+        TeamMemoryDatum? found = null;
+        foreach (var part in current.Parts)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            found = found.GetValueOrDefault() | TeamMemoryText.Compare(string.Join(' ', part.Segments.OrderBy(x => x.Number).Select(x => x.Text)), says, shouldSay, place);
+        }
+        return found;
+    }
+
     public DocumentLibraryAdministration? GetDocumentLibraryAdministration(string libraryId) => _store.Read(state =>
     {
         var library = state.DocumentLibraries?.GetValueOrDefault(libraryId);
@@ -336,11 +372,13 @@ public sealed partial class Workspace
         return route.Retired ? "DocumentRetired" : null;
     }
 
-    private static IEnumerable<LibraryCheckpoint> VisibleLibraryDocuments(DocumentLibraryState library)
+    private static IEnumerable<LibraryCheckpoint> VisibleLibraryDocuments(DocumentLibraryState library, string? path = null)
     {
         // Un conjunto: con miles de documentos ocultos, buscar en la lista por cada documento es cuadrático.
         var denied = library.Revoked.ToHashSet(StringComparer.Ordinal);
         return (library.Published?.Manifest.Completed ?? [])
+        // Con una ruta, los permisos se miran solo en ese documento.
+        .Where(x => path is null || x.Document.Path == path)
         .Where(x => DocumentReaderScope.Allows(library.ReadAudiences?.GetValueOrDefault(x.Document.ResourceId)))
         .Where(x => DocumentQueryPrefilter.Allows(x.Document.ResourceId))
         .Where(x => DocumentQueryPrefilter.Allows(x.Document.ResourceId))

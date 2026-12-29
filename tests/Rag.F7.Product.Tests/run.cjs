@@ -14,7 +14,7 @@ async function stop(p){if(p&&p.exitCode===null&&p.signalCode===null){p.kill();aw
  fs.writeFileSync(path.join(out,'nota.txt'),'PORTATILXYZ es un control textual ficticio de cita subida, sin datos reales.\n');
  const homonym=path.join(out,'homonym');fs.mkdirSync(homonym);fs.copyFileSync(path.join(fixtures,'v2.pdf'),path.join(homonym,'v1.pdf'));
  const ready=path.join(out,'provider.port'),env={...process.env,RAG_OFFLINE_EMBEDDING_TOKEN:crypto.randomBytes(32).toString('hex').toUpperCase()};
- provider=start(python,['-B',offline,'--ready',ready],env,'provider.log');for(let i=0;i<150&&!fs.existsSync(ready);i++){if(provider.exitCode!==null)throw Error('Synthetic provider exited');await wait(100);}const providerPort=Number(fs.readFileSync(ready,'utf8'));
+ provider=start(python,['-B',offline,'--ready',ready],env,'provider.log');for(let i=0;i<150&&!(fs.existsSync(ready)&&fs.readFileSync(ready,'utf8').trim());i++){if(provider.exitCode!==null)throw Error('Synthetic provider exited');await wait(100);}const providerPort=Number(fs.readFileSync(ready,'utf8'));
  fs.writeFileSync(path.join(out,'embeddings.json'),JSON.stringify({provider:'openai-compatible',endpoint:'http://127.0.0.1:'+providerPort,model:'rag-offline-term-hashing',modelRevision:'offline-signed-term-hashing-sha256-256-v1',dimensions:256,batchSize:8,timeoutSeconds:30,apiKeyVariable:'RAG_OFFLINE_EMBEDDING_TOKEN',remote:false,verifyModel:true}));
  const app=path.join(repo,'artifacts/bin/Rag.Web/Release/net10.0'),marker={qaOnly:true,synthetic:true,base:'99e1a576d521b7bfebf5d17025c39cf9953abb40'};
  fs.writeFileSync(path.join(app,'wwwroot/release-info.json'),JSON.stringify(marker));

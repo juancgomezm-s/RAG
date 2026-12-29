@@ -78,7 +78,9 @@
       const detail = el("div", { class: "ask-source-detail", hidden: true });
       more.addEventListener("click", () => void toggleEvidence(c, detail, more));
       if (c.queryWordMatch === false) li.append(el("p", {class:"muted",text:"Coincidencia sin confirmar para esta pregunta."}));
-      li.append(el("p", { class: "ask-source-place" }, el("strong", { text: citationPlace(c) })), el("p", { class: "compact muted", text: "Extracto del pasaje" }), el("blockquote", { text: c.quote }), more, detail);
+      li.dataset.citation = c.resultId + "/" + c.id;
+      const correct = product.can.remember && !c.code ? el("a", { class: "ask-correct", href: "/memory.html#corregir=" + encodeURIComponent(c.resultId + "/" + c.id), text: "Corregir un dato" }) : null;
+      li.append(el("p", { class: "ask-source-place" }, el("strong", { text: citationPlace(c) })), el("p", { class: "compact muted", text: "Extracto del pasaje" }), el("blockquote", { text: c.quote }), more, correct, detail);
       ol.append(li);
       if (!card?.citation && !c.code && c.queryWordMatch !== false) void showFigures(c, li, view.question);
     }
@@ -117,6 +119,26 @@
       host.replaceChildren(); evidence.replaceChildren();
       phase.textContent = job.stopping ? "Consulta interrumpida; no se muestran datos pendientes." : "Fuente de puntos no disponible. Intenta de nuevo.";
     } finally { if (sending === job) { sending = null; lock(false); if (job.stopping) phase.textContent = "Consulta interrumpida; no se muestran datos pendientes."; } }
+  }
+
+  // Lo que el equipo ya anotó sobre la pregunta y las correcciones de los pasajes citados. Se pide al mostrar la respuesta, no se
+  // guarda en la conversación: una nota puede cambiar o cerrarse después.
+  async function showTeam(turn, view, host, box) {
+    const cited = view.citations.filter((c) => !c.withheld && !c.code).slice(0, 20).map((c) => c.resultId + "/" + c.id);
+    const r = await post("/api/team-memory/relevant", { pregunta: turn.question, citas: cited });
+    if (!host.isConnected || r.outcome.kind !== "ok") return;
+    const { correcciones, notas, masNotas, aviso } = r.value;
+    const open = (entry, text) => el("a", { href: "/memory.html#entrada=" + encodeURIComponent(entry.id), text });
+    const signed = (entry) => `${entry.por.nombre}${entry.por.agente ? " con " + entry.por.agente : ""}, ${new Date(entry.actualizado).toLocaleDateString("es", { dateStyle: "medium" })}`;
+    if (correcciones.length) host.append(el("div", { class: "product-notice warning ask-corrections" }, el("h3", { text: "El equipo corrigió datos de estos documentos" }),
+      el("ul", {}, ...correcciones.map((c) => el("li", {}, el("strong", { text: c.documento }), `: donde dice «${c.dice}» debe decir «${c.debeDecir}». ${c.motivo} `, open(c, "Ver la corrección"), el("span", { class: "compact", text: " · " + signed(c) }))))));
+    for (const c of correcciones) for (const n of c.fuentes) for (const li of box.querySelectorAll(".ask-sources > li")) if (li.dataset.citation === cited[n - 1])
+      li.querySelector("blockquote").after(el("p", { class: "ask-corrected", text: `Corregido por el equipo: «${c.debeDecir}», no «${c.dice}».` }));
+    if (notas.length) host.append(el("details", { class: "ask-notes", open: true }, el("summary", { text: "Lo que el equipo ya anotó" }),
+      el("ul", {}, ...notas.map((n) => el("li", {}, open(n, n.titulo), n.certeza === "hipotesis" ? el("span", { class: "doc-badge hidden-doc", text: "Hipótesis" }) : null,
+        n.porRevisar ? el("span", { class: "doc-badge hidden-doc", text: "Por revisar" }) : null, n.cuerpo ? el("p", { class: "ask-note-body", text: n.cuerpo }) : null, el("p", { class: "compact muted", text: `${n.proyecto} · ${signed(n)}` })))),
+      masNotas ? el("p", { class: "compact muted" }, `Hay ${masNotas} más en `, el("a", { href: "/memory.html", text: "Memoria del equipo" }), ".") : null));
+    if (aviso) host.append(el("p", { class: "compact muted", text: aviso }));
   }
 
   async function toggleEvidence(c, detail, button) {
@@ -161,12 +183,15 @@
     detail.replaceChildren(...children);
   }
 
-  function renderTurn(turn) {
+  const TEAM_TURNS = 5;
+  function renderTurn(turn, position = TEAM_TURNS) {
     const view = describeTurn(turn, { generation: product.answers.generation });
     const box = el("article", { class: "ask-turn ask-" + view.state });
     box.append(el("p", { class: "ask-asked" }, el("span", { class: "visually-hidden", text: "Pregunta: " }), turn.question));
     const body = el("div", { class: "ask-reply" });
     body.append(el("p", { class: view.answer ? "ask-title" : "ask-title muted", text: view.title }));
+    const team = turn.state === "Completed" && !turn.withheld && position < TEAM_TURNS ? el("div", { class: "ask-team", "aria-live": "off" }) : null;
+    if (team) { body.append(team); void Promise.resolve().then(() => showTeam(turn, view, team, box)); }
     if (view.answer) body.append(el("div", { class: "ask-answer", text: view.answer }));
     const card = turn.withheld || turn.state !== "Completed" ? null : turn.sourcePage;
     let cardRendered = false;
@@ -232,7 +257,7 @@
     ++rendering;
     thread.replaceChildren();
     if (!current) return;
-    for (const turn of [...current.turns].reverse()) thread.append(renderTurn(turn));
+    for (const [position, turn] of [...current.turns].reverse().entries()) thread.append(renderTurn(turn, position));
   }
 
   async function openSession(id) {

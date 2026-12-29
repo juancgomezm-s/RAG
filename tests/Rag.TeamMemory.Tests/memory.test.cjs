@@ -5,6 +5,9 @@ test("las evidencias se leen y se escriben igual", () => {
   const list = [{ tipo: "codigo", referencia: "src/A.cs:4", revision: "a1b2", nota: "aquí — y allí" }, { tipo: "enlace", referencia: "https://ejemplo.test/@equipo/x", revision: null, nota: null }, { tipo: "prueba", referencia: "npm test @web: 4 bien", revision: null, nota: null }];
   assert.deepEqual(parseEvidence(formatEvidence(list)), list);
   assert.deepEqual(parseEvidence("\n Código src/B.cs \n"), [{ tipo: "codigo", referencia: "src/B.cs", revision: null, nota: null }]);
+  const quoted = [{ tipo: "codigo", referencia: "src/A.cs:4", revision: "a1", nota: "aquí", texto: "lista[\"«x»\"] — y @b" }, { tipo: "codigo", referencia: "src/B.cs", revision: null, nota: null, texto: "return a;" }];
+  assert.deepEqual(parseEvidence(formatEvidence(quoted)), quoted);
+  assert.deepEqual(parseEvidence("enlace https://ejemplo.test/«a»")[0].referencia, "https://ejemplo.test/«a»");
   assert.throws(() => parseEvidence("informe.pdf"), /Empieza cada evidencia/);
 });
 test("autor y lugar", () => {

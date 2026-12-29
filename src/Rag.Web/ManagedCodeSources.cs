@@ -76,6 +76,19 @@ internal sealed partial class ManagedCodeSources
             .Select(s => (s.Id, s.History[^1].Title, s.History[^1].Active, s.History[^1].Number, s.History[^1].AtUtc)).ToList())
         : [];
 
+    /// <summary>Carpetas de las fuentes activas que ahora se pueden leer.</summary>
+    public IEnumerable<(string Id, string Root)> ReadableFolders(Func<string, bool> selected)
+    {
+        foreach (var source in HasCatalog() ? _catalog!.Read(state => state.RegisteredCodeSources!.Values.Where(x => x.History[^1].Active).ToList()) : [])
+        {
+            if (!selected(source.Id)) continue;
+            string root;
+            try { root = Resolve(source.Folder); }
+            catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) { continue; }
+            yield return (source.Id, root);
+        }
+    }
+
     public object History(string id) => Read(id, source => new { source.Id, source.Folder, revisions = source.History.AsEnumerable().Reverse() });
 
     public object Change(CodeSourceChange input, CancellationToken cancellation)
