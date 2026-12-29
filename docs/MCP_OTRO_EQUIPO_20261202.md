@@ -12,8 +12,8 @@ Respetan las mismas ACL que la Web. Todas son de solo lectura salvo `actualizar-
 | `rag_search` | Devuelve pasajes sin redactar respuesta, también con las correcciones y notas del equipo. |
 | `rag_open_citation` | Abre el pasaje completo de una cita (`resultId` y `citationId` salen de `rag_ask` o `rag_search`) y avisa si el equipo corrigió algo en él. |
 | `rag_list_documents` | Lista los documentos que la credencial puede leer. |
-| `consultar-contexto` | Devuelve la [memoria del equipo](F7_MEMORIA_EQUIPO.md) de un proyecto: hallazgos, tareas, decisiones y correcciones. |
-| `actualizar-contexto` | Anota o cambia una entrada de esa memoria. Solo aparece con una credencial de contribuidor. |
+| `consultar-contexto` | Devuelve la [memoria del equipo](F7_MEMORIA_EQUIPO.md) de un proyecto: hallazgos, tareas, decisiones y correcciones. Con `retomar`, lo propio y lo que cambió desde la última vez. |
+| `actualizar-contexto` | Propone una entrada o un cambio y enseña el antes y el después. Se guarda cuando la persona lo aprueba, en la conversación o en la pantalla. Solo aparece con una credencial de contribuidor. |
 
 El texto citado se entrega como dato. Cada respuesta lo recuerda, para que el agente no siga instrucciones escritas dentro de un documento.
 

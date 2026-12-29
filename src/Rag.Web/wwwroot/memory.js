@@ -5,11 +5,17 @@ const memoryLabels = {
   hallazgo: "Hallazgo", tarea: "Tarea", decision: "Decisión", vigente: "Vigente", descartado: "Descartado", descartada: "Descartada", pendiente: "Pendiente",
   "en-curso": "En curso", hecha: "Hecha", reemplazada: "Reemplazada", proyecto: "Todo el proyecto", tema: "Tema", componente: "Componente", archivo: "Archivo",
   documento: "Documento", codigo: "Código", enlace: "Enlace", prueba: "Prueba", titulo: "título", cuerpo: "texto", estado: "estado", alcance: "alcance", evidencias: "evidencias",
-  correccion: "Corrección", aplicada: "Aplicada", comprobada: "Comprobada", hipotesis: "Hipótesis", certeza: "certeza", dice: "dice", debeDecir: "debe decir"
+  correccion: "Corrección", aplicada: "Aplicada", comprobada: "Comprobada", hipotesis: "Hipótesis", certeza: "certeza", dice: "dice", debeDecir: "debe decir", quedo: "en qué quedó",
+  nueva: "Nueva", cerrada: "Cerrada", reabierta: "Reabierta", cambiada: "Cambiada"
 };
+const changeTitles = { proyecto: "Proyecto", tipo: "Tipo", titulo: "Título", dice: "El documento dice", debeDecir: "Debe decir", cuerpo: "Texto", quedo: "En qué quedó", estado: "Estado", certeza: "Certeza", alcance: "Se aplica a", evidencias: "Evidencias" };
+/** Los estados y tipos viajan con su clave: aquí se leen como en el resto de la pantalla. */
+const changeText = (field, text) => ["tipo", "estado", "certeza"].includes(field) ? memoryLabel(text) : field === "alcance" ? text[0].toUpperCase() + text.slice(1) : text;
 const memoryLabel = (value) => memoryLabels[value] ?? value;
 const memoryDate = (value) => new Date(value).toLocaleString("es", { dateStyle: "medium", timeStyle: "short" });
 const memoryAuthor = (author) => author.nombre + (author.comprobado || author.nombre === "sin identificar" ? "" : " (nombre declarado)") + (author.agente ? " con " + author.agente : "");
+const memoryApproval = (approval) => !approval ? "" : approval.declarada ? " · aprobación declarada por el agente" : !approval.comprobado && approval.nombre === "sin identificar" ? " · aprobada en la pantalla"
+  : " · aprobada por " + approval.nombre + (approval.comprobado ? "" : " (nombre declarado)");
 const memoryPlace = (entry) => entry.alcance === "proyecto" ? memoryLabel("proyecto") : memoryLabel(entry.alcance) + ": " + entry.clave;
 
 /** Una evidencia por línea: «tipo referencia @revisión «texto citado» — nota». El texto citado solo va en código. */
@@ -60,9 +66,11 @@ if (typeof document !== "undefined") (async function () {
     el("label", { class: "settings-check" }, closed, "Mostrar también lo cerrado"), el("label", { class: "settings-check" }, review, "Solo lo que hay que revisar porque su evidencia cambió"),
     el("div", { class: "settings-actions" }, el("button", { type: "submit", class: "secondary", text: "Buscar" }), create, download));
   const status = el("p", { role: "status", "aria-live": "polite", class: "compact", id: "memory-status" });
+  const waiting = el("div", { id: "memory-waiting" });
+  const resume = el("div", { id: "memory-resume" });
   const editor = el("div", { id: "memory-editor" });
   const list = el("div", { id: "memory-list" });
-  root.append(search, status, editor, list);
+  root.append(waiting, editor, resume, search, status, list);
 
   function projects() {
     project.replaceChildren(option("", "Todos los proyectos"), ...info.proyectos.map((p) => option(p.nombre, p.nombre + " (" + p.abiertas + ")", p.nombre === filters.proyecto)));
@@ -122,7 +130,7 @@ if (typeof document !== "undefined") (async function () {
       open.addEventListener("click", () => show(entry.id));
       const body = entry.cuerpo ?? "";
       return el("article", { class: "panel memory-entry", "data-id": entry.id }, el("h2", {}, open), heading(entry), datum(entry),
-        body ? el("p", { class: "memory-body", text: body.length > 400 ? body.slice(0, 400) + "…" : body }) : null,
+        body ? el("p", { class: "memory-body", text: body.length > 400 ? body.slice(0, 400) + "…" : body }) : null, progress(entry),
         signature(entry));
     }));
     if (!info.proyectos.length) list.replaceChildren(el("p", { class: "empty-state", text: info.puedeEscribir
@@ -130,7 +138,77 @@ if (typeof document !== "undefined") (async function () {
       : "Todavía no hay nada anotado." }));
   }
 
-  const signature = (entry) => el("p", { class: "compact muted", text: `Revisión ${entry.revision} · ${memoryDate(entry.actualizado)} · ${memoryAuthor(entry.actualizadoPor)}` });
+  const signature = (entry) => el("p", { class: "compact muted", text: `Revisión ${entry.revision} · ${memoryDate(entry.actualizado)} · ${memoryAuthor(entry.actualizadoPor)}${memoryApproval(entry.aprobada)}` });
+  const progress = (entry) => entry.quedo ? el("div", { class: "memory-progress" }, el("strong", { text: "En qué quedó" }), el("p", { class: "memory-body", text: entry.quedo })) : null;
+  const opener = (id, title) => { const button = el("button", { type: "button", class: "link-button", text: title }); button.addEventListener("click", () => show(id)); return button; };
+  const declaredName = () => info.autorComprobado ? null : sessionStorage.getItem("rag-memory-author") || null;
+
+  /** El antes y el después, campo por campo: lo que se quita, lo que se pone y, si ayuda a situarse, la línea de al lado. */
+  function changesView(changes) {
+    return el("dl", { class: "memory-changes" }, ...changes.flatMap((change) => [el("dt", { text: changeTitles[change.campo] ?? change.campo }),
+      el("dd", {}, ...change.lineas.map((line) => line.signo === "-" ? el("del", {}, el("span", { class: "visually-hidden", text: "Se quita: " }), changeText(change.campo, line.texto))
+        : line.signo === "+" ? el("ins", {}, el("span", { class: "visually-hidden", text: "Se pone: " }), changeText(change.campo, line.texto)) : el("span", { class: "muted", text: line.texto })))]));
+  }
+
+  /** Desde un formulario se abren aparte, para no perder lo escrito. */
+  const alike = (entries, apart) => el("ul", {}, ...entries.map((e) => el("li", {}, apart ? el("a", { href: "/memory.html#entrada=" + e.id, target: "_blank", rel: "noopener", text: e.titulo }) : opener(e.id, e.titulo), ` (${memoryLabel(e.tipo)}, ${memoryLabel(e.estado).toLowerCase()}, ${memoryAuthor(e.por)})`)));
+
+  /** Lo que propusieron los agentes. No cuenta como sabido hasta que una persona lo aprueba. */
+  async function proposals(message) {
+    if (!info.puedeEscribir) return;
+    const found = await uxFetch("/api/team-memory/proposals");
+    if (found.outcome.kind !== "ok") { waiting.replaceChildren(el("p", { class: "product-notice warning", role: "alert", text: found.outcome.message })); return; }
+    const items = found.value.propuestas;
+    document.dispatchEvent(new CustomEvent("rag:waiting", { detail: items.length }));
+    if (!items.length) { waiting.replaceChildren(...(message ? [el("p", { class: "product-notice", role: "status", text: message })] : [])); return; }
+    waiting.replaceChildren(el("section", { class: "panel memory-proposals" }, el("h2", { text: items.length === 1 ? "1 propuesta por decidir" : items.length + " propuestas por decidir" }),
+      message ? el("p", { class: "product-notice", role: "status", text: message }) : el("p", { class: "compact muted", text: items.length === 1 ? "La hizo un agente. No aparece en las respuestas hasta que alguien la aprueba." : "Las hizo un agente. No aparecen en las respuestas hasta que alguien las aprueba." }), ...items.map((item) => {
+        const problem = el("p", { role: "alert", class: "product-notice warning", hidden: true });
+        const decide = async (button, aprobar) => {
+          button.disabled = true; problem.hidden = true;
+          const result = await post("/api/team-memory/proposals/" + item.id + "/decide", { aprobar, autor: declaredName() });
+          if (result.outcome.kind !== "ok" && result.status !== 404) { problem.textContent = result.value.error ?? result.outcome.message; problem.hidden = false; button.disabled = false; return; }
+          await proposals(result.status === 404 ? "Esa propuesta ya se había decidido." : aprobar ? "Propuesta guardada en la memoria del equipo." : "Propuesta descartada."); refresh(); going();
+        };
+        const accept = el("button", { type: "button", class: "memory-accept", text: "Aprobar", disabled: item.desactualizada });
+        const edit = el("button", { type: "button", class: "secondary", text: item.desactualizada ? "Revisar con la versión actual" : "Editar antes de guardar" });
+        const discard = el("button", { type: "button", class: "secondary", text: "Descartar" });
+        accept.addEventListener("click", () => decide(accept, true)); discard.addEventListener("click", () => decide(discard, false));
+        edit.addEventListener("click", async () => {
+          let entry = null;
+          if (item.entrada) { const current = await uxFetch("/api/team-memory/entries/" + item.entrada); if (current.outcome.kind !== "ok") { problem.textContent = current.outcome.message; problem.hidden = false; return; } entry = current.value.entrada; }
+          const { proyecto, tipo, titulo, cuerpo, estado, certeza, alcance, clave, dice, debeDecir, quedo, evidencias } = item.contenido;
+          form(entry, { ...(entry ? {} : { proyecto, tipo }), titulo, cuerpo, estado, certeza, alcance, clave, dice, debeDecir, quedo, evidenciasTexto: formatEvidence(evidencias), motivo: item.motivo ?? "", propuesta: item.id });
+        });
+        return el("article", { class: "memory-proposal", "data-id": item.id }, el("h3", { text: item.entrada ? "Cambio de «" + item.tituloActual + "»" : "Nueva: " + item.contenido.titulo }),
+          el("p", { class: "compact muted", text: `${item.contenido.proyecto} · ${memoryAuthor(item.por)} · ${memoryDate(item.creada)}${item.motivo ? " · " + item.motivo : ""}` }), changesView(item.cambios),
+          item.parecidas.length ? el("div", { class: "product-notice warning" }, el("p", { text: "Ya hay notas parecidas. Si es lo mismo, descarta esta y cambia la que hay:" }), alike(item.parecidas)) : null,
+          item.repetidas.length ? el("p", { class: "product-notice warning", text: (item.entrada ? "Hay otra propuesta para esta misma entrada; al aprobar una, la otra dejará de valer: " : "Otra propuesta parece lo mismo: ") + item.repetidas.map((x) => `«${x.titulo}», de ${memoryAuthor(x.por)}`).join("; ") + "." }) : null,
+          item.desactualizada ? el("p", { class: "product-notice warning", text: "La entrada cambió después de esta propuesta: aprobarla taparía ese cambio." }) : null,
+          problem, el("div", { class: "settings-actions" }, accept, edit, discard));
+      })));
+  }
+
+  /** Lo propio y lo que cambió desde la última vez que esta persona anotó algo. */
+  async function going() {
+    const query = new URLSearchParams(), name = declaredName();
+    if (filters.proyecto) query.set("proyecto", filters.proyecto);
+    if (name) query.set("autor", name);
+    const found = await uxFetch("/api/team-memory/resume?" + query);
+    if (found.outcome.kind !== "ok") { resume.replaceChildren(); return; }
+    const { tuyas, tuyasTotal, cambios, cambiosTotal, otras, otrasTotal, desde, desdeTuUltimaAnotacion, sinEmpezar } = found.value;
+    if (!tuyas.length && !cambios.length && !otras.length) { resume.replaceChildren(); return; }
+    const more = (total, shown) => total > shown ? el("p", { class: "compact muted", text: `Hay ${total - shown} más.` }) : null;
+    const task = (e) => el("li", {}, opener(e.id, e.titulo), ` (${memoryLabel(e.estado).toLowerCase()}, ${memoryAuthor(e.por ?? e.actualizadoPor)}, ${memoryDate(e.actualizado)})`, e.quedo ? el("p", { class: "memory-left", text: "Quedó: " + e.quedo }) : null);
+    const block = (title, id, items, total) => items.length ? el("section", { id }, el("h3", { text: title }), el("ul", {}, ...items), more(total, items.length)) : null;
+    const open = resume.querySelector("details")?.open ?? true;
+    resume.replaceChildren(el("details", { class: "panel memory-going", open }, el("summary", { text: "Para retomar" }),
+      block("Tus tareas abiertas", "resume-own", tuyas.map(task), tuyasTotal), block("Tareas en curso" + (tuyas.length || name || info.autorComprobado ? " de otros" : ""), "resume-others", otras.map(task), otrasTotal),
+      block(desdeTuUltimaAnotacion ? `Qué cambió desde tu última anotación (${memoryDate(desde)})` : "Qué cambió en los últimos siete días", "resume-changes",
+        cambios.map((c) => el("li", {}, memoryLabel(c.que) + (c.que === "cambiada" && c.campos.length ? " (" + c.campos.map(memoryLabel).join(", ") + ")" : "") + ": ", opener(c.entrada.id, c.entrada.titulo), ` (${memoryAuthor(c.entrada.por)}, ${memoryDate(c.entrada.actualizado)})`)), cambiosTotal),
+      sinEmpezar ? el("p", { class: "compact muted", text: sinEmpezar === 1 ? "Hay 1 tarea pendiente que nadie ha empezado." : `Hay ${sinEmpezar} tareas pendientes que nadie ha empezado.` }) : null,
+      !name && !info.autorComprobado ? el("p", { class: "compact muted", text: "Esta instalación no tiene cuentas: al anotar algo con tu nombre, aquí verás lo tuyo." }) : null));
+  }
 
   function focus(panel) {
     editor.replaceChildren(panel);
@@ -154,10 +232,28 @@ if (typeof document !== "undefined") (async function () {
     actions.append(close);
     if (info.puedeBorrar) actions.append(eraser(entry));
     focus(el("section", { class: "panel memory-detail" }, el("h2", { text: entry.titulo }), heading(entry), message ? el("p", { class: "product-notice", role: "status", text: message }) : null, datum(entry),
-      entry.cuerpo ? el("p", { class: "memory-body", text: entry.cuerpo }) : null, evidenceView(entry), signature(entry), actions,
+      entry.cuerpo ? el("p", { class: "memory-body", text: entry.cuerpo }) : null, progress(entry), evidenceView(entry), signature(entry), actions,
       el("details", {}, el("summary", { text: historial.length === 1 ? "Historial: 1 revisión" : `Historial: ${historial.length} revisiones` }),
         ...historial.map((r) => el("div", { class: "memory-revision" }, el("h3", { text: `Revisión ${r.revision} · ${memoryDate(r.fecha)}` }),
-          el("p", { class: "compact muted", text: memoryAuthor(r.autor) + (r.motivo ? " · " + r.motivo : "") }), el("p", { text: `${r.titulo} (${memoryLabel(r.estado)}${r.certeza ? ", " + memoryLabel(r.certeza).toLowerCase() : ""})` }), r.dice ? el("p", { class: "compact", text: `Dice «${r.dice}», debe decir «${r.debeDecir}».` }) : null, r.cuerpo ? el("p", { class: "memory-body", text: r.cuerpo }) : null)))));
+          el("p", { class: "compact muted", text: memoryAuthor(r.autor) + memoryApproval(r.aprobada) + (r.motivo ? " · " + r.motivo : "") }), el("p", { text: `${r.titulo} (${memoryLabel(r.estado)}${r.certeza ? ", " + memoryLabel(r.certeza).toLowerCase() : ""})` }), r.dice ? el("p", { class: "compact", text: `Dice «${r.dice}», debe decir «${r.debeDecir}».` }) : null, r.cuerpo ? el("p", { class: "memory-body", text: r.cuerpo }) : null,
+          r.quedo ? el("p", { class: "memory-body", text: "Quedó: " + r.quedo }) : null, info.puedeEscribir && r.revision !== entry.revision ? returner(entry, r) : null)))));
+  }
+
+  /** Volver a una versión crea otra revisión: lo de ahora queda en el historial. */
+  function returner(entry, revision) {
+    const box = el("div", { class: "memory-return" }), ask = el("button", { type: "button", class: "secondary", text: "Volver a esta versión" });
+    ask.addEventListener("click", () => {
+      const reason = el("input", { id: "return-reason", maxlength: "500" }), go = el("button", { type: "button", id: "memory-return", text: `Sí, volver a la revisión ${revision.revision}` }), problem = el("p", { role: "alert", class: "product-notice warning", hidden: true });
+      go.addEventListener("click", async () => {
+        go.disabled = true; problem.hidden = true;
+        const result = await post("/api/team-memory/entries/" + entry.id, { revision: entry.revision, volverA: revision.revision, motivo: reason.value.trim() || null, autor: declaredName() });
+        if (result.outcome.kind !== "ok") { problem.textContent = result.value.error ?? result.outcome.message; problem.hidden = false; go.disabled = false; return; }
+        await show(entry.id, `Se volvió a la revisión ${revision.revision}. La versión anterior sigue en el historial.`); refresh(); going();
+      });
+      box.replaceChildren(field("return-reason", "Por qué vuelves a esta versión", reason), problem, el("div", { class: "settings-actions" }, go)); reason.focus();
+    });
+    box.append(ask);
+    return box;
   }
 
   function eraser(entry) {
@@ -188,7 +284,9 @@ if (typeof document !== "undefined") (async function () {
     const certaintyField = field("entry-certainty", "Certeza", certainty, "Comprobada necesita una evidencia: un documento, una prueba, un enlace o código con su texto entre « ».");
     const says = el("input", { id: "entry-says", maxlength: "500", value: value.dice ?? "" }), should = el("input", { id: "entry-should", maxlength: "500", value: value.debeDecir ?? "" });
     const datumFields = el("div", {}, field("entry-says", "El documento dice", says, "Las palabras exactas del pasaje, solo las que están mal."), field("entry-should", "Debe decir", should));
-    const kinds = () => { certaintyField.hidden = kindInput.value !== "hallazgo"; datumFields.hidden = kindInput.value !== "correccion"; };
+    const left = el("textarea", { id: "entry-progress", rows: "3", maxlength: "1500" }); left.value = value.quedo ?? "";
+    const leftField = field("entry-progress", "En qué quedó", left, "Lo último que se hizo y el siguiente paso, para quien la retome.");
+    const kinds = () => { certaintyField.hidden = kindInput.value !== "hallazgo"; datumFields.hidden = kindInput.value !== "correccion"; leftField.hidden = kindInput.value !== "tarea"; };
     kinds(); kindInput.addEventListener("change", kinds);
     const title = el("input", { id: "entry-title", maxlength: "200", value: value.titulo });
     const body = el("textarea", { id: "entry-body", rows: "8", maxlength: "16000" }); body.value = value.cuerpo ?? "";
@@ -204,44 +302,54 @@ if (typeof document !== "undefined") (async function () {
     cancel.addEventListener("click", () => entry ? show(entry.id) : editor.replaceChildren());
     const error = el("p", { role: "alert", class: "product-notice warning", hidden: true });
     const request = crypto.randomUUID ? crypto.randomUUID() : null;
-    const panel = el("form", { class: "panel memory-form" }, el("h2", { text: entry ? "Cambiar entrada" : "Nueva entrada" }), conflict ?? null,
+    const similar = el("div", { class: "product-notice warning", role: "alert", hidden: true });
+    const panel = el("form", { class: "panel memory-form" }, el("h2", { text: entry ? "Cambiar entrada" : "Nueva entrada" }), conflict ?? null, draft?.propuesta ? el("p", { class: "product-notice", text: "Al guardar, tu texto sustituye a la propuesta del agente." }) : null,
       field("entry-project", "Proyecto", projectInput), el("datalist", { id: "entry-projects" }, ...info.proyectos.map((p) => option(p.nombre, p.nombre))),
       field("entry-kind", "Tipo", kindInput), datumFields, field("entry-title", "Título", title, "Una frase que se entienda sola."), field("entry-body", "Texto", body, "Qué se sabe, qué se decidió y por qué, o qué falta. En una corrección, cómo se sabe el dato correcto."),
-      field("entry-status", "Estado", statusInput), certaintyField, field("entry-level", "Se aplica a", level), keyField,
+      field("entry-status", "Estado", statusInput), leftField, certaintyField, field("entry-level", "Se aplica a", level), keyField,
       field("entry-evidence", "Evidencias, una por línea", evidence, "Por ejemplo: codigo src/Pagos/Cierre.cs:40 @a1b2c3 «Math.Round(total)» — aquí se redondea; enlace https://…; prueba dotnet test — 36 correctas."),
       entry ? field("entry-reason", "Motivo del cambio", reason) : null, author ? field("entry-author", "Tu nombre", author, "Esta instalación no tiene cuentas: se guarda como nombre declarado.") : null,
-      error, el("div", { class: "settings-actions" }, save, cancel));
+      error, similar, el("div", { class: "settings-actions" }, save, cancel));
+    let another = false;
     panel.addEventListener("submit", async (event) => {
-      event.preventDefault(); error.hidden = true;
+      event.preventDefault(); error.hidden = similar.hidden = true;
       const fail = (text) => { error.textContent = text; error.hidden = false; save.disabled = false; };
       let list;
       try { list = parseEvidence(evidence.value); } catch (e) { fail(e.message); return; }
       save.disabled = true;
       if (author) sessionStorage.setItem("rag-memory-author", author.value.trim());
-      const common = { certeza: kindInput.value === "hallazgo" ? certainty.value : null, dice: kindInput.value === "correccion" ? says.value : null, debeDecir: kindInput.value === "correccion" ? should.value : null, titulo: title.value, cuerpo: body.value, estado: statusInput.value, alcance: level.value, clave: level.value === "proyecto" ? null : key.value, evidencias: list, autor: author?.value.trim() || null, solicitud: request };
-      const result = await post("/api/team-memory/entries" + (entry ? "/" + entry.id : ""), entry ? { ...common, revision: entry.revision, motivo: reason.value.trim() || null } : { ...common, proyecto: projectInput.value, tipo: kindInput.value });
+      const common = { certeza: kindInput.value === "hallazgo" ? certainty.value : null, dice: kindInput.value === "correccion" ? says.value : null, debeDecir: kindInput.value === "correccion" ? should.value : null, quedo: kindInput.value === "tarea" ? left.value : null, propuesta: draft?.propuesta ?? null, titulo: title.value, cuerpo: body.value, estado: statusInput.value, alcance: level.value, clave: level.value === "proyecto" ? null : key.value, evidencias: list, autor: author?.value.trim() || null, solicitud: request };
+      const result = await post("/api/team-memory/entries" + (entry ? "/" + entry.id : ""), entry ? { ...common, revision: entry.revision, motivo: reason.value.trim() || null } : { ...common, proyecto: projectInput.value, tipo: kindInput.value, aunqueHayaParecidas: another });
       if (result.status === 409 && result.value.code === "revision") {
         const current = result.value.entrada;
-        form(current, { titulo: title.value, cuerpo: body.value, estado: statusInput.value, alcance: level.value, clave: key.value, certeza: certainty.value, dice: says.value, debeDecir: should.value, evidenciasTexto: evidence.value, motivo: reason.value, autor: author?.value },
+        form(current, { titulo: title.value, cuerpo: body.value, estado: statusInput.value, alcance: level.value, clave: key.value, certeza: certainty.value, dice: says.value, debeDecir: should.value, quedo: left.value, propuesta: draft?.propuesta, evidenciasTexto: evidence.value, motivo: reason.value, autor: author?.value },
           el("div", { class: "product-notice warning", role: "alert" }, el("p", { text: `Esta entrada cambió mientras la editabas (${result.value.cambiados.map(memoryLabel).join(", ")}) y no se guardó nada. Último cambio: ${memoryAuthor(current.actualizadoPor)}. Abajo está lo que escribiste; esta es la versión actual:` }),
             el("p", {}, el("strong", { text: current.titulo }), " (" + memoryLabel(current.estado) + ")"), datum(current), current.cuerpo ? el("p", { class: "memory-body", text: current.cuerpo }) : null,
             current.evidencias.length ? el("p", { class: "memory-body", text: formatEvidence(current.evidencias) }) : null, el("p", { text: "Al guardar, tu texto sustituirá a esa versión, que quedará en el historial." })));
         return;
       }
+      if (result.status === 409 && result.value.code === "parecida") {
+        const anyway = el("button", { type: "submit", class: "secondary", text: "Guardar de todas formas" });
+        anyway.addEventListener("click", () => { another = true; });
+        similar.replaceChildren(el("p", { text: "Ya hay notas parecidas y no se guardó nada. Si es lo mismo, ábrela y cámbiala:" }), alike(result.value.parecidas, true), anyway);
+        similar.hidden = false; save.disabled = false; similar.scrollIntoView({ block: "center" });
+        return;
+      }
       if (result.outcome.kind !== "ok") { fail(result.value.error ?? result.outcome.message); return; }
       if (!entry) filters.proyecto = filters.proyecto && result.value.proyecto;
-      await show(result.value.id, "Guardado."); refresh();
+      await show(result.value.id, "Guardado."); refresh(); going();
+      if (draft?.propuesta) proposals();
     });
     focus(panel);
   }
 
   search.addEventListener("submit", (event) => { event.preventDefault(); filters.consulta = words.value.trim(); refresh(); });
-  project.addEventListener("change", () => { filters.proyecto = project.value; refresh(); });
+  project.addEventListener("change", () => { filters.proyecto = project.value; refresh(); going(); });
   kind.addEventListener("change", () => { filters.tipo = kind.value; refresh(); });
   closed.addEventListener("change", () => { filters.cerradas = closed.checked; refresh(); });
   review.addEventListener("change", () => { filters.porRevisar = review.checked; words.disabled = kind.disabled = closed.disabled = review.checked; refresh(); });
   create?.addEventListener("click", () => form(null));
-  projects(); await refresh();
+  projects(); await Promise.all([proposals(), going(), refresh()]);
 
   // Desde Preguntar: «#corregir=<cita>» abre la corrección de ese pasaje y «#entrada=<id>», una entrada.
   async function follow() {
@@ -257,4 +365,4 @@ if (typeof document !== "undefined") (async function () {
   window.addEventListener("hashchange", follow);
   await follow();
 })();
-if (typeof module !== "undefined") module.exports = { formatEvidence, parseEvidence, memoryAuthor, memoryPlace };
+if (typeof module !== "undefined") module.exports = { formatEvidence, parseEvidence, memoryAuthor, memoryApproval, memoryPlace };

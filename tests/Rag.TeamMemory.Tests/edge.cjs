@@ -19,7 +19,9 @@ const fill = (selector, value) => ev(`(() => { const e = document.querySelector(
 const shot = async (name) => fs.writeFileSync(path.join(out, name + '.png'), Buffer.from((await cdp('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
 const stop = async (p) => { if (p && p.exitCode === null && p.signalCode === null) { p.kill(); await new Promise((r) => p.once('exit', r)); } };
 let call = 0;
-const tool = async (name, args) => { const r = await fetch(origin + '/mcp', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: ++call, method: 'tools/call', params: { name, arguments: args } }) }); return (await r.json()).result; };
+const propose = async (name, args) => { const r = await fetch(origin + '/mcp', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: ++call, method: 'tools/call', params: { name, arguments: args } }) }); return (await r.json()).result; };
+// Un agente propone y su persona dice que sí en la conversación.
+const tool = async (name, args) => { const first = await propose(name, args), made = first.structuredContent?.propuesta; return name === 'actualizar-contexto' && made ? propose(name, { propuesta: made.id, aprobada: true }) : first; };
 
 (async () => {
   try {
@@ -134,7 +136,58 @@ const tool = async (name, args) => { const r = await fetch(origin + '/mcp', { me
 
     await cdp('Page.navigate', { url: 'about:blank' }); await cdp('Page.navigate', { url: origin + '/memory.html' }); await until(says('4 entradas.'), 'listado');
     await shot('7-listado');
+
+    // Lo que propone un agente se decide en la pantalla.
+    const memory = async (hash = '') => { await cdp('Page.navigate', { url: 'about:blank' }); await cdp('Page.navigate', { url: origin + '/memory.html' + hash }); };
+    const inside = (title, text) => `(() => { const box = [...document.querySelectorAll('.memory-proposal')].find((e) => e.querySelector('h3').textContent.includes(${JSON.stringify(title)})), b = [...box?.querySelectorAll('button') ?? []].find((e) => e.textContent.startsWith(${JSON.stringify(text)}) && !e.disabled); b?.click(); return !!b; })()`;
+    const trips = (await tool('consultar-contexto', { proyecto: 'Pagos', consulta: 'viáticos con factura' })).structuredContent.entradas[0];
+    await propose('actualizar-contexto', { proyecto: 'Pagos', tipo: 'hallazgo', titulo: 'El importe va en céntimos', cuerpo: 'Visto en la carga.', agente: 'Codex' });
+    await propose('actualizar-contexto', { id: trips.id, revision: 1, cuerpo: 'Sin factura los rechaza contabilidad.\nUn recibo no basta.', agente: 'Claude Code', motivo: 'lo confirmó contabilidad' });
+    await memory(); await until(says('2 propuestas por decidir'), 'propuestas');
+    check('las propuestas esperan arriba y en el menú', await ev(`document.querySelector('.rail-count').firstChild.textContent === '2' && !document.querySelector('#memory-list').innerText.includes('El importe va')`));
+    check('enseña el antes, el después y lo parecido', await ev(says('Un recibo no basta.')) && await ev(`[...document.querySelectorAll('.memory-changes ins')].some((e) => e.textContent.endsWith('Un recibo no basta.')) && document.querySelector('.memory-proposal .warning').innerText.includes('Los importes van en céntimos')`) && await ev(says('lo confirmó contabilidad')));
+    await shot('10-propuestas');
+    await ev(inside('El importe va', 'Descartar')); await until(says('Propuesta descartada.'), 'descartada'); await until(says('1 propuesta por decidir'), 'queda una');
+    await ev(inside('Los viáticos', 'Aprobar')); await until(says('Propuesta guardada'), 'aprobada');
+    check('al decidirlas desaparecen', await ev(`!document.querySelector('.memory-proposal') && !document.querySelector('.rail-count')`));
+    await memory('#entrada=' + trips.id); await until(says('Historial: 2 revisiones'), 'entrada aprobada');
+    check('la entrada dice quién la propuso y quién la aprobó', await ev(says('sin identificar con Claude Code · aprobada por Marta (nombre declarado)')));
+
+    // Volver a una versión anterior.
+    await ev(`document.querySelector('.memory-detail details').open = true`); await press('Volver a esta versión'); await until(`document.activeElement?.id === 'return-reason'`, 'motivo');
+    await press('Sí, volver'); await until(says('Explica en «motivo»'), 'pide el motivo'); await fill('#return-reason', 'El recibo sí basta'); await press('Sí, volver'); await until(says('Se volvió a la revisión 1.'), 'vuelta atrás');
+    check('volver atrás conserva el historial', await ev(says('Historial: 3 revisiones')) && await ev(`!document.querySelector('.memory-detail > .memory-body').textContent.includes('recibo')`));
+
+    // Una propuesta que se quedó atrás se revisa sobre la versión actual.
+    await propose('actualizar-contexto', { id: trips.id, revision: 3, titulo: 'Los viáticos se reportan con factura o recibo', agente: 'Codex' });
+    await tool('actualizar-contexto', { id: trips.id, revision: 3, cuerpo: 'Contabilidad los rechaza sin factura.', agente: 'Claude Code' });
+    await memory(); await until(says('La entrada cambió después de esta propuesta'), 'atrasada');
+    check('una propuesta atrasada no se puede aprobar', await ev(`document.querySelector('.memory-accept').disabled`));
+    await press('Revisar con la versión actual'); await until(`document.querySelector('#entry-title')?.value === 'Los viáticos se reportan con factura o recibo'`, 'formulario con la propuesta');
+    await press('Guardar'); await until(says('Guardado.'), 'guardada'); await until(`!document.querySelector('.memory-proposal')`, 'propuesta retirada');
+    check('se guarda editada y la propuesta se retira', await ev(says('Historial: 5 revisiones')));
+
+    // Una nota que ya existe.
+    await press('Nueva entrada'); await until(`!!document.querySelector('#entry-title')`); await fill('#entry-project', 'Pagos'); await fill('#entry-title', 'El importe va en céntimos'); await press('Guardar');
+    await until(says('Ya hay notas parecidas y no se guardó nada'), 'aviso de parecida');
+    check('avisa de la nota parecida sin perder lo escrito', await ev(`document.querySelector('#entry-title').value === 'El importe va en céntimos' && document.querySelector('.memory-form a[target=_blank]').textContent === 'Los importes van en céntimos'`));
+    await shot('11-parecida');
+    await press('Guardar de todas formas'); await until(says('Historial: 1 revisión'), 'guardada aparte');
+
+    // Retomar.
+    await press('Nueva entrada'); await until(`!!document.querySelector('#entry-title')`); await fill('#entry-project', 'Pagos'); await fill('#entry-kind', 'tarea'); await fill('#entry-title', 'Migrar los importes antiguos'); await fill('#entry-status', 'en-curso');
+    check('una tarea dice en qué quedó', await ev(`!!document.querySelector('#entry-progress').offsetParent && !document.querySelector('#entry-certainty').offsetParent`));
+    await fill('#entry-progress', 'Hecho 2024.\nSigue 2025.'); await press('Guardar'); await until(says('Guardado.'), 'tarea guardada');
+    await tool('actualizar-contexto', { proyecto: 'Pagos', tipo: 'tarea', estado: 'en-curso', titulo: 'Probar la carga nocturna', quedo: 'Falla en el lote 3: revisar el tiempo de espera.', agente: 'Codex' });
+    await memory(); await until(`!!document.querySelector('#resume-own')`, 'para retomar');
+    check('al volver se ve lo propio, lo de los demás y lo que cambió', await ev(`document.querySelector('#resume-own').innerText.includes('Migrar los importes antiguos') && document.querySelector('#resume-own').innerText.includes('Sigue 2025.') && document.querySelector('#resume-others').innerText.includes('Falla en el lote 3') && document.querySelector('#resume-changes').innerText.includes('Nueva: Probar la carga nocturna') && document.querySelectorAll('#resume-changes li').length === 1`));
+    await shot('12-retomar');
+    const greeted = await (await fetch(origin + '/mcp', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } }) })).json();
+    check('un agente que se conecta sabe que hay algo que retomar', greeted.result.instructions.includes('Ahora hay 2 tareas en curso.') && (await tool('consultar-contexto', { retomar: true, agente: 'Codex' })).content[0].text.includes('Quedó: Falla en el lote 3'));
+    await propose('actualizar-contexto', { id: trips.id, revision: 5, cuerpo: 'Contabilidad los rechaza sin factura, y la factura tiene que estar a nombre de la empresa.', agente: 'Codex' });
     await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    await memory(); await until(says('1 propuesta por decidir'), 'propuesta en el teléfono'); await until(`!!document.querySelector('#resume-own')`, 'retomar en el teléfono');
+    check('las propuestas caben en un teléfono', await ev('document.documentElement.scrollWidth <= 390')); await ev(`document.querySelector('.memory-proposals').scrollIntoView()`); await shot('13-telefono-propuestas');
     await press('Los importes'); await until(says('Historial'), 'detalle'); await wait(200);
     check('cabe en un teléfono', await ev('document.documentElement.scrollWidth <= 390'), await ev('document.documentElement.scrollWidth + " de " + innerWidth'));
     await shot('8-telefono');

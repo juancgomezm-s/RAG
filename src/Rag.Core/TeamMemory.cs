@@ -49,22 +49,28 @@ public sealed record TeamMemoryContent(string Project, string Kind, string Title
     /// <summary>Path of the document that a correction corrects.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public string? CorrectedDocument => Kind == "correccion" ? Evidence.FirstOrDefault(e => e.Type == "documento")?.Document : null;
+    /// <summary>Of a task: what was done last and what comes next, for whoever goes on. Kept apart from the content so an earlier version can still read the entry.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public string? Progress { get; init; }
     [System.Text.Json.Serialization.JsonIgnore] public TeamMemoryPlace? CorrectedPlace => Kind == "correccion" ? Evidence.FirstOrDefault(e => e.Type == "documento")?.Place : null;
 }
 
 /// <summary>Who writes. In an instance without accounts the name is only what the client declares.</summary>
 public sealed record TeamMemoryAuthor(string Name, bool Verified, string? Agent = null);
 
-public sealed record TeamMemoryEntry(string Id, int Revision, long Change, TeamMemoryContent Content, DateTimeOffset CreatedUtc,
-    TeamMemoryAuthor CreatedBy, DateTimeOffset UpdatedUtc, TeamMemoryAuthor UpdatedBy);
+/// <summary>Who accepted a proposal. Declared: an agent says that a person accepted it; nobody checked.</summary>
+public sealed record TeamMemoryApproval(string Name, bool Verified, bool Declared);
 
-public sealed record TeamMemoryRevision(int Revision, long Change, DateTimeOffset Utc, TeamMemoryAuthor Author, string? Reason, TeamMemoryContent Content);
+public sealed record TeamMemoryEntry(string Id, int Revision, long Change, TeamMemoryContent Content, DateTimeOffset CreatedUtc,
+    TeamMemoryAuthor CreatedBy, DateTimeOffset UpdatedUtc, TeamMemoryAuthor UpdatedBy, TeamMemoryApproval? Approval = null);
+
+public sealed record TeamMemoryRevision(int Revision, long Change, DateTimeOffset Utc, TeamMemoryAuthor Author, string? Reason, TeamMemoryContent Content, TeamMemoryApproval? Approval = null);
 
 public sealed record TeamMemoryProject(string Name, int Entries, int Open, DateTimeOffset UpdatedUtc);
 
 /// <summary>Fields to change; what is null stays as it is in the revision that the client read.</summary>
+/// <param name="BackTo">An earlier revision whose content comes back whole, as a new revision. It goes without other fields.</param>
 public sealed record TeamMemoryChange(string? Title = null, string? Body = null, string? Status = null, TeamMemoryScope? Scope = null,
-    List<TeamMemoryEvidence>? Evidence = null, string? Certainty = null, string? Says = null, string? ShouldSay = null);
+    List<TeamMemoryEvidence>? Evidence = null, string? Certainty = null, string? Says = null, string? ShouldSay = null, string? Progress = null, int? BackTo = null);
 
 public sealed record TeamMemoryQuery(string? Project = null, string? Text = null, TeamMemoryScope? Scope = null, IReadOnlyList<string>? Kinds = null,
     IReadOnlyList<string>? Statuses = null, bool IncludeClosed = false, long? SinceChange = null, int Limit = 20, int MaxCharacters = 12000);
@@ -97,7 +103,7 @@ public sealed partial class TeamMemoryStore
 {
     public const string FileName = "team-memory.sqlite";
     private const string Format = "team-memory/1";
-    public const int MaximumTitle = 200, MaximumBody = 16000, MaximumEvidence = 20, MaximumKey = 260, MaximumProject = 80, MaximumResults = 50, MaximumQuote = 600, MaximumDatum = 500;
+    public const int MaximumTitle = 200, MaximumBody = 16000, MaximumEvidence = 20, MaximumKey = 260, MaximumProject = 80, MaximumResults = 50, MaximumQuote = 600, MaximumDatum = 500, MaximumProgress = 1500;
     public static readonly IReadOnlyList<string> Levels = ["proyecto", "tema", "componente", "archivo"];
     public static readonly IReadOnlyList<string> EvidenceTypes = ["documento", "codigo", "enlace", "prueba"];
     /// <summary>States of each kind; the first is that of a new entry and the ones after the bar close it.</summary>
@@ -141,7 +147,7 @@ public sealed partial class TeamMemoryStore
         {
             connection.Open();
             using var command = connection.CreateCommand();
-            command.CommandText = "PRAGMA busy_timeout=30000; PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL;";
+            command.CommandText = "PRAGMA busy_timeout=30000; PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL; PRAGMA temp_store=MEMORY;" + (write ? " PRAGMA secure_delete=ON;" : "");
             command.ExecuteNonQuery();
             command.CommandText = "SELECT COUNT(*) FROM sqlite_schema WHERE name='meta'";
             if ((long)command.ExecuteScalar()! == 0)
@@ -151,6 +157,7 @@ public sealed partial class TeamMemoryStore
             }
             command.CommandText = "SELECT value FROM meta WHERE key='format'";
             Wire.Require(command.ExecuteScalar() as string == Format, "La memoria del equipo tiene un formato que esta versión no admite.");
+            Extend(connection, write);
             return connection;
         }
         catch { connection.Dispose(); throw; }
@@ -193,7 +200,7 @@ public sealed partial class TeamMemoryStore
         using var transaction = connection.BeginTransaction(deferred: false);
         if (Repeated(connection, request) is { } repeated)
         {
-            Wire.Require(repeated.Revision == 1 && Wire.Encode(repeated.Content) == Wire.Encode(content), "Ese identificador de solicitud ya se usó con otro contenido.");
+            Wire.Require(repeated.Revision == 1 && Same(repeated.Content, content), "Ese identificador de solicitud ya se usó con otro contenido.");
             return repeated;
         }
         var id = Guid.NewGuid().ToString("N"); var change = NextChange(connection); var now = _clock.GetUtcNow();
@@ -222,17 +229,34 @@ public sealed partial class TeamMemoryStore
             Wire.Require(repeated.Id == id, "Ese identificador de solicitud ya se usó con otra entrada.");
             return repeated;
         }
-        if (expectedRevision != current.Revision)
+        var after = Next(connection, current, expectedRevision, change, reason);
+        if (Same(after, current.Content)) return current;
+        var number = NextChange(connection); var now = _clock.GetUtcNow();
+        Save(connection, Sequence(connection, id), current.Revision + 1, number, now, after, author, reason, request);
+        transaction.Commit();
+        return current with { Revision = current.Revision + 1, Change = number, Content = after, UpdatedUtc = now, UpdatedBy = author, Approval = null };
+    }
+
+    /// <summary>What an entry would say after a change. The revision that the client read has to be the current one.</summary>
+    private static TeamMemoryContent Next(SqliteConnection connection, TeamMemoryEntry current, int expected, TeamMemoryChange change, string? reason)
+    {
+        if (expected != current.Revision)
         {
-            Wire.Require(expectedRevision >= 1 && expectedRevision < current.Revision, $"La entrada va por la revisión {current.Revision}; no existe la {expectedRevision}.");
-            throw new TeamMemoryConflictException(current, expectedRevision, Differences(ReadRevision(connection, id, expectedRevision)!.Content, current.Content));
+            Wire.Require(expected >= 1 && expected < current.Revision, $"La entrada va por la revisión {current.Revision}; no existe la {expected}.");
+            throw new TeamMemoryConflictException(current, expected, Differences(ReadRevision(connection, current.Id, expected)!.Content, current.Content));
+        }
+        if (change.BackTo is { } back)
+        {
+            Wire.Require(back >= 1 && back < current.Revision, $"Solo se puede volver a una revisión anterior a la {current.Revision}, que es la actual.");
+            Wire.Require(!string.IsNullOrWhiteSpace(reason), "Explica en «motivo» por qué vuelves a esa versión.");
+            return ReadRevision(connection, current.Id, back)!.Content;
         }
         var before = current.Content;
         var after = Validate(before with
         {
             Title = change.Title ?? before.Title, Body = change.Body ?? before.Body, Status = change.Status ?? before.Status,
             Scope = change.Scope ?? before.Scope, Evidence = change.Evidence ?? before.Evidence, Certainty = change.Certainty ?? before.Certainty,
-            Says = change.Says ?? before.Says, ShouldSay = change.ShouldSay ?? before.ShouldSay
+            Says = change.Says ?? before.Says, ShouldSay = change.ShouldSay ?? before.ShouldSay, Progress = change.Progress ?? before.Progress
         });
         if (before.Certainty == "comprobada" && after.Certainty != "comprobada")
         {
@@ -240,12 +264,11 @@ public sealed partial class TeamMemoryStore
                 "Una hipótesis no sustituye a un hallazgo comprobado. Anótala como otra entrada, o cambia este con la evidencia que lo demuestra.");
             Wire.Require(!string.IsNullOrWhiteSpace(reason), "Explica en «motivo» por qué este hallazgo deja de estar comprobado.");
         }
-        if (Wire.Encode(after) == Wire.Encode(before)) return current;
-        var number = NextChange(connection); var now = _clock.GetUtcNow();
-        Save(connection, Sequence(connection, id), current.Revision + 1, number, now, after, author, reason, request);
-        transaction.Commit();
-        return current with { Revision = current.Revision + 1, Change = number, Content = after, UpdatedUtc = now, UpdatedBy = author };
+        return after;
     }
+
+    /// <summary>The progress of a task is not part of the encoded content.</summary>
+    private static bool Same(TeamMemoryContent a, TeamMemoryContent b) => a.Progress == b.Progress && Wire.Encode(a) == Wire.Encode(b);
 
     /// <summary>Erases an entry with its whole history. Only for content that should not have been saved.</summary>
     public void Erase(string id, int expectedRevision)
@@ -256,7 +279,6 @@ public sealed partial class TeamMemoryStore
         if (current.Revision != expectedRevision) throw new TeamMemoryConflictException(current, expectedRevision, []);
         using var command = connection.CreateCommand();
         command.CommandText = """
-            PRAGMA secure_delete=ON;
             DELETE FROM entries_fts WHERE rowid=$seq; DELETE FROM entries WHERE seq=$seq;
             INSERT INTO entries_fts(entries_fts) VALUES('rebuild');
             """;
@@ -274,7 +296,7 @@ public sealed partial class TeamMemoryStore
     }
 
     private static void Save(SqliteConnection connection, long seq, int revision, long change, DateTimeOffset now, TeamMemoryContent content,
-        TeamMemoryAuthor author, string? reason, string? request)
+        TeamMemoryAuthor author, string? reason, string? request, TeamMemoryApproval? approval = null)
     {
         using var command = connection.CreateCommand();
         command.CommandText = """
@@ -291,8 +313,16 @@ public sealed partial class TeamMemoryStore
         Set("$projectKey", Normal(content.Project)); Set("$kind", content.Kind); Set("$status", content.Status);
         Set("$closed", IsClosed(content.Kind, content.Status) ? 1 : 0); Set("$level", content.Scope.Level); Set("$scope", Normal(content.Scope.Key ?? ""));
         Set("$author", author.Name); Set("$verified", author.Verified ? 1 : 0); Set("$agent", author.Agent); Set("$reason", reason);
-        Set("$content", Wire.Encode(content)); Set("$request", request); Set("$title", content.Title); Set("$body", content.Body); Set("$key", content.Scope.Key ?? "");
+        Set("$content", Wire.Encode(content)); Set("$request", request); Set("$title", content.Title); Set("$body", content.Progress is null ? content.Body : content.Body + "\n" + content.Progress); Set("$key", content.Scope.Key ?? "");
         command.ExecuteNonQuery();
+        if (content.Progress is not null || approval is not null)
+        {
+            using var extras = connection.CreateCommand();
+            extras.CommandText = "INSERT INTO revision_extras(entry_seq, revision, progress, approver, approver_verified, declared) VALUES($seq, $r, $progress, $by, $verified, $declared)";
+            foreach (var (name, value) in new (string, object?)[] { ("$seq", seq), ("$r", revision), ("$progress", content.Progress), ("$by", approval?.Name), ("$verified", approval?.Verified), ("$declared", approval?.Declared) })
+                extras.Parameters.AddWithValue(name, value ?? DBNull.Value);
+            extras.ExecuteNonQuery();
+        }
         foreach (var document in content.Evidence.Select(e => e.Document).OfType<string>().Distinct(StringComparer.Ordinal))
         {
             using var link = connection.CreateCommand();
@@ -327,7 +357,7 @@ public sealed partial class TeamMemoryStore
         if (!reader.Read()) return null;
         var (id, number) = (reader.GetString(0), reader.GetInt32(1));
         var entry = Read(connection, id)!; var revision = ReadRevision(connection, id, number)!;
-        return entry with { Revision = number, Change = revision.Change, Content = revision.Content, UpdatedUtc = revision.Utc, UpdatedBy = revision.Author };
+        return entry with { Revision = number, Change = revision.Change, Content = revision.Content, UpdatedUtc = revision.Utc, UpdatedBy = revision.Author, Approval = revision.Approval };
     }
 
     private static List<string> Differences(TeamMemoryContent before, TeamMemoryContent after)
@@ -341,14 +371,17 @@ public sealed partial class TeamMemoryStore
         if (before.Certainty != after.Certainty) result.Add("certeza");
         if (before.Says != after.Says) result.Add("dice");
         if (before.ShouldSay != after.ShouldSay) result.Add("debeDecir");
+        if (before.Progress != after.Progress) result.Add("quedo");
         return result;
     }
 
     // ---------------------------------------------------------------- read
 
     private const string EntryColumns = """
-        SELECT e.id, e.revision, e.change, l.content, f.utc, f.author, f.verified, f.agent, l.utc, l.author, l.verified, l.agent
+        SELECT e.id, e.revision, e.change, l.content, f.utc, f.author, f.verified, f.agent, l.utc, l.author, l.verified, l.agent,
+            x.progress, x.approver, x.approver_verified, x.declared
         FROM entries e JOIN revisions f ON f.entry_seq=e.seq AND f.revision=1 JOIN revisions l ON l.entry_seq=e.seq AND l.revision=e.revision
+            LEFT JOIN revision_extras x ON x.entry_seq=e.seq AND x.revision=e.revision
         """;
 
     private static DateTimeOffset Date(string text) => DateTimeOffset.Parse(text, CultureInfo.InvariantCulture);
@@ -356,7 +389,12 @@ public sealed partial class TeamMemoryStore
         new(reader.GetString(column), reader.GetInt64(column + 1) != 0, reader.IsDBNull(column + 2) ? null : reader.GetString(column + 2));
 
     private static TeamMemoryEntry Entry(SqliteDataReader reader) => new(reader.GetString(0), reader.GetInt32(1), reader.GetInt64(2),
-        Wire.Decode<TeamMemoryContent>(reader.GetString(3)), Date(reader.GetString(4)), Author(reader, 5), Date(reader.GetString(8)), Author(reader, 9));
+        Content(reader, 3, 12), Date(reader.GetString(4)), Author(reader, 5), Date(reader.GetString(8)), Author(reader, 9), Approval(reader, 13));
+
+    private static TeamMemoryContent Content(SqliteDataReader reader, int column, int progress) =>
+        Wire.Decode<TeamMemoryContent>(reader.GetString(column)) with { Progress = reader.IsDBNull(progress) ? null : reader.GetString(progress) };
+    private static TeamMemoryApproval? Approval(SqliteDataReader reader, int column) =>
+        reader.IsDBNull(column) ? null : new(reader.GetString(column), reader.GetInt64(column + 1) != 0, reader.GetInt64(column + 2) != 0);
 
     private static TeamMemoryEntry? Read(SqliteConnection connection, string id)
     {
@@ -374,12 +412,13 @@ public sealed partial class TeamMemoryStore
     }
 
     private static TeamMemoryRevision Revision(SqliteDataReader reader) => new(reader.GetInt32(0), reader.GetInt64(1), Date(reader.GetString(2)),
-        Author(reader, 3), reader.IsDBNull(6) ? null : reader.GetString(6), Wire.Decode<TeamMemoryContent>(reader.GetString(7)));
+        Author(reader, 3), reader.IsDBNull(6) ? null : reader.GetString(6), Content(reader, 7, 8), Approval(reader, 9));
 
     private static SqliteCommand RevisionCommand(SqliteConnection connection, string id, string filter)
     {
         var command = connection.CreateCommand();
-        command.CommandText = "SELECT r.revision, r.change, r.utc, r.author, r.verified, r.agent, r.reason, r.content FROM revisions r JOIN entries e ON e.seq=r.entry_seq WHERE e.id=$id " + filter;
+        command.CommandText = "SELECT r.revision, r.change, r.utc, r.author, r.verified, r.agent, r.reason, r.content, x.progress, x.approver, x.approver_verified, x.declared FROM revisions r JOIN entries e ON e.seq=r.entry_seq "
+            + "LEFT JOIN revision_extras x ON x.entry_seq=r.entry_seq AND x.revision=r.revision WHERE e.id=$id " + filter;
         command.Parameters.AddWithValue("$id", id);
         return command;
     }
@@ -556,7 +595,7 @@ public sealed partial class TeamMemoryStore
         }
         return entries.Select(entry =>
         {
-            var words = DocumentLexicalSearch.Terms(string.Join(' ', entry.Content.Title, entry.Content.Body, entry.Content.Scope.Key)).Select(Normal).ToList();
+            var words = DocumentLexicalSearch.Terms(string.Join(' ', entry.Content.Title, entry.Content.Body, entry.Content.Progress, entry.Content.Scope.Key)).Select(Normal).ToList();
             var matched = terms.Count(term => words.Any(word => term.Length >= 4 ? word.StartsWith(term, StringComparison.Ordinal) : word == term));
             return new TeamMemoryRelated(entry, matched, terms.Count == 0 ? 0 : (double)matched / terms.Count, linked.Contains(entry.Id));
         }).Where(x => x.SameDocument && x.Matched > 0 || x.Matched >= 2 && x.Coverage >= 0.5 || terms.Count == 1 && x.Matched == 1)
@@ -686,9 +725,11 @@ public sealed partial class TeamMemoryStore
             Wire.Require(evidence.Any(e => e.Type == "documento"), "Una corrección cita el pasaje del documento que está mal, como evidencia de tipo documento.");
             Wire.Require(!string.IsNullOrWhiteSpace(content.Body), "Explica en «cuerpo» cómo se sabe el dato correcto.");
         }
+        var progress = string.IsNullOrWhiteSpace(content.Progress) ? null : Text(content.Progress, "quedo", 1, MaximumProgress, lines: true);
+        Wire.Require(progress is null || content.Kind == "tarea", "«quedo» es de una tarea: qué se hizo y cuál es el siguiente paso.");
         return new(Text(content.Project, "proyecto", 1, MaximumProject), content.Kind!,
             Text(correction && string.IsNullOrWhiteSpace(content.Title) ? "Corrección de un dato de un documento" : content.Title, "titulo", 3, MaximumTitle),
-            Text(content.Body, "cuerpo", 0, MaximumBody, lines: true), status, Validate(content.Scope), evidence, certainty, says, should);
+            Text(content.Body, "cuerpo", 0, MaximumBody, lines: true), status, Validate(content.Scope), evidence, certainty, says, should) { Progress = progress };
     }
 
     private static TeamMemoryEvidence Validate(TeamMemoryEvidence evidence)
@@ -716,6 +757,7 @@ public sealed partial class TeamMemoryStore
         _ = Text(author.Name, "autor", 1, 200); _ = Optional(author.Agent, "agente", 80); _ = Optional(reason, "motivo", 500);
         Wire.Require(request is null || request.Length is >= 8 and <= 100 && request.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_'),
             "El identificador de solicitud admite entre 8 y 100 letras, dígitos, guiones o guiones bajos.");
+        Wire.Require(request?.StartsWith(ProposalRequest, StringComparison.Ordinal) != true, $"El identificador de solicitud no puede empezar por «{ProposalRequest}».");
     }
 
     private static TeamMemoryQuery Validate(TeamMemoryQuery query)

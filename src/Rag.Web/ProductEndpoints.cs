@@ -283,6 +283,7 @@ internal static class ProductEndpoints
                     ? new { enabled = workbench.WebSearchAllowed, provider = webSearch.Provider, label = webSearch.Label, external = webSearch.External, description = admin ? webSearch.Describe() : null }
                     : (object)new { enabled = false },
                 can = new { remember = contribute && ctx.Memory is not null, ask = workbench.HasLibrary, documents = contribute && workbench.ManagesLibrary, configure = admin, connect = admin && ctx.McpEnabled, maintain = admin && workbench.HasLibrary, advanced = admin, memory = ctx.Memory is not null },
+                waiting = new { proposals = contribute ? ctx.Memory?.WaitingProposals() ?? 0 : 0 },
                 settings = new { pendingRestart = ctx.Settings.Applies && current != ctx.Settings.LoadedSha256, issues = admin ? ctx.Settings.StartupIssues : [] }
             });
         });

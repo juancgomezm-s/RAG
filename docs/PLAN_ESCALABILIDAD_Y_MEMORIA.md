@@ -44,7 +44,7 @@ La búsqueda usa como máximo la memoria para vectores que se configure (256 MiB
 
 ## Bloque 5 construido y validado localmente
 
-La memoria del equipo guarda hallazgos, tareas, decisiones y correcciones a documentos, con evidencias e historial, en pantalla y por MCP con `consultar-contexto` y `actualizar-contexto`. Lo relacionado con una pregunta llega con su respuesta, un hallazgo comprobado pasa a «por revisar» si cambia su evidencia y una corrección se cierra al publicar el documento corregido. Un cambio sobre una revisión antigua no se guarda y devuelve la actual. Uso, permisos y límites en [memoria del equipo](F7_MEMORIA_EQUIPO.md). Queda pendiente consultar desde ella el análisis de código.
+La memoria del equipo guarda hallazgos, tareas, decisiones y correcciones a documentos, con evidencias e historial, en pantalla y por MCP con `consultar-contexto` y `actualizar-contexto`. Lo relacionado con una pregunta llega con su respuesta, un hallazgo comprobado pasa a «por revisar» si cambia su evidencia y una corrección se cierra al publicar el documento corregido. Un cambio sobre una revisión antigua no se guarda y devuelve la actual. Lo que escribe un agente se propone y no cuenta hasta que alguien lo aprueba; se puede volver a cualquier revisión, y una consulta resume por dónde retomar. Uso, permisos y límites en [memoria del equipo](F7_MEMORIA_EQUIPO.md). Queda pendiente consultar desde ella el análisis de código.
 
 ## Bloque 6 construido y validado localmente
 

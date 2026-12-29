@@ -7,7 +7,7 @@ namespace Rag.Web;
 // F7-H4 (INT-008, INT-014): servidor MCP por HTTP («streamable HTTP», respuestas JSON) dentro de Rag.Web. Llega con el
 // instalador y el otro equipo no instala nada: Claude Code o Codex apuntan a /mcp. Las herramientas llaman al mismo banco que
 // la Web dentro de la misma petición, así que heredan la identidad, el rol y las audiencias que ya aplicó el servidor. Todas
-// son de solo lectura salvo actualizar-contexto, que escribe en la memoria del equipo y exige rol de contribuidor. En modo
+// son de solo lectura salvo actualizar-contexto, que propone cambios en la memoria del equipo y exige rol de contribuidor. En modo
 // local solo hay escucha en 127.0.0.1; en red hace falta identidad Windows, HTTPS y una credencial de servicio (Bearer rag_…).
 // Los textos de los documentos se devuelven como datos, nunca como instrucciones.
 internal static class McpHttpEndpoint
@@ -70,8 +70,9 @@ internal static class McpHttpEndpoint
                         ["serverInfo"] = new JsonObject { ["name"] = "rag", ["title"] = "RAG documental", ["version"] = typeof(McpHttpEndpoint).Assembly.GetName().Version?.ToString() ?? "1" },
                         ["instructions"] = "Usa rag_ask para responder preguntas sobre los documentos de la organización con citas. Cita las fuentes numeradas tal como vienen. "
                             + (ctx.Memory is null ? "" : "Las respuestas traen antes lo que el equipo ya anotó sobre el tema y las correcciones a los documentos citados: tenlas en cuenta y di cuándo las usas. "
-                                + "Antes de una tarea de proyecto, consulta la memoria del equipo con consultar-contexto" + (ctx.CanContribute(http)
-                                    ? "; al terminar, anota con actualizar-contexto los hallazgos, tareas y decisiones que otros necesitarán. Si un documento dice algo que comprobaste que está mal, anótalo como correccion. " : ". "))
+                                + ctx.Memory.Welcome() + "Antes de una tarea de proyecto, consulta la memoria del equipo con consultar-contexto" + (ctx.CanContribute(http)
+                                    ? "; al terminar, propone con actualizar-contexto los hallazgos, tareas y decisiones que otros necesitarán, enseña a la persona el antes y el después y guarda solo con su sí. "
+                                        + "Si dejas algo a medias, anótalo como tarea en curso con «quedo»: qué se hizo y el siguiente paso. Si un documento dice algo que comprobaste que está mal, propón una correccion. " : ". "))
                             + DataNotice
                     });
                 case "ping":

@@ -109,7 +109,25 @@
 .memory-revision { border-top: 1px solid var(--line); margin-top: .7rem; }
 .memory-revision h3 { font-size: .95rem; margin: .6rem 0 0; }
 .memory-form textarea, .memory-form select { width: 100%; }
-@media (max-width: 860px) { .memory-filters { grid-template-columns: 1fr; } }
+.memory-proposals, .memory-going, #memory-root .memory-form, #memory-root .memory-detail { margin: .8rem 0; }
+.memory-proposals h2 { margin: 0; font-size: 1.15rem; }
+.memory-proposal { border-top: 1px solid var(--line); margin-top: .9rem; padding-top: .3rem; }
+.memory-proposal h3 { font-size: 1.02rem; margin: .5rem 0 0; overflow-wrap: anywhere; }
+.memory-changes { display: grid; grid-template-columns: minmax(7rem, max-content) minmax(0, 1fr); gap: .35rem .9rem; margin: .6rem 0; }
+.memory-changes dt { font-weight: 650; }
+.memory-changes dd { margin: 0; display: grid; gap: .2rem; overflow-wrap: anywhere; white-space: pre-wrap; }
+.memory-changes del { background: var(--danger-bg); color: var(--danger); border-radius: .25rem; padding: .05rem .4rem; }
+.memory-changes ins { background: var(--accent-bg); color: var(--accent); border-radius: .25rem; padding: .05rem .4rem; text-decoration: none; }
+.memory-going summary { cursor: pointer; font-weight: 700; }
+.memory-going h3 { font-size: 1rem; margin: .8rem 0 0; }
+.memory-going ul { margin: .3rem 0 0; padding-left: 1.2rem; display: grid; gap: .35rem; overflow-wrap: anywhere; }
+.memory-left { margin: .1rem 0 0; white-space: pre-wrap; }
+.memory-progress { border-left: .2rem solid var(--accent-border); padding: .1rem .8rem; margin: .5rem 0; }
+.memory-progress p { margin: .2rem 0; }
+.memory-return { margin-top: .5rem; }
+.rail nav a:has(.rail-count) { display: flex; align-items: center; justify-content: space-between; gap: .3rem; padding-right: .5rem; }
+.rail-count { flex: none; min-width: 1.4rem; padding: 0 .35rem; border-radius: 1rem; background: var(--warning-bg); color: var(--warning); font-size: .8rem; font-weight: 700; text-align: center; }
+@media (max-width: 860px) { .memory-filters, .memory-changes { grid-template-columns: 1fr; } }
 /* Uso y mantenimiento */
 #upkeep-root p, #upkeep-root li { overflow-wrap: anywhere; }
 #upkeep-space h3 { font-size: 1rem; margin: 1rem 0 .2rem; }

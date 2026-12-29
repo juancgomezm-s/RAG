@@ -13,7 +13,7 @@
   if (!info.mcp) { root.append(el("p", { class: "product-notice warning" }, "Los clientes MCP están desactivados. Actívalos en ", el("a", { href: "/settings.html", text: "Configuración" }), ".")); return; }
 
   root.append(el("p", { class: "product-notice", text: info.notice }));
-  root.append(el("p", { text: "Herramientas disponibles: " + info.tools.join(", ") + "." + (info.memory ? " Todas son de solo lectura salvo actualizar-contexto, que anota en la memoria del equipo." : "") }));
+  root.append(el("p", { text: "Herramientas disponibles: " + info.tools.join(", ") + "." + (info.memory ? " Todas son de solo lectura salvo actualizar-contexto, que propone cambios en la memoria del equipo." : "") }));
 
   function snippetBlock(title, text) {
     const pre = el("pre", { text });

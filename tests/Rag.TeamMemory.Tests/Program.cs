@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
 using System.Reflection;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -204,6 +205,91 @@ string? Fails(Action action) { try { action(); return null; } catch (Exception e
     var (open, count) = notes.Open("pagos", 2);
     Check("abiertas-desde-la-mas-antigua", open.Count == 2 && count == 4 && open[0].Change < open[1].Change && notes.Open("Otro", 5).Total == 0);
 
+    // Proponer: nada cuenta como sabido hasta que alguien lo acepta.
+    var clock = new Clock(new(2026, 5, 4, 10, 0, 0, TimeSpan.Zero)); var drafts = new TeamMemoryStore(Path.Combine(root, "propuestas"), clock); TeamMemoryApproval yes = new("Ana", true, false);
+    Check("sin-memoria-no-hay-propuestas-ni-se-crea", drafts.Proposals().Count == 0 && drafts.Waiting() == (0, 0) && !drafts.Discard("x") && Fails(() => drafts.Accept("x", yes)) is not null && drafts.Resume("Ana", null).LastChange == 0 && !Directory.Exists(Path.Combine(root, "propuestas")));
+    var draft = drafts.Propose(Entry("La nómina cierra el día 25", "Lo dice el calendario."), bot, "visto hoy", "peticion-0001");
+    Check("proponer-no-guarda", draft is { Entry: null, Before: null, Outdated: false, Saved: null } && drafts.Search(new(IncludeClosed: true)).Total == 0 && drafts.Projects().Count == 0 && drafts.Related("¿Qué día cierra la nómina?", []).Count == 0 && drafts.Proposals().Single().Id == draft.Id);
+    Check("proponer-dos-veces-lo-mismo-es-una", drafts.Propose(Entry("La nómina cierra el día 25", "Lo dice el calendario."), bot, "visto hoy", "peticion-0001").Id == draft.Id && drafts.Proposals().Count == 1
+        && Fails(() => drafts.Propose(Entry("Otra cosa distinta"), bot, null, "peticion-0001")) is not null && drafts.Propose(Entry("La nómina cierra el día 25"), ana, null, "peticion-0001").Id != draft.Id);
+    var accepted = drafts.Accept(draft.Id, yes);
+    Check("aceptar-guarda-con-quien-propuso-y-quien-acepto", accepted is { Revision: 1 } && accepted.UpdatedBy == bot && accepted.Approval == yes && Wire.Encode(drafts.Read(accepted.Id)!) == Wire.Encode(accepted) && drafts.History(accepted.Id).Single() is { Reason: "visto hoy" } only && only.Approval == yes && drafts.Related("¿Qué día cierra la nómina?", []).Count == 1);
+    Check("aceptar-otra-vez-devuelve-lo-guardado", drafts.Accept(draft.Id, yes).Id == accepted.Id && drafts.Search(new()).Total == 1 && drafts.Accepted(bot, "peticion-0001")!.Id == accepted.Id && drafts.Propose(Entry("La nómina cierra el día 25", "Lo dice el calendario."), bot, null, "peticion-0001").Saved!.Id == accepted.Id);
+    var one = drafts.Propose(accepted.Id, 1, new(Body: "Lo dice el calendario de 2026."), bot); var two = drafts.Propose(accepted.Id, 1, new(Body: "Lo confirma Nómina."), ana);
+    Check("cambio-propuesto-trae-el-antes", one.Before!.Body == "Lo dice el calendario." && one.Content.Body.EndsWith("2026.") && drafts.Read(accepted.Id)!.Revision == 1);
+    drafts.Accept(two.Id, yes);
+    try { drafts.Accept(one.Id, yes); Check("propuesta-atrasada", false); }
+    catch (TeamMemoryConflictException conflict) { Check("una-propuesta-atrasada-no-tapa-otro-cambio", conflict.Changed.SequenceEqual(["cuerpo"]) && drafts.Read(accepted.Id)!.Content.Body == "Lo confirma Nómina." && drafts.Proposal(one.Id) is { Outdated: true, Before.Body: "Lo dice el calendario." }); }
+    Check("proponer-lo-que-ya-dice-se-rechaza", Fails(() => drafts.Propose(accepted.Id, 2, new(Body: "Lo confirma Nómina."), bot))!.Contains("ya dice eso") && Fails(() => drafts.Propose("nada", 1, new(Body: "x"), bot)) is not null && Fails(() => drafts.Propose(Entry("Acceso", "token ghp_" + new string('a', 36)), bot)) is not null);
+    var spill = drafts.Propose(Entry("Dato que sobra", "OTRAIRREPETIBLE en el texto"), bot);
+    Check("descartar-quita-el-texto-del-archivo", drafts.Discard(spill.Id) && !drafts.Discard(spill.Id) && !Encoding.UTF8.GetString(System.IO.File.ReadAllBytes(Path.Combine(root, "propuestas", TeamMemoryStore.FileName))).Contains("OTRAIRREPETIBLE"));
+    clock.Now = clock.Now.AddDays(TeamMemoryStore.ProposalDays + 1);
+    Check("una-propuesta-vence", drafts.Proposals().Count == 0 && drafts.Waiting().Proposals == 0 && Fails(() => drafts.Accept(one.Id, yes)) is not null);
+    var full = new TeamMemoryStore(Path.Combine(root, "llena"), clock); full.Propose(Entry("Propuesta cero"), bot);
+    using (var filling = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(root, "llena", TeamMemoryStore.FileName)};Pooling=False"))
+    {
+        filling.Open(); using var command = filling.CreateCommand();
+        command.CommandText = $"WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<{TeamMemoryStore.MaximumProposals - 1}) INSERT INTO proposals SELECT id||i, utc, entry_seq, revision, author, verified, agent, reason, content, progress FROM proposals, n"; command.ExecuteNonQuery();
+    }
+    Check("propuestas-acotadas", full.Proposals().Count == TeamMemoryStore.MaximumProposals && Fails(() => full.Propose(Entry("Una más"), bot))!.Contains("sin decidir"));
+    var racing = drafts.Propose(accepted.Id, 2, new(Status: "descartado"), bot);
+    var winners = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Task.Run(() => drafts.Accept(racing.Id, yes).Revision)));
+    Check("aceptar-a-la-vez-guarda-una-vez", winners.All(revision => revision == 3) && drafts.Read(accepted.Id)!.Revision == 3 && drafts.History(accepted.Id).Count == 3);
+
+    // Volver atrás.
+    Check("volver-exige-motivo-y-una-revision-anterior", Fails(() => drafts.Update(accepted.Id, 3, new(BackTo: 1), ana))!.Contains("motivo") && Fails(() => drafts.Update(accepted.Id, 3, new(BackTo: 3), ana, "x")) is not null && Fails(() => drafts.Update(accepted.Id, 3, new(BackTo: 0), ana, "x")) is not null);
+    var returned = drafts.Update(accepted.Id, 3, new(BackTo: 1), ana, "Era lo correcto");
+    Check("volver-crea-otra-revision-y-no-borra-nada", returned is { Revision: 4, Content: { Body: "Lo dice el calendario.", Status: "vigente" }, Approval: null } && drafts.History(accepted.Id) is { Count: 4 } all && all[0].Reason == "Era lo correcto" && drafts.Update(accepted.Id, 4, new(BackTo: 1), ana, "otra vez").Revision == 4);
+    var proven = drafts.Add(Entry("El lote corre a las tres"), bot); drafts.Update(proven.Id, 1, new(Body: "Se vio en el registro.", Certainty: "comprobada", Evidence: [proof]), bot);
+    Check("volver-de-comprobada-a-hipotesis-con-motivo", drafts.Update(proven.Id, 2, new(BackTo: 1), ana, "El registro era de otro servidor") is { Revision: 3, Content: { Certainty: "hipotesis", Body: "" } });
+
+    // Notas parecidas.
+    foreach (var (name, a1, b1, same) in new[] {
+        ("con-otras-palabras-de-relleno", "El cierre redondea dos veces", "Cierre: se redondea dos veces", true), ("singular-y-plural", "Los importes van en céntimos", "El importe va en céntimos", true), ("otra-forma-del-verbo", "Doble redondeo en el cierre", "El cierre redondea doble", true),
+        ("otro-numero", "La nómina cierra el día 25", "La nómina cierra el día 30", false), ("otro-tema", "El cierre redondea dos veces", "El informe tarda dos horas", false), ("una-palabra-en-comun", "Despliegue", "Despliegue del catálogo", false), ("igual", "Despliegue", "despliegue", true) })
+        Check("parecidas-" + name, TeamMemoryStore.SameSubject(a1, b1) == same);
+    var twin = new TeamMemoryStore(Path.Combine(root, "parecidas")); var kept = twin.Add(Entry("El cierre redondea dos veces", "La tasa de cambio se toma del Banco Central a las ocho."), ana); twin.Add(Entry("El cierre redondea dos veces", project: "Almacén"), ana);
+    var done = twin.Add(Entry("Revisar el informe mensual", kind: "tarea", status: "hecha"), ana); var rejected = twin.Add(Entry("El índice nocturno falla los lunes", status: "descartado"), ana);
+    Check("avisa-de-la-parecida-del-mismo-proyecto", twin.Similar(Entry("Cierre: redondea dos veces")).Single().Id == kept.Id && twin.Similar(Entry("La tasa de cambio se toma a las ocho")).Single().Id == kept.Id && twin.Similar(Entry("Los precios llegan sin impuesto")).Count == 0);
+    Check("lo-ya-descartado-tambien-avisa-y-la-tarea-hecha-no", twin.Similar(Entry("El índice nocturno falla los lunes")).Single().Id == rejected.Id && twin.Similar(Entry("Revisar el informe mensual", kind: "tarea")).Count == 0);
+
+    // En qué quedó una tarea, y el archivo que ya usa la versión publicada.
+    var work = drafts.Add(Entry("Migrar los importes", "Pasarlos a céntimos.", "tarea", "en-curso") with { Progress = "Hecho el esquema.\nFalta la carga PALABRADEAVANCE." }, bot);
+    Check("quedo-se-guarda-se-busca-y-solo-es-de-tareas", drafts.Read(work.Id)!.Content.Progress!.EndsWith("PALABRADEAVANCE.") && drafts.Search(new(Text: "palabradeavance")).Hits.Single().Entry.Id == work.Id && Fails(() => drafts.Add(Entry("Nota") with { Progress = "x" }, bot)) is not null);
+    var moved = drafts.Update(work.Id, 1, new(Progress: "Hecha la carga."), ana);
+    Check("cambiar-solo-quedo-es-una-revision", moved.Revision == 2 && drafts.History(work.Id)[1].Content.Progress!.StartsWith("Hecho el esquema") && drafts.Update(work.Id, 2, new(Progress: "Hecha la carga."), ana).Revision == 2 && drafts.Update(work.Id, 2, new(BackTo: 1), ana, "x").Content.Progress!.StartsWith("Hecho el esquema"));
+    var older = Path.Combine(root, "archivo-anterior"); Directory.CreateDirectory(older); System.IO.File.Copy(Path.Combine(root, "propuestas", TeamMemoryStore.FileName), Path.Combine(older, TeamMemoryStore.FileName));
+    object? Raw(string sql) { using var c = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(older, TeamMemoryStore.FileName)};Pooling=False"); c.Open(); using var command = c.CreateCommand(); command.CommandText = sql; return command.ExecuteScalar(); }
+    Check("la-version-publicada-no-encuentra-campos-nuevos", (string)Raw("SELECT value FROM meta WHERE key='format'")! == "team-memory/1" && (string)Raw("SELECT group_concat(DISTINCT j.key) FROM revisions r, json_each(r.content) j ORDER BY j.key")! is var keys && keys.Split(',').ToHashSet().SetEquals(["project", "kind", "title", "body", "status", "scope", "evidence", "certainty", "says", "shouldSay"]), (string)Raw("SELECT group_concat(DISTINCT j.key) FROM revisions r, json_each(r.content) j")!);
+    Raw("DROP TABLE proposals; DROP TABLE revision_extras; DROP INDEX revisions_author;");
+    var before = SHA256.HashData(System.IO.File.ReadAllBytes(Path.Combine(older, TeamMemoryStore.FileName))); var upgraded = new TeamMemoryStore(older);
+    Check("leer-un-archivo-anterior-no-lo-cambia", upgraded.Read(work.Id) is { Revision: 3, Content.Progress: null } && upgraded.Proposals().Count == 0 && upgraded.Resume("Ana", null).LastChange > 0 && upgraded.History(work.Id).Count == 3 && SHA256.HashData(System.IO.File.ReadAllBytes(Path.Combine(older, TeamMemoryStore.FileName))).SequenceEqual(before));
+    var many = await Task.WhenAll(Enumerable.Range(0, 6).Select(i => Task.Run(() => new TeamMemoryStore(older).Propose(Entry("Propuesta simultánea " + i), bot).Id)));
+    Check("escribir-en-un-archivo-anterior-lo-amplia", many.Distinct().Count() == 6 && upgraded.Proposals().Count == 6 && upgraded.Update(work.Id, 3, new(Progress: "Sigue."), bot).Content.Progress == "Sigue." && upgraded.Read(work.Id)!.Content.Progress == "Sigue.");
+    var doomed = upgraded.Propose(work.Id, 4, new(Status: "hecha"), bot); upgraded.Erase(work.Id, 4);
+    Check("borrar-una-entrada-quita-sus-propuestas", upgraded.Proposal(doomed.Id) is null && (long)Raw("SELECT COUNT(*) FROM revision_extras x LEFT JOIN entries e ON e.seq=x.entry_seq WHERE e.seq IS NULL")! == 0);
+
+    // Retomar.
+    var time = new Clock(new(2026, 5, 4, 10, 0, 0, TimeSpan.Zero)); var log = new TeamMemoryStore(Path.Combine(root, "retomar"), time);
+    TeamMemoryAuthor claude = new("sin identificar", false, "Claude Code"), codex = new("sin identificar", false, "Codex"), eva = new("Eva", true), evaCodex = new("Eva", true, "Codex");
+    var old = log.Add(Entry("Nota antigua"), codex); time.Now = time.Now.AddDays(20);
+    var mineTask = log.Add(Entry("Conectar el lector", kind: "tarea", status: "en-curso") with { Progress = "Falta el puerto." }, claude); var later = log.Add(Entry("Ordenar los registros", kind: "tarea"), claude); time.Now = time.Now.AddHours(1);
+    var theirs = log.Add(Entry("Probar la carga", kind: "tarea", status: "en-curso") with { Progress = "Va por el lote 3." }, codex); var found = log.Add(Entry("El lector exige TLS"), codex); log.Update(old.Id, 1, new(Status: "descartado"), codex); log.Add(Entry("Tarea sin dueño", kind: "tarea"), codex);
+    log.Add(Entry("Eso va en otro proyecto", project: "Almacén"), codex);
+    var back = log.Resume(null, "claude code", "Pagos");
+    Check("retomar-trae-lo-tuyo-y-lo-que-cambio", back is { FromOwn: true, OwnTotal: 2, ChangesTotal: 4, OthersTotal: 1, Waiting: 1 } && back.Own.Select(e => e.Id).SequenceEqual([mineTask.Id, later.Id]) && back.Own[0].Content.Progress == "Falta el puerto." && back.Others.Single().Id == theirs.Id
+        && back.Changes.Single(c => c.Entry.Id == old.Id) is { What: "cerrada" } shut && shut.Fields.SequenceEqual(["estado"]) && back.Changes.Single(c => c.Entry.Id == found.Id).What == "nueva" && back.Team.Single().Author == codex);
+    Check("retomar-todos-los-proyectos", log.Resume(null, "Claude Code").ChangesTotal == 5);
+    log.Update(mineTask.Id, 1, new(Progress: "Puerto listo."), codex);
+    Check("una-tarea-que-otro-sigue-deja-de-ser-tuya", log.Resume(null, "Claude Code") is { OwnTotal: 1, OthersTotal: 2 } taken && taken.Changes[0] is { What: "cambiada" } step1 && step1.Fields.SequenceEqual(["quedo"]) && log.Resume(null, "Codex") is { OthersTotal: 0, ChangesTotal: 0, FromOwn: true });
+    Check("quien-no-anoto-ve-los-ultimos-dias", log.Resume("Nadie", null) is { FromOwn: false, OwnTotal: 0 } newcomer && newcomer.Changes.All(c => c.Entry.Id != old.Id || c.What == "cerrada") && newcomer.ChangesTotal == 7 && log.Resume(null, null) is { FromOwn: false, OwnTotal: 0 });
+    Check("desde-un-cambio-concreto", log.Resume(null, "Claude Code", since: log.Resume(null, null).LastChange) is { ChangesTotal: 0, SinceUtc: null });
+    log.Add(Entry("Con cuenta", kind: "tarea", status: "en-curso"), eva); log.Update(old.Id, 2, new(Status: "vigente"), claude); log.Update(found.Id, 1, new(Status: "descartado"), TeamMemoryStore.Server);
+    Check("con-cuenta-lo-tuyo-vale-con-cualquier-herramienta", log.Resume("Eva", "Codex") is { FromOwn: true, OwnTotal: 1, ChangesTotal: 2 } account && account.Changes.Any(c => c.What == "reabierta") && account.Team.All(t => t.Author.Name != "RAG" && t.Author.Name != "Eva"));
+    log.Add(Entry("Desde otra herramienta"), evaCodex); log.Add(Entry("Otra más"), eva);
+    Check("los-cambios-se-cuentan-desde-esa-herramienta", log.Resume("Eva", "Codex").ChangesTotal == 1 && log.Resume("Eva", null).ChangesTotal == 0);
+    Check("resumen-para-el-aviso", log.Waiting().InProgress == 3);
+
     // Copia de seguridad y espacio de trabajo portátil la incluyen.
     Check("copia-de-seguridad-la-incluye", BackupIncludes(state, Path.Combine(root, "copia")));
 }
@@ -213,22 +299,29 @@ foreach (var identity in new[] { true, false })
 {
     var tag = identity ? "con-cuentas" : "acceso-abierto";
     var host = await Host.Start(Path.Combine(root, tag), identity); using var client = new HttpClient { BaseAddress = new(host.Origin) };
-    var asGuest = false; // Persona sin acceso al documento reservado ni al código de «nomina».
+    var asService = false; var asGuest = false; // Persona sin acceso al documento reservado ni al código de «nomina».
     async Task<(int Status, JsonElement Body)> Send(HttpMethod method, string route, object? body = null, string person = "ana", string role = "autor", bool sameOrigin = true)
     {
         using var request = new HttpRequestMessage(method, route);
-        if (asGuest) request.Headers.Add("X-Invitado", "1");
+        if (asGuest) request.Headers.Add("X-Invitado", "1"); if (asService) request.Headers.Add("X-Servicio", "1");
         if (identity) request.Headers.Add("X-Persona", person); request.Headers.Add("X-Rol", role);
         if (sameOrigin && method != HttpMethod.Get) request.Headers.Add("Origin", host.Origin);
         if (body is not null) request.Content = JsonContent.Create(body);
         using var response = await client.SendAsync(request); var text = await response.Content.ReadAsStringAsync();
         return ((int)response.StatusCode, text.StartsWith('{') || text.StartsWith('[') ? JsonDocument.Parse(text).RootElement : JsonSerializer.SerializeToElement(text));
     }
-    async Task<(bool Error, string Text, JsonElement Data)> Tool(string name, object arguments, string person = "agente-a", string role = "autor")
+    async Task<(bool Error, string Text, JsonElement Data)> Call(string name, object arguments, string person = "agente-a", string role = "autor")
     {
         var (status, body) = await Send(HttpMethod.Post, "/mcp", new { jsonrpc = "2.0", id = 1, method = "tools/call", @params = new { name, arguments } }, person, role, sameOrigin: false);
         if (status != 200 || !body.TryGetProperty("result", out var result)) throw new InvalidOperationException($"MCP {status}: {body}");
         return (result.GetProperty("isError").GetBoolean(), result.GetProperty("content")[0].GetProperty("text").GetString()!, result.TryGetProperty("structuredContent", out var data) ? data : default);
+    }
+    // Lo que un agente propone y su persona aprueba en la misma conversación. Los dos pasos por separado se prueban abajo.
+    async Task<(bool Error, string Text, JsonElement Data)> Tool(string name, object arguments, string person = "agente-a", string role = "autor")
+    {
+        var first = await Call(name, arguments, person, role);
+        return name != "actualizar-contexto" || first.Error || first.Data.GetProperty("guardada").GetBoolean() ? first
+            : await Call(name, new { propuesta = first.Data.GetProperty("propuesta").GetProperty("id").GetString(), aprobada = true }, person, role);
     }
     async Task<string[]> Tools(string role) { var (_, body) = await Send(HttpMethod.Post, "/mcp", new { jsonrpc = "2.0", id = 1, method = "tools/list" }, role: role, sameOrigin: false); return [.. body.GetProperty("result").GetProperty("tools").EnumerateArray().Select(t => t.GetProperty("name").GetString()!)]; }
 
@@ -356,8 +449,90 @@ foreach (var identity in new[] { true, false })
     Check(tag + "-entrada-con-cita-perdida-aun-se-puede-cambiar", !(await Tool("actualizar-contexto", new { id = documentedId, revision = 1, cuerpo = "Sigue igual", evidencias = new[] { new { tipo = "documento", referencia = reference } } })).Error);
 
     // Rutas de la pantalla.
+    // Proponer y luego guardar.
+    string? me = identity ? null : "Marta"; string by = identity ? "ana" : "Marta";
+    async Task<JsonElement> Pending() => (await Send(HttpMethod.Get, "/api/team-memory/proposals")).Body.GetProperty("propuestas");
+    async Task<(bool Error, string Text, JsonElement Data)> Answer(string proposal, bool accept, string person = "agente-a") => await Call("actualizar-contexto", new { propuesta = proposal, aprobada = accept }, person);
+    static string Id((bool Error, string Text, JsonElement Data) answer) => answer.Data.GetProperty("propuesta").GetProperty("id").GetString()!;
+    var asked1 = await Call("actualizar-contexto", new { proyecto = "Turnos", tipo = "hallazgo", titulo = "El turno de noche cierra a las seis", cuerpo = "Lo dice el tablero.\nSalvo festivos.", agente = "Codex", motivo = "visto en planta" });
+    var draftId = Id(asked1); var waiting = await Pending();
+    Check(tag + "-proponer-no-guarda-y-ensena-lo-que-seria", !asked1.Error && asked1.Text.StartsWith("PROPUESTA: todavía no se guardó nada.") && asked1.Text.Contains("cuerpo:\n+ Lo dice el tablero.\n+ Salvo festivos.") && asked1.Text.Contains("No la apruebes por tu cuenta") && asked1.Text.Contains(TeamMemoryTools.Notice)
+        && waiting.GetArrayLength() == 1 && waiting[0].GetProperty("motivo").GetString() == "visto en planta" && (await Tool("consultar-contexto", new { proyecto = "Turnos" })).Text.Contains("no tiene entradas")
+        && !(await Tool("rag_search", new { query = "turno de noche cierra" })).Text.Contains("turno de noche") && !(await Send(HttpMethod.Get, "/api/team-memory/export")).Body.GetString()!.Contains("turno de noche"));
+    Check(tag + "-el-menu-cuenta-lo-que-espera-decision", (await Send(HttpMethod.Get, "/api/product")).Body.GetProperty("waiting").GetProperty("proposals").GetInt32() == 1 && (await Send(HttpMethod.Get, "/api/product", role: "lector")).Body.GetProperty("waiting").GetProperty("proposals").GetInt32() == 0
+        && (await Send(HttpMethod.Get, "/api/team-memory/proposals", role: "lector")).Status == 403 && (await Send(HttpMethod.Post, $"/api/team-memory/proposals/{draftId}/decide", new { aprobar = true }, role: "lector")).Status == 403);
+    Check(tag + "-aprobar-solo-lleva-la-decision", (await Call("actualizar-contexto", new { propuesta = draftId, aprobada = true, titulo = "Otro título" })).Error && (await Call("actualizar-contexto", new { aprobada = true, proyecto = "Turnos", tipo = "tarea", titulo = "Sin pasar por la persona" })).Text.Contains("Primero propón")
+        && (await Call("actualizar-contexto", new { propuesta = draftId })).Text.StartsWith("Sin guardar todavía.") && (await Pending()).GetArrayLength() == 1);
+    if (identity) Check(tag + "-otro-agente-no-aprueba-lo-ajeno", (await Answer(draftId, true, "agente-b")).Text.Contains("la decide quien la hizo") && (await Pending()).GetArrayLength() == 1);
+    var agreed = await Answer(draftId, true); var agreedEntry = agreed.Data.GetProperty("entrada"); var turnId = agreedEntry.GetProperty("id").GetString()!;
+    Check(tag + "-aprobada-en-el-chat-lo-dice", agreed.Text.StartsWith("Entrada guardada.") && agreed.Text.Contains("aprobación declarada por el agente") && agreedEntry.GetProperty("aprobada").GetProperty("declarada").GetBoolean() && !agreedEntry.GetProperty("aprobada").GetProperty("comprobado").GetBoolean() && (await Pending()).GetArrayLength() == 0);
+    Check(tag + "-aprobar-dos-veces-no-duplica", (await Answer(draftId, true)).Data.GetProperty("entrada").GetProperty("id").GetString() == turnId && (await Answer(new string('0', 32), true)).Text.Contains("ya se decidió"));
+    var changing = await Call("actualizar-contexto", new { id = turnId, revision = 1, cuerpo = "Lo dice el tablero.\nTambién festivos.", agente = "Codex" });
+    var (decided, decision) = await Send(HttpMethod.Post, $"/api/team-memory/proposals/{Id(changing)}/decide", new { aprobar = true, autor = me }); var result = decision.GetProperty("entrada");
+    Check(tag + "-un-cambio-ensena-antes-y-despues", changing.Text.Contains("cuerpo:\n  Lo dice el tablero.\n- Salvo festivos.\n+ También festivos.") && !changing.Text.Contains("titulo:"));
+    Check(tag + "-aprobada-en-la-pantalla-dice-quien", decided == 200 && result.GetProperty("revision").GetInt32() == 2 && result.GetProperty("aprobada").GetProperty("nombre").GetString() == by && result.GetProperty("aprobada").GetProperty("comprobado").GetBoolean() == identity && !result.GetProperty("aprobada").GetProperty("declarada").GetBoolean()
+        && result.GetProperty("actualizadoPor").GetProperty("agente").GetString() == "Codex" && (await Tool("consultar-contexto", new { id = turnId })).Text.Contains("aprobada por " + by));
+    var unwanted = Id(await Call("actualizar-contexto", new { id = turnId, revision = 2, estado = "descartado" }));
+    Check(tag + "-descartar", (await Send(HttpMethod.Post, $"/api/team-memory/proposals/{unwanted}/decide", new { aprobar = false })).Status == 200 && (await Send(HttpMethod.Post, $"/api/team-memory/proposals/{unwanted}/decide", new { aprobar = false })).Status == 404 && (await Answer(unwanted, true)).Error
+        && (await Tool("consultar-contexto", new { id = turnId })).Data.GetProperty("entrada").GetProperty("revision").GetInt32() == 2);
+
+    // Lo que ya existe.
+    var twin = await Call("actualizar-contexto", new { proyecto = "turnos", tipo = "hallazgo", titulo = "Turno de noche: cierra a las seis" }, "agente-b"); var twinAgain = await Call("actualizar-contexto", new { proyecto = "Turnos", tipo = "hallazgo", titulo = "Los turnos de noche cierran a las seis" });
+    Check(tag + "-avisa-de-una-nota-y-de-una-propuesta-parecidas", twin.Text.Contains("Ya hay notas parecidas") && twin.Text.Contains(turnId) && twin.Data.GetProperty("propuesta").GetProperty("parecidas").GetArrayLength() == 1 && twinAgain.Text.Contains("Otra propuesta sin decidir parece lo mismo") && twinAgain.Text.Contains(Id(twin)));
+    await Answer(Id(twin), false, "agente-b"); await Answer(Id(twinAgain), false);
+    var (similarStatus, similar) = await Send(HttpMethod.Post, "/api/team-memory/entries", new { proyecto = "Turnos", tipo = "hallazgo", titulo = "El turno de noche cierra a las seis", autor = me }); var (anyway, _) = await Send(HttpMethod.Post, "/api/team-memory/entries", new { proyecto = "Turnos", tipo = "hallazgo", titulo = "El turno de noche cierra a las seis", cuerpo = "En la otra planta.", autor = me, aunqueHayaParecidas = true });
+    Check(tag + "-la-pantalla-pide-confirmar-otra-parecida", similarStatus == 409 && similar.GetProperty("code").GetString() == "parecida" && similar.GetProperty("parecidas")[0].GetProperty("id").GetString() == turnId && anyway == 200);
+
+    // Una propuesta que se quedó atrás.
+    var late = Id(await Call("actualizar-contexto", new { id = turnId, revision = 2, titulo = "El turno de noche cierra a las siete" })); await Send(HttpMethod.Post, "/api/team-memory/entries/" + turnId, new { revision = 2, cuerpo = "Lo cambió Marta.", autor = me });
+    var lateAnswer = await Answer(late, true); var (lateStatus, lateBody) = await Send(HttpMethod.Post, $"/api/team-memory/proposals/{late}/decide", new { aprobar = true, autor = me });
+    Check(tag + "-propuesta-atrasada-no-se-guarda", lateAnswer.Error && lateAnswer.Text.Contains("Lo cambió Marta.") && lateStatus == 409 && lateBody.GetProperty("code").GetString() == "revision" && (await Pending())[0].GetProperty("desactualizada").GetBoolean() && (await Call("actualizar-contexto", new { propuesta = late })).Text.Contains("Ya no se puede guardar"));
+    Check(tag + "-guardarla-editada-la-retira", (await Send(HttpMethod.Post, "/api/team-memory/entries/" + turnId, new { revision = 3, titulo = "El turno de noche cierra a las siete", propuesta = late, autor = me })).Status == 200 && (await Pending()).GetArrayLength() == 0);
+
+    // Volver atrás, también con aprobación.
+    Check(tag + "-volver-pide-motivo-y-va-solo", (await Call("actualizar-contexto", new { id = turnId, revision = 4, volverA = 1 })).Text.Contains("motivo") && (await Call("actualizar-contexto", new { id = turnId, revision = 4, volverA = 1, titulo = "Otro título más", motivo = "x" })).Text.Contains("no se combina"));
+    var going = await Call("actualizar-contexto", new { id = turnId, revision = 4, volverA = 1, motivo = "Sí cierra a las seis" });
+    Check(tag + "-volver-ensena-lo-que-cambia", going.Text.Contains("titulo:\n- El turno de noche cierra a las siete\n+ El turno de noche cierra a las seis") && (await Answer(Id(going), true)).Data.GetProperty("entrada").GetProperty("cuerpo").GetString() == "Lo dice el tablero.\nSalvo festivos.");
+    Check(tag + "-volver-desde-la-pantalla", (await Send(HttpMethod.Post, "/api/team-memory/entries/" + turnId, new { revision = 5, volverA = 4, motivo = "No, a las siete", autor = me })).Body.GetProperty("titulo").GetString() == "El turno de noche cierra a las siete" && (await Send(HttpMethod.Get, "/api/team-memory/entries/" + turnId)).Body.GetProperty("historial").GetArrayLength() == 6);
+
+    // Correcciones: el dato reservado no sale en una propuesta y no quedan dos pendientes del mismo dato.
+    var bonus = Doc(Ref((await Tool("rag_search", new { query = "bono anual directivo" })).Data.GetProperty("citations").EnumerateArray().Single(c => c.GetProperty("document").GetString() == "reservado.md")));
+    var fixA = Id(await Call("actualizar-contexto", new { proyecto = "Turnos", tipo = "correccion", dice = "15 sueldos", debeDecir = "16 sueldos", cuerpo = "Según el acta.", evidencias = new[] { bonus } })); var secondFix = await Call("actualizar-contexto", new { proyecto = "Turnos", tipo = "correccion", dice = "15 sueldos", debeDecir = "17 sueldos", cuerpo = "Según otra acta.", evidencias = new[] { bonus } });
+    asGuest = true; var seen = (await Send(HttpMethod.Get, "/api/team-memory/proposals")).Body.ToString(); var seenByAgent = await Call("actualizar-contexto", new { propuesta = fixA }); asGuest = false;
+    Check(tag + "-propuesta-con-dato-reservado-oculta", !seen.Contains("sueldos") && !seen.Contains("reservado.md") && !seenByAgent.Text.Contains("sueldos") && seenByAgent.Text.Contains("no puedes abrir") && (await Pending()).ToString().Contains("16 sueldos") && secondFix.Text.Contains(fixA));
+    var fixedId = (await Answer(fixA, true)).Data.GetProperty("entrada").GetProperty("id").GetString()!;
+    Check(tag + "-no-se-aprueban-dos-correcciones-del-mismo-dato", (await Answer(Id(secondFix), true)).Text.Contains(fixedId) && (await Answer(Id(secondFix), false)).Data.GetProperty("descartada").GetBoolean());
+    await Tool("actualizar-contexto", new { id = fixedId, revision = 1, estado = "descartada" }); var reopened = await Tool("actualizar-contexto", new { id = fixedId, revision = 2, volverA = 1, motivo = "Sí estaba mal" });
+    Check(tag + "-una-correccion-vuelve-a-estar-pendiente", reopened.Data.GetProperty("entrada") is var live && live.GetProperty("estado").GetString() == "pendiente" && live.GetProperty("dice").GetString() == "15 sueldos" && (await Marks((await Tool("rag_search", new { query = "bono anual directivo" })).Data.GetProperty("citations").EnumerateArray().Single(c => c.GetProperty("document").GetString() == "reservado.md"))).GetArrayLength() == 1);
+
+    if (!identity)
+    {
+        var unsigned = Id(await Call("actualizar-contexto", new { id = turnId, revision = 6, cuerpo = "Sin nombre." })); var (_, silent) = await Send(HttpMethod.Post, $"/api/team-memory/proposals/{unsigned}/decide", new { aprobar = true });
+        Check(tag + "-aprobar-sin-dar-nombre", silent.GetProperty("entrada").GetProperty("aprobada").GetProperty("nombre").GetString() == "sin identificar" && (await Tool("consultar-contexto", new { id = turnId })).Text.Contains("sin identificar, aprobada en la pantalla"));
+    }
+
+    // Retomar.
+    await Tool("actualizar-contexto", new { proyecto = "Turnos", tipo = "tarea", estado = "en-curso", titulo = "Pasar los turnos al calendario", quedo = "Hecho enero.\nSigue febrero.", agente = "Claude Code" }); await Tool("actualizar-contexto", new { proyecto = "Turnos", tipo = "tarea", estado = "en-curso", titulo = "Avisar a planta", quedo = "Falta el turno de tarde.", agente = "Codex" }, "agente-b");
+    var left = Id(await Call("actualizar-contexto", new { proyecto = "Turnos", tipo = "tarea", titulo = "Pedir el calendario de 2027", agente = "Claude Code" }));
+    var resumed = await Tool("consultar-contexto", new { retomar = true, proyecto = "Turnos", agente = "Claude Code" }); var others = await Tool("consultar-contexto", new { retomar = true, proyecto = "Turnos", agente = "Codex" }, "agente-b");
+    Check(tag + "-retomar-por-mcp", resumed.Text.StartsWith("# Para retomar · Turnos") && resumed.Text.Contains("Pasar los turnos al calendario. Quedó: Hecho enero. Sigue febrero.") && resumed.Text.Contains("nueva: [tarea · en-curso] Avisar a planta") && resumed.Text.Contains("Pedir el calendario de 2027 (propuesta " + left) && resumed.Text.EndsWith(TeamMemoryTools.Notice)
+        && resumed.Data is { } state && state.GetProperty("tuyas")[0].GetProperty("titulo").GetString() == "Pasar los turnos al calendario" && state.GetProperty("cambiosTotal").GetInt32() == 1 && others.Data.GetProperty("cambiosTotal").GetInt32() == 0 && others.Text.Contains("## Tareas en curso de otros"));
+    var (resumeStatus, screen) = await Send(HttpMethod.Get, "/api/team-memory/resume?proyecto=Turnos" + (identity ? "" : "&autor=Marta"), role: "lector");
+    Check(tag + "-retomar-en-la-pantalla", resumeStatus == 200 && screen.GetProperty("desdeTuUltimaAnotacion").GetBoolean() && screen.GetProperty("otras").GetArrayLength() == 2 && screen.GetProperty("propuestas").GetInt32() == 0 && screen.GetProperty("cambios").EnumerateArray().Any(c => c.GetProperty("entrada").GetProperty("quedo").GetString() == "Falta el turno de tarde."));
+    Check(tag + "-retomar-no-se-mezcla-con-buscar", (await Tool("consultar-contexto", new { retomar = true, consulta = "turnos" })).Error && (await Tool("consultar-contexto", new { agente = "Codex" })).Error && (await Tool("consultar-contexto", new { retomar = true, autor = "Marta" })).Error == identity);
+    var (_, greeting) = await Send(HttpMethod.Post, "/mcp", new { jsonrpc = "2.0", id = 1, method = "initialize", @params = new { protocolVersion = "2025-06-18" } }, sameOrigin: false); var hello = greeting.GetProperty("result").GetProperty("instructions").GetString()!;
+    Check(tag + "-al-conectar-avisa-solo-con-numeros", hello.Contains("Ahora hay 2 tareas en curso y 1 propuesta sin decidir.") && hello.Contains("retomar") && !hello.Contains("calendario") && !hello.Contains("Turnos"), hello);
+    var (_, defined) = await Send(HttpMethod.Post, "/mcp", new { jsonrpc = "2.0", id = 1, method = "tools/list" }, sameOrigin: false); var fields = defined.GetProperty("result").GetProperty("tools").EnumerateArray().Single(t => t.GetProperty("name").GetString() == "consultar-contexto").GetProperty("inputSchema").GetProperty("properties");
+    Check(tag + "-esquema-sin-huecos", fields.TryGetProperty("autor", out _) == !identity && fields.EnumerateObject().All(f => f.Value.ValueKind == JsonValueKind.Object));
+    if (identity)
+    {
+        asService = true;
+        var direct = await Send(HttpMethod.Post, "/api/team-memory/entries", new { proyecto = "Turnos", tipo = "tarea", titulo = "No debe quedar" }); var alone = await Send(HttpMethod.Post, $"/api/team-memory/proposals/{left}/decide", new { aprobar = true });
+        asService = false; Check(tag + "-una-credencial-no-guarda-ni-decide-por-la-web", direct.Status == 403 && alone.Status == 403 && (await Pending()).GetArrayLength() == 1);
+    }
+
     var overview = (await Send(HttpMethod.Get, "/api/team-memory", role: "lector")).Body;
-    Check(tag + "-resumen-segun-el-rol", !overview.GetProperty("puedeEscribir").GetBoolean() && !overview.GetProperty("puedeBorrar").GetBoolean() && overview.GetProperty("proyectos")[0].GetProperty("nombre").GetString() == "Pagos");
+    Check(tag + "-resumen-segun-el-rol", !overview.GetProperty("puedeEscribir").GetBoolean() && !overview.GetProperty("puedeBorrar").GetBoolean() && overview.GetProperty("propuestas").GetInt32() == 0 && overview.GetProperty("proyectos").EnumerateArray().Select(p => p.GetProperty("nombre").GetString()).SequenceEqual(["Turnos", "Pagos", "Viajes"]));
     var (made, web) = await Send(HttpMethod.Post, "/api/team-memory/entries", new { proyecto = "Pagos", tipo = "tarea", titulo = "Revisar el informe", alcance = "proyecto", clave = (string?)null, evidencias = Array.Empty<object>(), autor = identity ? null : "Marta", solicitud = Guid.NewGuid().ToString() });
     var webId = web.GetProperty("id").GetString()!;
     Check(tag + "-alta-desde-la-pantalla", made == 200 && web.GetProperty("creadoPor").GetProperty("nombre").GetString() == (identity ? "ana" : "Marta"));
@@ -376,6 +551,7 @@ foreach (var identity in new[] { true, false })
         && (await Send(HttpMethod.Post, $"/api/team-memory/entries/{webId}/erase", new { revision = 2, confirmar = true }, role: "admin")).Status == 200 && (await Send(HttpMethod.Get, "/api/team-memory/entries/" + webId)).Status == 404);
     await host.Stop();
 }
+Check("rol-minimo-de-las-propuestas", AccessRouteClassifier.Classify("/api/team-memory/proposals", "GET") == AccessRole.Contributor && AccessRouteClassifier.Classify("/api/team-memory/proposals/{id}/decide", "POST") == AccessRole.Contributor && AccessRouteClassifier.Classify("/api/team-memory/resume", "GET") == AccessRole.Reader);
 Check("rol-minimo-de-lo-relevante", AccessRouteClassifier.Classify("/api/team-memory/relevant", "POST") == AccessRole.Reader);
 Check("rol-minimo-de-cada-ruta", AccessRouteClassifier.Classify("/api/team-memory", "GET") == AccessRole.Reader && AccessRouteClassifier.Classify("/api/team-memory/entries", "POST") == AccessRole.Contributor
     && AccessRouteClassifier.Classify("/api/team-memory/entries/{id}", "POST") == AccessRole.Contributor && AccessRouteClassifier.Classify("/api/team-memory/entries/{id}/erase", "POST") == AccessRole.Administrator);
@@ -442,7 +618,7 @@ internal sealed class Host(string origin, WebApplication app, Func<Task> republi
         app.Use((http, next) =>
         {
             if (http.Request.Headers["X-Persona"].ToString() is { Length: > 0 } person)
-                http.Items[RequestIdentity.PrincipalKey] = new IdentityPrincipal(person, "S-1-5-21-" + person.Length, [], http.Request.Path == "/mcp" ? "Bearer" : "sintetico");
+                http.Items[RequestIdentity.PrincipalKey] = new IdentityPrincipal(person, "S-1-5-21-" + person.Length, [], http.Request.Path == "/mcp" ? "Bearer" : "sintetico") { ServiceGrants = http.Request.Headers["X-Servicio"].Count == 0 ? null : [] };
             if (http.Request.Headers["X-Invitado"].Count == 0) return next(http);
             async Task Restricted() { using var reader = DocumentReaderScope.Enter(new(new HashSet<string>())); await next(http); }
             return Restricted();
@@ -451,6 +627,12 @@ internal sealed class Host(string origin, WebApplication app, Func<Task> republi
         await app.StartAsync();
         return new("http://127.0.0.1:" + port, app, async () => { System.IO.File.WriteAllText(file, "# Conciliación bancaria\n\nAhora la conciliación bancaria se hace cada semana."); Policy("El reembolso de viajes en tren tarda 45 días y se pide en 5 días."); Reserved(15); await Publish(); }, codeRoot);
     }
+}
+
+internal sealed class Clock(DateTimeOffset now) : TimeProvider
+{
+    public DateTimeOffset Now { get; set; } = now;
+    public override DateTimeOffset GetUtcNow() => Now;
 }
 
 internal sealed class Flat : IDocumentEmbeddings

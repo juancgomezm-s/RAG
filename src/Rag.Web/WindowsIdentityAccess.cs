@@ -150,7 +150,7 @@ internal static class AccessRouteClassifier
 {
     // Lecturas por GET que exponen trabajo no publicado (FUN-003): solo contribuidores.
     private static readonly string[] ContributorGetPatterns = ["/api/editorial/candidates", "/api/editorial/publications",
-        "/api/documents/uploads", "/api/documents/uploads/{id}"];
+        "/api/documents/uploads", "/api/documents/uploads/{id}", "/api/team-memory/proposals"];
     // Lecturas que viajan por POST porque llevan un cuerpo de consulta.
     private static readonly string[] ReaderPostSuffixes =
     [

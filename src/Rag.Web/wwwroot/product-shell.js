@@ -29,6 +29,14 @@
     return node;
   }
 
+  /** Junto a la memoria del equipo, cuántas propuestas esperan una decisión. */
+  function waiting(count) {
+    const link = document.querySelector('#product-rail [data-page="/memory.html"]');
+    link?.querySelector(".rail-count")?.remove();
+    if (link && count > 0) link.append(el("span", { class: "rail-count", title: "Propuestas por decidir" }, String(count), el("span", { class: "visually-hidden", text: count === 1 ? " propuesta por decidir" : " propuestas por decidir" })));
+  }
+  document.addEventListener("rag:waiting", (event) => waiting(event.detail));
+
   async function load() {
     const ask = () => fetch("/api/product", { cache: "no-store" });
     // Sin esta respuesta la página diría que faltan permisos: un corte de red se reintenta una vez.
@@ -48,9 +56,10 @@
     for (const page of pages) {
       if (product && !page.show(product)) continue;
       if (!product && page.href !== "/ask.html") continue;
-      nav.append(el("a", { href: page.href, "aria-current": (page.href === here || page.href === "/admin.html" && management.some(item => item.href === here)) ? "page" : null, text: page.label }));
+      nav.append(el("a", { href: page.href, "aria-current": (page.href === here || page.href === "/admin.html" && management.some(item => item.href === here)) ? "page" : null, "data-page": page.href, text: page.label }));
     }
     rail.append(nav);
+    waiting(product?.waiting?.proposals ?? 0);
     const options = document.getElementById("administration-options");
     if (options) {
       options.replaceChildren();
