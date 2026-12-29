@@ -473,6 +473,8 @@ public static class LocalWorkspaceBackup
             ValidateNoUnresolvedArtifact(relative);
             var attributes = ReadAttributes(child, relative);
             if ((attributes & FileAttributes.ReparsePoint) != 0) throw Fail("ReparsePoint", "No se siguen links ni puntos de reanálisis.", relative);
+            // Copies of vectors that the index already holds: they are built again when they are missing.
+            if (LibraryVectorBlocks.IsFolder(relative)) continue;
             if ((attributes & FileAttributes.Directory) != 0) WalkTree(root, relative, files, cancellationToken, ref visited);
             else
             {

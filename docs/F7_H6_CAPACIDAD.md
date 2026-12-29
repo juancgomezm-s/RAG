@@ -26,7 +26,7 @@ Cada biblioteca tiene un almacén **SQLite** propio: `Microsoft.Data.Sqlite`, un
   2. fuente;
   3. ruta;
   4. número de fragmento.
-- **Búsqueda vectorial.** Los vectores unitarios se guardan en float32 y, además, cuantizados a int8. La búsqueda recorre en memoria la copia int8 con instrucciones SIMD. Después reordena los mejores candidatos con el coseno exacto calculado sobre el float32.
+- **Búsqueda vectorial.** Los vectores unitarios se guardan en float32 y, además, cuantizados a int8. La búsqueda recorre la copia int8 con instrucciones SIMD; desde el [bloque 4](F7_BUSQUEDA_MEMORIA_ACOTADA.md) la lee por bloques, en memoria hasta un límite y el resto desde el disco. Después reordena los mejores candidatos con el coseno exacto calculado sobre el float32.
   - Con 1 millón de fragmentos de 1.024 dimensiones, el recorrido ocupa unos 1 GB.
 - **Consulta acotada.** El ranking sale del almacén. Para construir el contexto se cargan solo las versiones de los fragmentos ancla. Con esas versiones se arma un estado mínimo en memoria y se usa la proyección de contexto existente, que añade vecinos, filas DOCX y citas.
 - **Visibilidad.** Las versiones revocadas, retiradas o fuera de audiencia se excluyen antes de contar, y antes de llenar cualquier ventana.
@@ -45,7 +45,7 @@ Cada biblioteca tiene un almacén **SQLite** propio: `Microsoft.Data.Sqlite`, un
 - **Alta.** `RegisterIndexedDocumentLibrary` crea la biblioteca con `Storage = "sqlite-index/1"` antes de su primera sincronización. Una biblioteca existente se pasa con `MigrateDocumentLibraryToIndex`. Las bibliotecas sin ese campo siguen exactamente igual que antes (8 documentos).
 - **Capacidad.** `LibraryCapacity` vale 50.000 documentos para una biblioteca indexada y 8 para la legada. La aplican el escaneo de la carpeta, la validación del estado, las subidas y la pantalla Documentos (`DocumentLibraryCapacity`). El tope de 1 MiB por archivo no cambia.
 - **Sincronización.** Cada documento se extrae en un espacio de trabajo desechable y su paquete se guarda en el índice. Los vectores se piden por lotes de 64 textos y solo para huellas que aún no tienen vector. Un paso se anota en el estado después de guardar sus vectores, y el estado se reescribe como mucho cada 30 segundos. Si el proceso se corta, la siguiente sincronización reutiliza lo que ya está en el índice. `--max-documents` limita cuántos documentos procesa una llamada.
-- **Publicación.** El identificador de la publicación es el mismo que tendría en la biblioteca legada. Antes de cambiar el estado se vuelve a escanear la carpeta y se verifican las copias de los originales. Con el bloqueo de acceso tomado, la publicación anterior se poda del índice. La caché vectorial se carga al publicar.
+- **Publicación.** El identificador de la publicación es el mismo que tendría en la biblioteca legada. Antes de cambiar el estado se vuelve a escanear la carpeta y se verifican las copias de los originales. Con el bloqueo de acceso tomado, la publicación anterior se poda del índice. Al publicar se preparan los bloques de vectores de la publicación nueva.
 - **Estado.** El `workspace.json` conserva el manifiesto (documentos, accesos y audiencias) y, por documento, el resultado y el número de fragmentos (`SegmentCount`). No guarda identificadores de fragmentos ni vectores: unos 1,2 KB por documento.
 - **Consulta.** El almacén ordena los fragmentos visibles. Después se cargan solo las versiones de los aciertos y se construye el contexto con la proyección de siempre: vecinos, filas DOCX y citas. `Corpora` lista solo las versiones de los aciertos, no la biblioteca entera.
 - **Citas.** La evidencia se busca por su columna en el índice. Después se aplican las mismas comprobaciones que en la biblioteca legada: versión visible, bytes del original, y reextracción CSV o DOCX.
@@ -151,7 +151,7 @@ En la etapa 2 la carga en frío baja porque los vectores float32, que solo se us
 
 - **Conteo vectorial aproximado.** El número de fragmentos sobre el umbral de coseno se calcula sobre la copia int8. El orden y la puntuación de la ventana son exactos.
 - **Tokenización.** FTS5 (`unicode61`, conservando los acentos) solo propone candidatos. Una palabra que contenga marcas combinantes sueltas, en texto no normalizado a NFC, podría no proponerse.
-- **Términos muy frecuentes.** La búsqueda por palabras verifica como máximo 200.000 candidatos por consulta. Si los supera, la búsqueda se marca como limitada.
+- **Términos muy frecuentes.** Hasta el bloque 4, la búsqueda por palabras verificaba como máximo 200.000 candidatos. Ahora cuenta todas las coincidencias y solo comprueba el texto de las finalistas; véase [búsqueda con memoria acotada](F7_BUSQUEDA_MEMORIA_ACOTADA.md).
 
 ## Límites conocidos (etapas 2 y 3)
 

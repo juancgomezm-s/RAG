@@ -36,4 +36,8 @@ Manifiestos, accesos, audiencias, mantenimiento y listas del trabajo de publicac
 
 ## Bloque 3 construido y validado localmente
 
-Carga de carpetas completas con sus subcarpetas, sesiones que se reanudan tras recargar la página o reiniciar el servidor, contenido repetido y versiones distintas resueltos en pantalla, y archivos de hasta 192 MiB (texto), 256 MiB (CSV y PDF) o 64 MiB (Word y Excel). Un documento grande se publica por partes que se pueden interrumpir, y uno ilegible ya no detiene a los demás. Funcionamiento, medición, compatibilidad y límites en [alimentación de gran volumen](F7_CARGA_GRAN_VOLUMEN.md). Quedan para el bloque 4 los vectores completos en memoria al consultar; el tope por documento es de 100.000 fragmentos.
+Carga de carpetas completas con sus subcarpetas, sesiones que se reanudan tras recargar la página o reiniciar el servidor, contenido repetido y versiones distintas resueltos en pantalla, y archivos de hasta 192 MiB (texto), 256 MiB (CSV y PDF) o 64 MiB (Word y Excel). Un documento grande se publica por partes que se pueden interrumpir, y uno ilegible ya no detiene a los demás. Funcionamiento, medición, compatibilidad y límites en [alimentación de gran volumen](F7_CARGA_GRAN_VOLUMEN.md). El tope por documento es de 100.000 fragmentos.
+
+## Bloque 4 construido y validado localmente
+
+La búsqueda usa como máximo la memoria para vectores que se configure (256 MiB por defecto) y lee el resto del disco, con los mismos resultados. Con 300.000 fragmentos, una consulta híbrida pasa de 3,5 s a 49 ms. Diseño, medición y límites en [búsqueda con memoria acotada](F7_BUSQUEDA_MEMORIA_ACOTADA.md). Falta medir con preguntas revisadas y vectores reales.
