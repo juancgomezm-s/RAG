@@ -160,7 +160,8 @@ public sealed partial class WorkspaceStore
                     "Documento duplicado o ajeno a la biblioteca.");
                 continue;
             }
-            Wire.Require(document is not null && Paths.SafeRelative(document.Path) && document.Bytes is >= 0 and <= Workspace.LibraryMaximumBytes
+            Wire.Require(document is not null && Paths.SafeRelative(document.Path) && document.Bytes >= 0
+                && document.Bytes <= (indexed ? DocumentLargeExtraction.FileLimit(document.Path) : Workspace.LibraryMaximumBytes)
                 && (document.IdentityPath is null || Workspace.ValidDocumentPath(document.IdentityPath))
                 && Workspace.LibraryDigest(document.Sha256) && document.ResourceId == Workspace.LibraryResourceId(library, document.IdentityPath ?? document.Path)
                 && (document.PdfExtractor is null || DocumentPdfExtraction.IsPdf(document.Path)
@@ -189,9 +190,7 @@ public sealed partial class WorkspaceStore
             Wire.Require(step is not null && step.Document is not null && documents.GetValueOrDefault(step.Document.ResourceId) == step.Document
                 && Workspace.LibraryDigest(step.ResultId) && step.SegmentIds is not null
                 && step.SegmentIds.Count <= Workspace.MaxSegmentsFor(step.Document)
-                && (indexed ? step.SegmentIds.Count == 0 && step.SegmentCount is { } count && count >= 0
-                        && count <= Workspace.MaxSegmentsFor(step.Document)
-                    : step.SegmentCount is null)
+                && (indexed ? Workspace.ValidIndexedCheckpoint(step) : step.SegmentCount is null && step.Parts is null && step.Unreadable is null)
                 && step.SegmentIds.All(Workspace.LibraryDigest) && completed.Add(step.Document.ResourceId),
                 "Checkpoint documental ajeno al manifiesto.");
     }

@@ -188,7 +188,7 @@ internal sealed class FederatedLibraryWorkbench
         return new(mode, complete ? "complete" : "partial", limited, maxContextUtf8Bytes, groups);
     }
 
-    public (FederatedLibraryCitationView View, byte[]? Original) Citation(
+    public (FederatedLibraryCitationView View, CitedOriginal? Original) Citation(
         string libraryId, string publicationId, string evidenceId,
         CancellationToken cancellation, bool includeOriginal = false)
     {
@@ -238,8 +238,9 @@ internal sealed class FederatedLibraryWorkbench
             : docx is not null ? resolved.DocxBytes
             : page.HasValue ? resolved.PdfBytes
             : resolved.TextBytes;
-        if (includeOriginal && original is null) throw new FederatedLibraryCitationUnavailableException();
-        return (view, original);
+        var cited = CitedOriginal.From(original, includeOriginal ? resolved.OriginalPath : null);
+        if (includeOriginal && cited is null) throw new FederatedLibraryCitationUnavailableException();
+        return (view, cited);
     }
 
     private async Task<FederatedLibraryQueryGroup> QueryOneAsync(string libraryId, string query, string mode,

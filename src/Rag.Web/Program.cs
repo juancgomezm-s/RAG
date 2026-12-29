@@ -532,7 +532,7 @@ if (federatedMode)
             {
                 var citation = federated.Citation(libraryId, publicationId, evidenceId, cancellation, includeOriginal: true);
                 return citation.Original is null ? Results.NotFound(new { error = "El original federado no está disponible." })
-                    : Results.File(citation.Original, citation.View.ContentType, citation.View.FileDownloadName);
+                    : citation.Original.File(citation.View.ContentType, citation.View.FileDownloadName);
             }
             catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { throw; }
             catch (Exception) { return Results.NotFound(new { error = "El original federado no está disponible." }); }
@@ -914,33 +914,31 @@ app.MapGet("/api/evidence/{resultId}/{evidenceId}", (string resultId, string evi
 PdfOriginalEndpoints.Map(app,workbench);
 app.MapGet("/api/evidence/{resultId}/{evidenceId}/docx", (string resultId, string evidenceId, CancellationToken cancellation) =>
 {
-    var evidence = workbench.Evidence(resultId, evidenceId, cancellation, includeOriginal: true);
+    var evidence = workbench.EvidenceOriginal(resultId, evidenceId, cancellation);
     Wire.Require(evidence.View.Docx is not null && evidence.Original is not null, "Esta cita no apunta a un documento Word verificable.");
-    return Results.File(evidence.Original!, contentType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        fileDownloadName: SafeDocxDownloadName(evidence.View.UnitPath));
+    return evidence.Original.File("application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        SafeDocxDownloadName(evidence.View.UnitPath));
 });
 app.MapGet("/api/evidence/{resultId}/{evidenceId}/csv", (string resultId, string evidenceId, CancellationToken cancellation) =>
 {
-    var evidence = workbench.Evidence(resultId, evidenceId, cancellation, includeOriginal: true);
+    var evidence = workbench.EvidenceOriginal(resultId, evidenceId, cancellation);
     Wire.Require(evidence.View.Csv is not null && evidence.Original is not null, "Esta cita no apunta a un CSV verificable.");
-    return Results.File(evidence.Original!, contentType: "text/csv; charset=utf-8",
-        fileDownloadName: SafeCsvDownloadName(evidence.View.UnitPath));
+    return evidence.Original.File("text/csv; charset=utf-8", SafeCsvDownloadName(evidence.View.UnitPath));
 });
 app.MapGet("/api/evidence/{resultId}/{evidenceId}/xlsx", (string resultId, string evidenceId, HttpContext http, CancellationToken cancellation) =>
 {
-    var evidence = workbench.Evidence(resultId, evidenceId, cancellation, includeOriginal: true);
+    var evidence = workbench.EvidenceOriginal(resultId, evidenceId, cancellation);
     Wire.Require(evidence.View.Xlsx is not null && evidence.Original is not null, "Esta cita no apunta a un XLSX verificable.");
     http.Response.Headers.CacheControl = "no-store";
     http.Response.Headers.XContentTypeOptions = "nosniff";
-    return Results.File(evidence.Original!, contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        fileDownloadName: "documento.xlsx");
+    return evidence.Original.File("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "documento.xlsx");
 });
 app.MapGet("/api/evidence/{resultId}/{evidenceId}/text", (string resultId, string evidenceId, HttpContext http, CancellationToken cancellation) =>
 {
-    var evidence = workbench.Evidence(resultId, evidenceId, cancellation, includeOriginal: true);
+    var evidence = workbench.EvidenceOriginal(resultId, evidenceId, cancellation);
     Wire.Require(!evidence.View.Page.HasValue && evidence.View.Docx is null && evidence.View.Csv is null && evidence.View.Xlsx is null, "Esta cita no apunta a texto plano.");
     http.Response.Headers.ContentDisposition = "inline";
-    return Results.File(evidence.Original!, contentType: "text/plain; charset=utf-8");
+    return evidence.Original!.File("text/plain; charset=utf-8");
 });
 
 Console.WriteLine($"Interfaz RAG local: http://{authority}/");

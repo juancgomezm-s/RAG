@@ -51,7 +51,7 @@ public sealed partial class Workspace
         var published = library.Published ?? throw new InvalidOperationException("Falta la publicación activa.");
         var active = index.Publications.Single(p => p.Id == published.Manifest.Id);
         Wire.Require(active.Space == LibraryIndexStore.SpaceId(published.Manifest.Space)
-            && active.Members.SequenceEqual(published.Manifest.Documents.Select(d => d.VersionId).Order(StringComparer.Ordinal)),
+            && active.Members.SequenceEqual(ManifestVersions(published.Manifest).Order(StringComparer.Ordinal)),
             "El índice no acredita las versiones activas.");
         var duplicates = new List<RetentionPublication>(); long bytes = 0;
         foreach (var publication in index.Publications.Where(p => p.Id != active.Id))

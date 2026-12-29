@@ -15,10 +15,17 @@ internal static class DocumentXlsxExtraction
     private static readonly XNamespace R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
     private static readonly XNamespace P = "http://schemas.openxmlformats.org/package/2006/relationships";
     private const int MaxXml = 2 * 1024 * 1024, MaxExpanded = 8 * 1024 * 1024;
+    // A workbook read in parts streams its sheets and keeps only the shared strings in memory.
+    internal const int LastSheetRow = 1_048_576;
+    private const long MaxLargeExpanded = 1024L * 1024 * 1024, MaxLargeStringsXml = 256L * 1024 * 1024;
+    private const int MaxLargeEntries = 512, MaxLargeSheets = 64, MaxLargeStrings = 1_000_000, MaxLargeStringCharacters = 32 * 1024 * 1024;
+    private const string PartNames = @"\A(?:\[Content_Types\]\.xml|_rels/\.rels|docProps/(?:app|core)\.xml|xl/(?:workbook|styles|sharedStrings)\.xml|xl/_rels/workbook\.xml\.rels|xl/worksheets/SHEET\.xml|xl/worksheets/_rels/SHEET\.xml\.rels|xl/theme/theme1\.xml)\z";
+    private static readonly string SmallPartNames = PartNames.Replace("SHEET", "sheet[1-8]"), LargePartNames = PartNames.Replace("SHEET", "sheet[1-9][0-9]?");
     private sealed class Rejected(string code) : Exception { internal string Code => code; }
     private sealed record Cell(string Address, string Kind, string Value, string Format);
     private sealed record Row(string Sheet, string Part, int Number, List<Cell> Header, List<Cell> Cells);
     private sealed record Book(List<Row> Rows, int Sheets);
+    private sealed record Formats(Dictionary<int, string> Custom, List<int> Styles, List<string> Strings, bool Date1904);
     internal static string? ValidateContent(ReadOnlyMemory<byte> bytes, CancellationToken token)
     {
         try { Parse(bytes, token); return null; }
@@ -50,17 +57,7 @@ internal static class DocumentXlsxExtraction
             foreach (var row in book.Rows)
             {
                 token.ThrowIfCancellationRequested();
-                var text = new StringBuilder().Append("Hoja: ").Append(row.Sheet).Append('\n');
-                var range = "A" + row.Number + ":" + DocumentXlsxLocator.ColumnName(row.Header.Count) + row.Number;
-                text.Append("Rango: ").Append(range).Append('\n');
-                for (var i = 0; i < row.Cells.Count; i++)
-                {
-                    var cell = row.Cells[i];
-                    text.Append(row.Header[i].Value).Append(" [").Append(cell.Address).Append(", ").Append(cell.Kind);
-                    if (cell.Format.Length > 0) text.Append(", formato guardado: ").Append(cell.Format);
-                    text.Append("]: ").Append(cell.Value).Append('\n');
-                }
-                var rendered = text.ToString().TrimEnd('\n');
+                var rendered = Render(row);
                 int length = Encoding.UTF8.GetByteCount(rendered);
                 total = checked(total + length);
                 Require(length <= spec.MaxSegmentBytes && total <= spec.MaxTotalBytes && segments.Count < spec.MaxSegments, "XLSX_BUDGET_EXCEEDED");
@@ -78,6 +75,160 @@ internal static class DocumentXlsxExtraction
         catch (Exception ex) when (ex is InvalidDataException or XmlException or FormatException or OverflowException or ArgumentException)
         { return Fail("XLSX_INVALID_PACKAGE"); }
     }
+    private static string Render(Row row)
+    {
+        var text = new StringBuilder().Append("Hoja: ").Append(row.Sheet).Append('\n');
+        var range = "A" + row.Number + ":" + DocumentXlsxLocator.ColumnName(row.Header.Count) + row.Number;
+        text.Append("Rango: ").Append(range).Append('\n');
+        for (var i = 0; i < row.Cells.Count; i++)
+        {
+            var cell = row.Cells[i];
+            text.Append(row.Header[i].Value).Append(" [").Append(cell.Address).Append(", ").Append(cell.Kind);
+            if (cell.Format.Length > 0) text.Append(", formato guardado: ").Append(cell.Format);
+            text.Append("]: ").Append(cell.Value).Append('\n');
+        }
+        return text.ToString().TrimEnd('\n');
+    }
+
+    /// <summary>
+    /// Reads a workbook of any admitted size with the same package, sheet and cell checks, one row at a time.
+    /// </summary>
+    internal static void ReadParts(Stream stream, string unitPath, Func<string> partSource, string sourceSha256, DocumentLargeTotals? totals,
+        Action<DocumentPart> emit, CancellationToken token)
+    {
+        try
+        {
+            using var zip = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true);
+            Require(zip.Entries.Count >= 5, "XLSX_INVALID_PACKAGE");
+            Require(zip.Entries.Count <= MaxLargeEntries, "XLSX_BUDGET_EXCEEDED");
+            var entries = new Dictionary<string, ZipArchiveEntry>(StringComparer.Ordinal);
+            var caseNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            long expanded = 0;
+            foreach (var entry in zip.Entries)
+            {
+                token.ThrowIfCancellationRequested();
+                RequireEntry(entry, caseNames, LargePartNames);
+                var limit = entry.FullName.StartsWith("xl/worksheets/sheet", StringComparison.Ordinal) ? MaxLargeExpanded
+                    : entry.FullName == "xl/sharedStrings.xml" ? MaxLargeStringsXml : MaxXml;
+                Require(entry.Length <= limit && (expanded += entry.Length) <= MaxLargeExpanded, "XLSX_BUDGET_EXCEEDED");
+                entries.Add(entry.FullName, entry);
+            }
+            XmlReader Open(string part, long limit)
+            {
+                Require(entries.TryGetValue(part, out var entry), "XLSX_INVALID_PACKAGE");
+                return XmlReader.Create(entry!.Open(), new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null,
+                    MaxCharactersInDocument = limit, MaxCharactersFromEntities = 0, CloseInput = true, IgnoreComments = true,
+                    IgnoreProcessingInstructions = true });
+            }
+            XDocument Xml(string part) { using var reader = Open(part, MaxXml); return XDocument.Load(reader, LoadOptions.None); }
+            foreach (var name in entries.Keys.Where(name => !name.StartsWith("xl/worksheets/sheet", StringComparison.Ordinal) && name != "xl/sharedStrings.xml"))
+                _ = Xml(name);
+            var (workbook, rels, date1904) = ReadWorkbook(entries.Keys, Xml);
+            var strings = new List<string>();
+            if (entries.ContainsKey("xl/sharedStrings.xml"))
+            {
+                using var reader = Open("xl/sharedStrings.xml", MaxLargeStringsXml);
+                Require(reader.MoveToContent() == XmlNodeType.Element && reader.LocalName == "sst" && reader.NamespaceURI == S.NamespaceName, "XLSX_INVALID_PACKAGE");
+                long characters = 0;
+                foreach (var item in Children(reader, token))
+                {
+                    if (item.Name != S + "si") continue;
+                    strings.Add(Text(item));
+                    characters += strings[^1].Length;
+                    Require(strings.Count <= MaxLargeStrings && characters <= MaxLargeStringCharacters, "XLSX_BUDGET_EXCEEDED");
+                }
+            }
+            var (custom, styles) = ReadStyles(entries.ContainsKey("xl/styles.xml") ? Xml("xl/styles.xml") : null);
+            var formats = new Formats(custom, styles, strings, date1904);
+
+            var segments = new List<DocumentSegment>();
+            long first = 0;
+            int text = 0, rows = 0, sheets = 0;
+            void Flush()
+            {
+                if (segments.Count == 0) return;
+                var stable = Wire.Id("document-source-unit/1", partSource(), unitPath);
+                emit(new(0, first, segments.Count, 0, segments)
+                {
+                    Xlsx = new(stable, Wire.Id(stable, sourceSha256, Extractor), Extractor, ReportHash(segments),
+                        totals?.Rows ?? rows, totals?.Sheets ?? sheets)
+                });
+                first += segments.Count;
+                segments = [];
+                text = 0;
+            }
+            foreach (var (name, part) in Sheets(workbook, rels, MaxLargeSheets, token))
+            {
+                sheets++;
+                using var reader = Open(part, MaxLargeExpanded);
+                Require(reader.MoveToContent() == XmlNodeType.Element && reader.LocalName == "worksheet" && reader.NamespaceURI == S.NamespaceName, "XLSX_INVALID_PACKAGE");
+                var sheet = new SheetRows(name, part, formats, LastSheetRow, @"\A([A-Z]{1,2})([1-9][0-9]{0,6})\z");
+                var headerSha256 = "";
+                var data = 0;
+                foreach (var row in Children(reader, token, "sheetData", () => data++))
+                {
+                    RequireSupported(row);
+                    if (row.Name != S + "row" || data == 0) { Require(row.Name != S + "row", "XLSX_UNSUPPORTED_STRUCTURE"); continue; }
+                    if (sheet.Next(row) is not { } value) continue;
+                    if (headerSha256.Length == 0) headerSha256 = Wire.Hash(Wire.Encode(value.Header));
+                    rows++;
+                    var rendered = Render(value);
+                    var bytes = Encoding.UTF8.GetBytes(rendered);
+                    Require(bytes.Length <= DocumentLargeExtraction.MaxRowSegmentBytes, "XLSX_BUDGET_EXCEEDED");
+                    segments.Add(new("", segments.Count, rendered, new(0, 0, null)
+                    {
+                        Xlsx = new(name, part, value.Number, value.Header.Count, headerSha256, Wire.Hash(Wire.Encode(value.Cells)), bytes.Length)
+                    }, Convert.ToHexStringLower(SHA256.HashData(bytes)), ""));
+                    text += bytes.Length;
+                    if (segments.Count >= DocumentLargeExtraction.PartFragments || text >= DocumentLargeExtraction.PartBytes) Flush();
+                }
+                Require(data == 1 && sheet.HasHeader, "XLSX_UNSUPPORTED_STRUCTURE");
+            }
+            Flush();
+        }
+        catch (Rejected ex) { throw new DocumentUnreadableException(ex.Code, DocumentLargeExtraction.Reason(ex.Code)); }
+        catch (Exception ex) when (ex is InvalidDataException or XmlException or FormatException or OverflowException or ArgumentException)
+        { throw new DocumentUnreadableException("XLSX_INVALID_PACKAGE", DocumentLargeExtraction.Reason("XLSX_INVALID_PACKAGE")); }
+    }
+
+    /// <summary>
+    /// Child elements of the current element, one at a time. The children of <paramref name="open"/> are returned instead of
+    /// the element itself, so a sheet with a million rows never becomes one tree.
+    /// </summary>
+    private static IEnumerable<XElement> Children(XmlReader reader, CancellationToken token, string? open = null, Action? opened = null)
+    {
+        if (reader.IsEmptyElement) yield break;
+        var depth = reader.Depth;
+        reader.Read();
+        while (!reader.EOF && reader.Depth > depth)
+        {
+            token.ThrowIfCancellationRequested();
+            if (reader.NodeType != XmlNodeType.Element) { reader.Read(); continue; }
+            if (open is not null && reader.Depth == depth + 1 && reader.LocalName == open && reader.NamespaceURI == S.NamespaceName)
+            {
+                opened?.Invoke();
+                reader.Read();
+                continue;
+            }
+            yield return (XElement)XNode.ReadFrom(reader);
+        }
+    }
+
+    private static void RequireSupported(XElement element)
+    {
+        foreach (var x in element.DescendantsAndSelf())
+            Require(x.Name.Namespace == S && x.Name.LocalName is not ("f" or "mergeCells" or "sheetProtection" or "hyperlinks" or "tableParts")
+                && (string?)x.Attribute("hidden") is not ("1" or "true"), "XLSX_UNSUPPORTED_STRUCTURE");
+    }
+
+    private static void RequireEntry(ZipArchiveEntry entry, HashSet<string> caseNames, string names)
+    {
+        string name = entry.FullName;
+        Require(caseNames.Add(name) && !name.Contains('\\') && name.Split('/').All(p => p is not (".." or "." or "")), "XLSX_INVALID_PACKAGE");
+        Require(Regex.IsMatch(name, names), "XLSX_UNSUPPORTED_STRUCTURE");
+        Require((entry.ExternalAttributes & 0x400) == 0 && ((entry.ExternalAttributes >> 16) & 0xf000) != 0xa000, "XLSX_INVALID_PACKAGE");
+    }
+
     private static void Require([System.Diagnostics.CodeAnalysis.DoesNotReturnIf(false)] bool value, string code = "XLSX_UNSUPPORTED_STRUCTURE")
     { if (!value) throw new Rejected(code); }
     private static Book Parse(ReadOnlyMemory<byte> input, CancellationToken token)
@@ -95,9 +246,7 @@ internal static class DocumentXlsxExtraction
         {
             token.ThrowIfCancellationRequested();
             string name = entry.FullName;
-            Require(caseNames.Add(name) && !name.Contains('\\') && name.Split('/').All(p => p is not (".." or "." or "")), "XLSX_INVALID_PACKAGE");
-            Require(Regex.IsMatch(name, @"\A(?:\[Content_Types\]\.xml|_rels/\.rels|docProps/(?:app|core)\.xml|xl/(?:workbook|styles|sharedStrings)\.xml|xl/_rels/workbook\.xml\.rels|xl/worksheets/sheet[1-8]\.xml|xl/worksheets/_rels/sheet[1-8]\.xml\.rels|xl/theme/theme1\.xml)\z"), "XLSX_UNSUPPORTED_STRUCTURE");
-            Require((entry.ExternalAttributes & 0x400) == 0 && ((entry.ExternalAttributes >> 16) & 0xf000) != 0xa000, "XLSX_INVALID_PACKAGE");
+            RequireEntry(entry, caseNames, SmallPartNames);
             Require(entry.Length <= MaxXml && (expanded += entry.Length) <= MaxExpanded, "XLSX_BUDGET_EXCEEDED");
             using var source = entry.Open();
             using var output = new MemoryStream();
@@ -121,6 +270,46 @@ internal static class DocumentXlsxExtraction
             return XDocument.Load(reader, LoadOptions.None);
         }
         foreach (var name in entries.Keys) _ = Xml(name); // Validate even unused parts.
+        var (workbook, rels, date1904) = ReadWorkbook(entries.Keys, Xml);
+        var strings = new List<string>();
+        if (entries.ContainsKey("xl/sharedStrings.xml"))
+        {
+            var table = Xml("xl/sharedStrings.xml").Root;
+            Require(table?.Name == S + "sst", "XLSX_INVALID_PACKAGE");
+            foreach (var item in table!.Elements(S + "si"))
+            { Require(strings.Count < 20000, "XLSX_BUDGET_EXCEEDED"); strings.Add(Text(item)); }
+        }
+        var (custom, styles) = ReadStyles(entries.ContainsKey("xl/styles.xml") ? Xml("xl/styles.xml") : null);
+        var formats = new Formats(custom, styles, strings, date1904);
+        var rows = new List<Row>();
+        var sheetCount = 0;
+        foreach (var (name, part) in Sheets(workbook, rels, 8, token))
+        {
+            sheetCount++;
+            var document = Xml(part).Root;
+            Require(document?.Name == S + "worksheet", "XLSX_INVALID_PACKAGE");
+            Require(document.DescendantsAndSelf().All(x => x.Name.Namespace == S)
+                && document.Elements(S + "sheetData").Count() == 1
+                && document.Element(S + "sheetData")!.Elements().All(x => x.Name == S + "row"), "XLSX_UNSUPPORTED_STRUCTURE");
+            Require(!document!.Descendants().Any(x => x.Name == S + "f" || x.Name == S + "mergeCells" || x.Name == S + "sheetProtection"
+                || x.Name == S + "hyperlinks" || x.Name == S + "tableParts"
+                || (string?)x.Attribute("hidden") is "1" or "true"), "XLSX_UNSUPPORTED_STRUCTURE");
+            var sheet = new SheetRows(name, part, formats, 5001, @"\A([A-Z]{1,2})([1-9][0-9]{0,3})\z");
+            foreach (var row in document.Element(S + "sheetData")?.Elements(S + "row") ?? [])
+            {
+                token.ThrowIfCancellationRequested();
+                if (sheet.Next(row) is not { } value) continue;
+                Require(rows.Count < 5000, "XLSX_BUDGET_EXCEEDED");
+                rows.Add(value);
+            }
+            Require(sheet.HasHeader, "XLSX_UNSUPPORTED_STRUCTURE");
+        }
+        return new(rows, sheetCount);
+    }
+
+    private static (XDocument Workbook, Dictionary<string, XElement> Relations, bool Date1904) ReadWorkbook(ICollection<string> partNames,
+        Func<string, XDocument> Xml)
+    {
         var contentTypes = Xml("[Content_Types].xml");
         Require(contentTypes.Root?.Name == XName.Get("Types", "http://schemas.openxmlformats.org/package/2006/content-types"), "XLSX_INVALID_PACKAGE");
         var workbookTypes = contentTypes.Root.Elements().Where(e => (string?)e.Attribute("PartName") == "/xl/workbook.xml").ToList();
@@ -128,7 +317,7 @@ internal static class DocumentXlsxExtraction
             == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml", "XLSX_INVALID_PACKAGE");
         Require(!contentTypes.Descendants().Attributes().Any(a => a.Value.Contains("macro", StringComparison.OrdinalIgnoreCase)
             || a.Value.Contains("externalLink", StringComparison.OrdinalIgnoreCase)), "XLSX_UNSUPPORTED_STRUCTURE");
-        foreach (var name in entries.Keys.Where(n => n.EndsWith(".rels", StringComparison.Ordinal)))
+        foreach (var name in partNames.Where(n => n.EndsWith(".rels", StringComparison.Ordinal)))
             foreach (var rel in Relationships(name))
             {
                 var target = (string?)rel.Attribute("Target") ?? "";
@@ -138,7 +327,7 @@ internal static class DocumentXlsxExtraction
                 Require(relative.Length > 0 && !relative.Contains(':') && !relative.Contains('\\')
                     && relative.Split('/').All(p => p is not (".." or "." or "")), "XLSX_EXTERNAL_REFERENCE");
                 var owner = name == "_rels/.rels" ? "" : name == "xl/_rels/workbook.xml.rels" ? "xl/" : "xl/worksheets/";
-                Require(entries.ContainsKey(target.StartsWith('/') ? relative : owner + relative), "XLSX_INVALID_PACKAGE");
+                Require(partNames.Contains(target.StartsWith('/') ? relative : owner + relative), "XLSX_INVALID_PACKAGE");
             }
         IEnumerable<XElement> Relationships(string part)
         {
@@ -172,31 +361,33 @@ internal static class DocumentXlsxExtraction
         Require(relations?.Name == P + "Relationships", "XLSX_INVALID_PACKAGE");
         var rels = new Dictionary<string, XElement>(StringComparer.Ordinal);
         foreach (var rel in relations!.Elements(P + "Relationship")) Require(rels.TryAdd((string?)rel.Attribute("Id") ?? "", rel), "XLSX_INVALID_PACKAGE");
-        var strings = new List<string>();
-        if (entries.ContainsKey("xl/sharedStrings.xml"))
-        {
-            var table = Xml("xl/sharedStrings.xml").Root;
-            Require(table?.Name == S + "sst", "XLSX_INVALID_PACKAGE");
-            foreach (var item in table!.Elements(S + "si"))
-            { Require(strings.Count < 20000, "XLSX_BUDGET_EXCEEDED"); strings.Add(Text(item)); }
-        }
+        return (workbook, rels, date1904);
+    }
+
+    private static (Dictionary<int, string> Custom, List<int> Styles) ReadStyles(XDocument? document)
+    {
         var custom = new Dictionary<int, string>();
         var styles = new List<int>();
-        if (entries.ContainsKey("xl/styles.xml"))
+        if (document is not null)
         {
-            var style = Xml("xl/styles.xml").Root;
+            var style = document.Root;
             Require(style?.Name == S + "styleSheet", "XLSX_INVALID_PACKAGE");
             foreach (var fmt in style!.Element(S + "numFmts")?.Elements(S + "numFmt") ?? [])
             { Require(custom.Count < 256 && custom.TryAdd((int)fmt.Attribute("numFmtId")!, (string?)fmt.Attribute("formatCode") ?? ""), "XLSX_UNSUPPORTED_STRUCTURE"); }
             foreach (var xf in style.Element(S + "cellXfs")?.Elements(S + "xf") ?? [])
             { Require(styles.Count < 256, "XLSX_BUDGET_EXCEEDED"); styles.Add((int?)xf.Attribute("numFmtId") ?? 0); }
         }
+        return (custom, styles);
+    }
+
+    private static IEnumerable<(string Name, string Part)> Sheets(XDocument workbook, Dictionary<string, XElement> rels, int maximum,
+        CancellationToken token)
+    {
         var sheets = workbook.Root!.Element(S + "sheets")?.Elements(S + "sheet").ToList() ?? [];
-        Require(sheets.Count is >= 1 and <= 8, "XLSX_BUDGET_EXCEEDED");
+        Require(sheets.Count >= 1 && sheets.Count <= maximum, "XLSX_BUDGET_EXCEEDED");
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var sheetIds = new HashSet<uint>();
         var parts = new HashSet<string>(StringComparer.Ordinal);
-        var rows = new List<Row>();
         foreach (var sheet in sheets)
         {
             token.ThrowIfCancellationRequested();
@@ -209,99 +400,97 @@ internal static class DocumentXlsxExtraction
             string targetPart = (string)rel!.Attribute("Target")!;
             string part = targetPart.StartsWith('/') ? targetPart[1..] : "xl/" + targetPart;
             Require(parts.Add(part), "XLSX_INVALID_PACKAGE");
-            var document = Xml(part).Root;
-            Require(document?.Name == S + "worksheet", "XLSX_INVALID_PACKAGE");
-            Require(document.DescendantsAndSelf().All(x => x.Name.Namespace == S)
-                && document.Elements(S + "sheetData").Count() == 1
-                && document.Element(S + "sheetData")!.Elements().All(x => x.Name == S + "row"), "XLSX_UNSUPPORTED_STRUCTURE");
-            Require(!document!.Descendants().Any(x => x.Name == S + "f" || x.Name == S + "mergeCells" || x.Name == S + "sheetProtection"
-                || x.Name == S + "hyperlinks" || x.Name == S + "tableParts"
-                || (string?)x.Attribute("hidden") is "1" or "true"), "XLSX_UNSUPPORTED_STRUCTURE");
-            int previous = 0;
-            List<Cell>? header = null;
-            foreach (var row in document.Element(S + "sheetData")?.Elements(S + "row") ?? [])
-            {
-                token.ThrowIfCancellationRequested();
-                Require(row.Elements().All(x => x.Name == S + "c"), "XLSX_UNSUPPORTED_STRUCTURE");
-                int number = (int?)row.Attribute("r") ?? 0;
-                Require(number > previous && number <= 5001, "XLSX_BUDGET_EXCEEDED"); previous = number;
-                var cells = new Dictionary<int, Cell>();
-                int lastColumn = 0;
-                foreach (var cell in row.Elements(S + "c"))
-                {
-                    Require(cell.Elements().All(x => x.Name == S + "v" || x.Name == S + "is")
-                        && cell.Elements(S + "v").Count() <= 1 && cell.Elements(S + "is").Count() <= 1,
-                        "XLSX_UNSUPPORTED_STRUCTURE");
-                    string address = (string?)cell.Attribute("r") ?? "";
-                    var match = Regex.Match(address, @"\A([A-Z]{1,2})([1-9][0-9]{0,3})\z");
-                    Require(match.Success && int.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture) == number, "XLSX_INVALID_PACKAGE");
-                    int column = 0;
-                    foreach (char c in match.Groups[1].Value) column = checked(column * 26 + c - 'A' + 1);
-                    Require(column > lastColumn && column <= 64, "XLSX_BUDGET_EXCEEDED"); lastColumn = column;
-                    int styleIndex = (int?)cell.Attribute("s") ?? 0;
-                    Require(styleIndex >= 0 && (styles.Count == 0 ? styleIndex == 0 : styleIndex < styles.Count), "XLSX_INVALID_PACKAGE");
-                    int formatId = styles.Count == 0 ? 0 : styles[styleIndex];
-                    Require(formatId is >= 0 and <= 17 or >= 37 and <= 44 or 48 or 49
-                        || custom.GetValueOrDefault(formatId) is "yyyy-mm-dd" or "dd/mm/yyyy" or "0" or "0.00" or "#,##0" or "#,##0.00" or "0%" or "0.00%",
-                        "XLSX_UNSUPPORTED_STRUCTURE");
-                    string format = custom.GetValueOrDefault(formatId) ?? (formatId == 0 ? "" : "numFmtId=" + formatId);
-                    Require(format.Length <= 128, "XLSX_BUDGET_EXCEEDED");
-                    string type = (string?)cell.Attribute("t") ?? "n", value = (string?)cell.Element(S + "v") ?? "", kind;
-                    if (type == "inlineStr") { value = Text(cell.Element(S + "is")); kind = "texto"; }
-                    else if (type == "s")
-                    {
-                        Require(int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var index)
-                            && index >= 0 && index < strings.Count, "XLSX_INVALID_PACKAGE");
-                        value = strings[index]; kind = "texto";
-                    }
-                    else if (type == "str") kind = "texto";
-                    else if (type == "d")
-                    {
-                        Require(DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _), "XLSX_UNSUPPORTED_STRUCTURE");
-                        kind = "fecha";
-                    }
-                    else if (type == "n")
-                    {
-                        if (value.Length == 0) { kind = "sin valor"; value = "(sin valor guardado)"; }
-                        else
-                        {
-                            Require(decimal.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var numberValue), "XLSX_UNSUPPORTED_STRUCTURE");
-                            bool date = formatId is >= 14 and <= 17 || custom.GetValueOrDefault(formatId) is "yyyy-mm-dd" or "dd/mm/yyyy";
-                            if (date)
-                            {
-                                Require(numberValue == decimal.Truncate(numberValue) && numberValue >= 0 && numberValue <= 2957000
-                                    && (date1904 || numberValue != 60), "XLSX_UNSUPPORTED_STRUCTURE");
-                                var start = date1904 ? new DateTime(1904, 1, 1)
-                                    : numberValue < 60 ? new DateTime(1899, 12, 31) : new DateTime(1899, 12, 30);
-                                value = start.AddDays((double)numberValue).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture); kind = "fecha";
-                            }
-                            else { Require(formatId is not (>= 18 and <= 22) && formatId is not (>= 45 and <= 47), "XLSX_UNSUPPORTED_STRUCTURE"); kind = "número"; }
-                        }
-                    }
-                    else { throw new Rejected("XLSX_UNSUPPORTED_STRUCTURE"); }
-                    Require(value.Length <= 4096 && value.All(c => c is '\n' or '\r' or '\t' || !char.IsControl(c)), "XLSX_BUDGET_EXCEEDED");
-                    cells.Add(column, new(address, kind, value, format));
-                }
-                if (number == 1)
-                {
-                    Require(cells.Count > 0 && cells.Count == lastColumn, "XLSX_UNSUPPORTED_STRUCTURE");
-                    header = cells.Values.ToList();
-                    Require(header.All(c => c.Kind == "texto" && !string.IsNullOrWhiteSpace(c.Value)
-                        && c.Value.Length <= 256 && !c.Value.Any(char.IsControl))
-                        && header.Select(c => c.Value).Distinct(StringComparer.Ordinal).Count() == header.Count, "XLSX_UNSUPPORTED_STRUCTURE");
-                    continue;
-                }
-                Require(header is not null && lastColumn <= header.Count, "XLSX_UNSUPPORTED_STRUCTURE");
-                if (cells.Count == 0) continue;
-                Require(rows.Count < 5000, "XLSX_BUDGET_EXCEEDED");
-                var values = Enumerable.Range(1, header!.Count).Select(c => cells.GetValueOrDefault(c)
-                    ?? new Cell(DocumentXlsxLocator.ColumnName(c) + number, "sin valor", "(sin valor guardado)", "")).ToList();
-                rows.Add(new(name, part, number, header, values));
-            }
-            Require(header is not null, "XLSX_UNSUPPORTED_STRUCTURE");
+            yield return (name, part);
         }
-        return new(rows, sheets.Count);
     }
+
+    /// <summary>The rows of one sheet, read in order; the first one is the header.</summary>
+    private sealed class SheetRows(string name, string part, Formats formats, int lastRow, string addresses)
+    {
+        private int _previous;
+        private List<Cell>? _header;
+        internal bool HasHeader => _header is not null;
+
+        /// <summary>The next data row, or null for the header and for empty rows.</summary>
+        internal Row? Next(XElement row)
+        {
+            Require(row.Elements().All(x => x.Name == S + "c"), "XLSX_UNSUPPORTED_STRUCTURE");
+            int number = (int?)row.Attribute("r") ?? 0;
+            Require(number > _previous && number <= lastRow, "XLSX_BUDGET_EXCEEDED"); _previous = number;
+            var cells = new Dictionary<int, Cell>();
+            int lastColumn = 0;
+            foreach (var cell in row.Elements(S + "c"))
+            {
+                Require(cell.Elements().All(x => x.Name == S + "v" || x.Name == S + "is")
+                    && cell.Elements(S + "v").Count() <= 1 && cell.Elements(S + "is").Count() <= 1,
+                    "XLSX_UNSUPPORTED_STRUCTURE");
+                string address = (string?)cell.Attribute("r") ?? "";
+                var match = Regex.Match(address, addresses);
+                Require(match.Success && int.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture) == number, "XLSX_INVALID_PACKAGE");
+                int column = 0;
+                foreach (char c in match.Groups[1].Value) column = checked(column * 26 + c - 'A' + 1);
+                Require(column > lastColumn && column <= 64, "XLSX_BUDGET_EXCEEDED"); lastColumn = column;
+                int styleIndex = (int?)cell.Attribute("s") ?? 0;
+                Require(styleIndex >= 0 && (formats.Styles.Count == 0 ? styleIndex == 0 : styleIndex < formats.Styles.Count), "XLSX_INVALID_PACKAGE");
+                int formatId = formats.Styles.Count == 0 ? 0 : formats.Styles[styleIndex];
+                Require(formatId is >= 0 and <= 17 or >= 37 and <= 44 or 48 or 49
+                    || formats.Custom.GetValueOrDefault(formatId) is "yyyy-mm-dd" or "dd/mm/yyyy" or "0" or "0.00" or "#,##0" or "#,##0.00" or "0%" or "0.00%",
+                    "XLSX_UNSUPPORTED_STRUCTURE");
+                string format = formats.Custom.GetValueOrDefault(formatId) ?? (formatId == 0 ? "" : "numFmtId=" + formatId);
+                Require(format.Length <= 128, "XLSX_BUDGET_EXCEEDED");
+                string type = (string?)cell.Attribute("t") ?? "n", value = (string?)cell.Element(S + "v") ?? "", kind;
+                if (type == "inlineStr") { value = Text(cell.Element(S + "is")); kind = "texto"; }
+                else if (type == "s")
+                {
+                    Require(int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var index)
+                        && index >= 0 && index < formats.Strings.Count, "XLSX_INVALID_PACKAGE");
+                    value = formats.Strings[index]; kind = "texto";
+                }
+                else if (type == "str") kind = "texto";
+                else if (type == "d")
+                {
+                    Require(DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _), "XLSX_UNSUPPORTED_STRUCTURE");
+                    kind = "fecha";
+                }
+                else if (type == "n")
+                {
+                    if (value.Length == 0) { kind = "sin valor"; value = "(sin valor guardado)"; }
+                    else
+                    {
+                        Require(decimal.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var numberValue), "XLSX_UNSUPPORTED_STRUCTURE");
+                        bool date = formatId is >= 14 and <= 17 || formats.Custom.GetValueOrDefault(formatId) is "yyyy-mm-dd" or "dd/mm/yyyy";
+                        if (date)
+                        {
+                            Require(numberValue == decimal.Truncate(numberValue) && numberValue >= 0 && numberValue <= 2957000
+                                && (formats.Date1904 || numberValue != 60), "XLSX_UNSUPPORTED_STRUCTURE");
+                            var start = formats.Date1904 ? new DateTime(1904, 1, 1)
+                                : numberValue < 60 ? new DateTime(1899, 12, 31) : new DateTime(1899, 12, 30);
+                            value = start.AddDays((double)numberValue).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture); kind = "fecha";
+                        }
+                        else { Require(formatId is not (>= 18 and <= 22) && formatId is not (>= 45 and <= 47), "XLSX_UNSUPPORTED_STRUCTURE"); kind = "número"; }
+                    }
+                }
+                else { throw new Rejected("XLSX_UNSUPPORTED_STRUCTURE"); }
+                Require(value.Length <= 4096 && value.All(c => c is '\n' or '\r' or '\t' || !char.IsControl(c)), "XLSX_BUDGET_EXCEEDED");
+                cells.Add(column, new(address, kind, value, format));
+            }
+            if (number == 1)
+            {
+                Require(cells.Count > 0 && cells.Count == lastColumn, "XLSX_UNSUPPORTED_STRUCTURE");
+                _header = cells.Values.ToList();
+                Require(_header.All(c => c.Kind == "texto" && !string.IsNullOrWhiteSpace(c.Value)
+                    && c.Value.Length <= 256 && !c.Value.Any(char.IsControl))
+                    && _header.Select(c => c.Value).Distinct(StringComparer.Ordinal).Count() == _header.Count, "XLSX_UNSUPPORTED_STRUCTURE");
+                return null;
+            }
+            Require(_header is not null && lastColumn <= _header.Count, "XLSX_UNSUPPORTED_STRUCTURE");
+            if (cells.Count == 0) return null;
+            var values = Enumerable.Range(1, _header!.Count).Select(c => cells.GetValueOrDefault(c)
+                ?? new Cell(DocumentXlsxLocator.ColumnName(c) + number, "sin valor", "(sin valor guardado)", "")).ToList();
+            return new(name, part, number, _header, values);
+        }
+    }
+
     private static string Text(XElement? element)
     {
         Require(element is not null, "XLSX_INVALID_PACKAGE");

@@ -4,7 +4,11 @@ public sealed record LibraryCatalogMigrationResult(string Library, string State,
 public sealed record DocumentLibraryPage(string LibraryId, string? PublicationId, long AccessRevision, int Total,
     int Offset, int Limit, List<LibraryDocument> Documents);
 public sealed record DocumentLibraryAdministrationPage(bool Maintained, bool Active, int All, int Total,
-    List<LibraryAccessDocument> Documents);
+    List<LibraryAccessDocument> Documents)
+{
+    /// <summary>Published files that could not be read, in the whole library.</summary>
+    public int Unreadable { get; init; }
+}
 
 /// <summary>
 /// Bloque 2: moves an indexed library between the rows of workspace-catalog.sqlite and the single JSON manifest of earlier
@@ -98,7 +102,8 @@ public sealed partial class Workspace
     }
 
     /// <summary>One page of the published documents for administration, by path, without copying the rest of the library.</summary>
-    public DocumentLibraryAdministrationPage? ListDocumentLibraryAdministrationPage(string libraryId, int offset, int limit, string? filter = null)
+    public DocumentLibraryAdministrationPage? ListDocumentLibraryAdministrationPage(string libraryId, int offset, int limit, string? filter = null,
+        bool onlyUnreadable = false)
     {
         Wire.Require(ValidLibraryId(libraryId) && offset >= 0 && limit is >= 1 and <= 1000 && (filter?.Length ?? 0) <= 240, "Página administrativa inválida.");
         filter = string.IsNullOrWhiteSpace(filter) ? null : filter.Trim();
@@ -106,7 +111,9 @@ public sealed partial class Workspace
         {
             if (state.DocumentLibraries?.GetValueOrDefault(libraryId) is not { } library) return null;
             var documents = library.Published?.Manifest.Documents ?? [];
-            var matching = filter is null ? new List<LibraryDocument>(documents)
+            var unreadable = UnreadableDocuments(library);
+            var matching = onlyUnreadable ? documents.FindAll(document => unreadable?.ContainsKey(document.ResourceId) == true)
+                : filter is null ? new List<LibraryDocument>(documents)
                 : documents.FindAll(document => document.Path.Contains(filter, StringComparison.OrdinalIgnoreCase));
             matching.Sort((a, b) => string.CompareOrdinal(a.Path, b.Path));
             var denied = library.Revoked.ToHashSet(StringComparer.Ordinal);
@@ -114,10 +121,10 @@ public sealed partial class Workspace
             {
                 var exclusion = LibraryReadExclusion(library, document) ?? (denied.Contains(document.ResourceId) ? "Revoked" : null);
                 return new LibraryAccessDocument(document, exclusion is null, exclusion)
-                { Audiences = library.ReadAudiences?.GetValueOrDefault(document.ResourceId) ?? [] };
+                { Audiences = library.ReadAudiences?.GetValueOrDefault(document.ResourceId) ?? [], Unreadable = unreadable?.GetValueOrDefault(document.ResourceId) };
             }).ToList();
             return new DocumentLibraryAdministrationPage(library.Maintenance is not null, library.Maintenance?.Active ?? true,
-                documents.Count, matching.Count, page);
+                documents.Count, matching.Count, page) { Unreadable = unreadable?.Count ?? 0 };
         });
     }
 }

@@ -12,12 +12,14 @@ internal sealed partial class LocalWorkbench
         Wire.Require(manifest.Id==publication,"La publicación cambió durante la consulta por título.");
         foreach(var row in admin.Documents.Where(d=>d.Allowed&&DocumentReaderScope.Allows(d.Audiences)&&DocumentQueryPrefilter.Allows(d.Document.ResourceId)&&Path.GetExtension(d.Document.Path).Equals(".pdf",StringComparison.OrdinalIgnoreCase)).Take(8)){
             token.ThrowIfCancellationRequested();
-            var published=_workspace.ReadPublishedLibraryResource(_library,publication,row.Document.ResourceId,row.Document.Sha256,token);
-            var segments=published.Segments.Where(s=>s.Location.PdfPage.HasValue).ToList();
+            using var parts=_workspace.ReadPublishedLibraryParts(_library,publication,row.Document.ResourceId,row.Document.Sha256,token).GetEnumerator();
+            if(!parts.MoveNext())continue;
+            var segments=parts.Current.Segments.Where(s=>s.Location.PdfPage.HasValue).ToList();
             if(segments.Count==0)continue;
             // Current document authorization precedes reading even its prepared title metadata.
             var authorized=Evidence(publication,segments[0].EvidenceId,token).View;var report=CurrentFigures(authorized);
             if(report?.LayoutVersion!=PdfCatalogLayout.Version)continue;
+            while(parts.MoveNext())segments.AddRange(parts.Current.Segments);
             foreach(var page in report.LayoutPages!){
                 var selection=PdfCatalogLayout.Select(report,page.Page,input.Query??"",page.Text);
                 if(selection.State is not ("Ready" or "TextOnly" or "Ambiguous"))continue;

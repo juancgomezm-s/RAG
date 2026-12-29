@@ -102,15 +102,15 @@ public sealed partial class Workspace
                 var publication = library.Published.Manifest; Wire.Require(refs.Count + publication.Completed.Count <= 256, "Referencias fuera del presupuesto del registro.");
                 using var index = IsIndexedLibrary(library) ? LibraryIndexStore.OpenReadOnly(LibraryIndexPath(library),pooling:false) : null;
                 var indexSha = index is null ? null : captured.Single(f => f.RelativePath.Replace('\\','/') == Path.GetRelativePath(_store.DirectoryPath,LibraryIndexPath(library)).Replace('\\','/')).Sha256;
-                foreach (var step in publication.Completed)
+                foreach (var step in publication.Completed) foreach (var version in CheckpointVersions(step))
                 {
-                    ct.ThrowIfCancellationRequested(); var bundle = index is null ? LibraryWorkspace().ReadLibraryVersionBundle(step.Document.VersionId,step.ResultId) : index.ReadVersions([step.Document.VersionId])[step.Document.VersionId];
+                    ct.ThrowIfCancellationRequested(); var bundle = index is null ? LibraryWorkspace().ReadLibraryVersionBundle(version,step.ResultId) : index.ReadVersions([version])[version];
                     LibraryIndexStore.ValidateBundle(bundle);
-                    Wire.Require(bundle.Result.Id == step.ResultId && bundle.VersionId == step.Document.VersionId && bundle.Result.Resources.Single().SourceSha256 == step.Document.Sha256, "Bundle de otro corte.");
+                    Wire.Require((step.Parts is not null || bundle.Result.Id == step.ResultId) && bundle.VersionId == version && bundle.Result.Resources.Single().SourceSha256 == step.Document.Sha256, "Bundle de otro corte.");
                     var ids = bundle.Result.Resources.Single().Segments.Select(s => s.EvidenceId).Order(StringComparer.Ordinal).ToList();
-                    Wire.Require(ids.Count == CheckpointSegments(step), "Evidencia incompleta.");
+                    Wire.Require(step.Parts is not null || ids.Count == CheckpointSegments(step), "Evidencia incompleta.");
                     Wire.Require(refs.Sum(r => (long)r.EvidenceIds.Count) + ids.Count <= 8192, "Evidencias fuera del presupuesto del registro.");
-                    refs.Add(new(library.Id,publication.Id,step.Document.VersionId,ids,indexSha));
+                    refs.Add(new(library.Id,publication.Id,version,ids,indexSha));
                 }
             }
             return (state.Revision,refs.OrderBy(r => r.Library,StringComparer.Ordinal).ThenBy(r => r.Version,StringComparer.Ordinal).ToList());

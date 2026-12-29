@@ -71,7 +71,9 @@ public static partial class Program
                 return workspace.SyncDocumentLibraryWithExtractionAsync(library, args.Required("root"), embeddings,
                     (path, extractor, token) => LocalDoclingWorker.ExtractPdfAsync(python, worker!, path, token,
                         extractor == LocalDoclingWorker.StructuredExtractor),
-                    args.Integer("max-documents", defaultBatch), cancellation, previewId, structuredPdf).GetAwaiter().GetResult();
+                    args.Integer("max-documents", defaultBatch), cancellation, previewId, structuredPdf,
+                    extractPdfWindows: (path, extractor, fromPage, token) => LocalDoclingWorker.ExtractPdfWindowsAsync(python, worker!, path, fromPage,
+                        extractor == LocalDoclingWorker.StructuredExtractor, token)).GetAwaiter().GetResult();
             }
             default:
             {

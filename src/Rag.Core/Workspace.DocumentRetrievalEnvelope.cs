@@ -115,7 +115,7 @@ public sealed partial class Workspace
     {
         var citation = ResolveDocumentLibraryCitation(library.Id, evidenceId, cancellation, publicationId);
         // Also guard unmanaged libraries against a changed current original.
-        try { ReadLibraryBytes(library.Root, citation.Document, citation.Document.Path, cancellation); }
+        try { VerifyLibraryBytes(library.Root, citation.Document, citation.Document.Path, cancellation); }
         catch (LibrarySourceChangedException ex) { throw new InvalidOperationException(ex.Message, ex); }
         return new(citation.Document.ResourceId, citation.Document.VersionId, citation.Document.Sha256,
             evidenceId, citation.Segment.Sha256, citation.Segment.Text, citation.Segment.Location);

@@ -29,7 +29,7 @@ public sealed partial class Workspace
         Wire.Require(library.Maintenance is { Active: true }, "Registra o reactiva la fuente antes de previsualizar esta publicación.");
         try
         {
-            var observed = ScanLibrary(id, library.Root, cancellation, structuredPdf, LibraryCapacity(library));
+            var observed = ScanLibrary(id, library.Root, cancellation, structuredPdf, LibraryCapacity(library), preview: true);
             var eligible = EligibleLibraryDocuments(library, observed, structuredPdf);
             var before = (library.Published?.Manifest.Documents ?? []).ToDictionary(item => item.ResourceId);
             var after = eligible.ToDictionary(item => item.ResourceId);
@@ -305,7 +305,7 @@ public sealed partial class Workspace
 
     private List<LibraryDocument> ReadMaintenanceSource(DocumentLibraryState library, CancellationToken cancellation)
     {
-        try { return ScanLibrary(library.Id, library.Root, cancellation, capacity: LibraryCapacity(library)); }
+        try { return ScanLibrary(library.Id, library.Root, cancellation, capacity: LibraryCapacity(library), preview: true); }
         catch (LibrarySourceChangedException ex) { throw new InvalidOperationException(ex.Message, ex); }
     }
 

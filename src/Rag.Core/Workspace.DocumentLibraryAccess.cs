@@ -14,13 +14,23 @@ public sealed partial class Workspace
         if (library is null) return null;
         var denied = library.Revoked.ToHashSet(StringComparer.Ordinal);
         var documents = library.Published?.Manifest.Documents ?? [];
+        var unreadable = UnreadableDocuments(library);
         return new DocumentLibraryAdministration(LibraryStatus(library), documents.Select(document =>
         {
             var exclusion = LibraryReadExclusion(library, document) ?? (denied.Contains(document.ResourceId) ? "Revoked" : null);
             return new LibraryAccessDocument(document, exclusion is null, exclusion)
-            { Audiences = library.ReadAudiences?.GetValueOrDefault(document.ResourceId) ?? [] };
+            { Audiences = library.ReadAudiences?.GetValueOrDefault(document.ResourceId) ?? [], Unreadable = unreadable?.GetValueOrDefault(document.ResourceId) };
         }).ToList(), library.Maintenance is not null) { PublishedSpace = library.Published?.Manifest.Space };
     });
+
+    /// <summary>Published documents without fragments and the code of the reason, by resource; null when there are none.</summary>
+    private static Dictionary<string, string>? UnreadableDocuments(DocumentLibraryState library)
+    {
+        Dictionary<string, string>? found = null;
+        foreach (var step in library.Published?.Manifest.Completed ?? [])
+            if (step.Unreadable is { } code) (found ??= new(StringComparer.Ordinal))[step.Document.ResourceId] = code;
+        return found;
+    }
 
     public DocumentLibraryStatus SetDocumentLibraryAccess(string libraryId, string path, bool allowed)
     {
@@ -239,6 +249,9 @@ public sealed partial class Workspace
             }
             throw new InvalidOperationException("Cita ajena a la publicación accesible.");
         });
+        if (selection.Plan.Spec.Part is not null)
+            return ResolvePartCitation(library, generation, selection,
+                historical is null && (library.Maintenance is not null || generation != publication.Manifest.Id), cancellation);
         Wire.Require(selection.Plan.Spec.MaxSegments == MaxSegmentsFor(selection.Document),
             "La cita no coincide con el presupuesto fijado en la publicación.");
         byte[] bytes;

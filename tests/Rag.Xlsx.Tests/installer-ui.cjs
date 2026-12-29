@@ -39,7 +39,7 @@ async function closed(port){try{await fetch('http://127.0.0.1:'+port+'/release-i
  check('XLSX-advertised-with-limits',await ev("document.querySelector('#doc-files').accept.includes('.xlsx')&&document.body.innerText.includes('Sin fórmulas')"));
  const xlsx=path.join(fixtures,'finance.xlsx'),bad=path.join(fixtures,'formula.xlsx');for(const name of ['finance.xlsx','formula.xlsx'])fs.copyFileSync(path.join(path.resolve(fixtureDirectory),name),path.join(fixtures,name));
  async function select(files){await until("!!document.querySelector('#doc-files')&&!document.querySelector('#doc-files').disabled");const d=await cdp('DOM.getDocument'),i=await cdp('DOM.querySelector',{nodeId:d.root.nodeId,selector:'#doc-files'});await cdp('DOM.setFileInputFiles',{nodeId:i.nodeId,files})}
- await select([path.join(fixtures,'cierre-ficticio.csv'),bad]);await press('Subir archivos');await until("document.body.innerText.includes('XLSX_UNSUPPORTED_STRUCTURE')");
+ await select([path.join(fixtures,'cierre-ficticio.csv'),bad]);await press('Subir archivos');await until("document.querySelector('.doc-reasons')?.textContent.includes('fórmulas, celdas combinadas')");
  const refused=(await api('/api/documents')).value;
  check('formula-cached-value-rejected-no-partial-batch',refused.published.length===0&&refused.folderFiles===0);await capture('formula-rejected');
  await select([xlsx]);await press('Subir archivos');await press('Publicar');

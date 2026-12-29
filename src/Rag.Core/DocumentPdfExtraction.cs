@@ -12,6 +12,9 @@ internal static class DocumentPdfExtraction
     internal const string StructuredExtractor = LocalDoclingWorker.StructuredExtractor;
     private const string HistoricalExtractor = "docling-native/2.139.0+core.2.98.0+parse.7.22.1";
     internal const int MaxPages = 64;
+    // A larger file is read in windows of pages; every window becomes one part of the document.
+    internal const int MaxLargePages = 5000;
+    internal const int WindowPages = 32;
     internal const int MaxStructuredBlocksPerPage = 8192;
     internal const int MaxStructuredBlocksTotal = 65536;
     internal const int MaxReportUtf8Bytes = 16 * 1024 * 1024;
@@ -22,7 +25,7 @@ internal static class DocumentPdfExtraction
     internal static bool SupportsExtractor(string? extractor) => extractor is Extractor or HistoricalExtractor or StructuredExtractor;
     internal static string VersionFor(DocumentCorpusSpec spec) => IsStructuredExtractor(spec.PdfExtractor) ? StructuredVersion : Version;
 
-    internal static void ValidateReport(DocumentCorpusSpec spec, string sourceSha256, DocumentPdfReport report)
+    internal static void ValidateReport(DocumentCorpusSpec spec, string sourceSha256, DocumentPdfReport report, int firstPage = 1)
     {
         Wire.Require(report is not null && report.Extractor == spec.PdfExtractor && report.SourceSha256 == sourceSha256,
             "El informe PDF requiere el extractor fijado y la huella de la versión seleccionada.");
@@ -33,7 +36,7 @@ internal static class DocumentPdfExtraction
         for (var i = 0; i < report.Pages.Count; i++)
         {
             var page = report.Pages[i];
-            Wire.Require(page is not null && page.Page == i + 1 && page.Text is not null && page.Text.Length <= spec.MaxTotalBytes,
+            Wire.Require(page is not null && page.Page == firstPage + i && page.Text is not null && page.Text.Length <= spec.MaxTotalBytes,
                 "Las páginas PDF deben ser consecutivas y contener texto acotado.");
             byte[] pageBytes;
             try { pageBytes = Utf8.GetBytes(page.Text); }
@@ -233,6 +236,28 @@ internal static class DocumentPdfExtraction
         {
             StructuredPages = structures.Count == 0 ? null : structures
         };
+    }
+
+    /// <summary>A complete report of a small file, cut at the same pages the worker uses for a large one.</summary>
+    internal static IEnumerable<DocumentPdfWindow> Windows(DocumentPdfReport report, int fromPage) =>
+        report.Pages.Where(page => page.Page >= fromPage).Chunk(WindowPages)
+            .Select(pages => new DocumentPdfWindow(report.Pages.Count, report with { Pages = [.. pages] }));
+
+    /// <summary>The part of a document held by one window of pages. A window without text gives a part without fragments.</summary>
+    internal static DocumentPart WindowPart(LibraryDocument document, string name, string partVersionId, int number,
+        DocumentPdfWindow window, CancellationToken cancellation)
+    {
+        var first = number * WindowPages + 1;
+        var spec = DocumentLargeExtraction.Spec(document, name, new(DocumentLargeExtraction.Profile, number, first, window.Report.Pages.Count));
+        Wire.Require(window.PageCount is >= 1 and <= MaxLargePages
+            && window.Report.Pages.Count == Math.Min(WindowPages, window.PageCount - first + 1), "La ventana de páginas del PDF está incompleta.");
+        ValidateReport(spec, document.Sha256, window.Report, first);
+        var (state, segments) = Project(spec, window.Report, cancellation);
+        if (state is not (DocumentTextState.Ready or DocumentTextState.PdfNoText))
+            throw new DocumentUnreadableException(state == DocumentTextState.SegmentBudget ? "TOO_MANY_FRAGMENTS" : "PDF_INVALID_TEXT",
+                DocumentLargeExtraction.Reason(state == DocumentTextState.SegmentBudget ? "TOO_MANY_FRAGMENTS" : "PDF_INVALID_TEXT"));
+        return new(number, first, window.Report.Pages.Count, 0, segments)
+        { Pdf = Origin(partVersionId, name, window.Report) with { PageCount = window.PageCount } };
     }
 
     internal static List<DocumentResource> Read(Snapshot snapshot, DocumentCorpusPlan plan, DocumentPdfReport report,

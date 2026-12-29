@@ -31,7 +31,7 @@ const clickText=async (selector,text)=>ev(`(()=>{const b=[...document.querySelec
  await go('/');await until("!!document.querySelector('#ask-question')");
  check('product-home-without-technical-selectors',await ev("document.querySelector('h1').innerText==='Preguntar'&&!document.querySelector('#mode')&&!!document.querySelector('#ask-question')"));
  await go('/documents.html');await until("!!document.querySelector('#doc-files')");
- check('document-limit-before-upload',await ev("document.body.innerText.includes('8 documentos')&&document.body.innerText.includes('1 MiB')"));
+ check('document-limits-before-upload',await ev("document.body.innerText.includes('50000 documentos')&&document.body.innerText.includes('256 MiB')"));
  const dom=await cdp('DOM.getDocument');const file=await cdp('DOM.querySelector',{nodeId:dom.root.nodeId,selector:'#doc-files'});
  await cdp('DOM.setFileInputFiles',{nodeId:file.nodeId,files:[path.join(fixtures,'v1.pdf')]});await until(`!${button('Subir archivos')}.disabled`);await press('Subir archivos');
  await until(`!!${button('Publicar')}&&document.body.innerText.includes('v1.pdf')`);await shot('Documentos-preview');await press('Publicar');
@@ -39,11 +39,11 @@ const clickText=async (selector,text)=>ev(`(()=>{const b=[...document.querySelec
  check('real-upload-plan-and-publication-from-Documents',await ev("document.querySelector('.doc-table').innerText.includes('v1.pdf')"));
  const ask=async text=>{await ev(`document.querySelector('#ask-question').value=${JSON.stringify(text)};document.querySelector('#ask-question').dispatchEvent(new Event('input',{bubbles:true}));true`);await press('Preguntar');};
  await go('/');await until("!!document.querySelector('#ask-question')");await ask('Prisma Control');
- await until("document.querySelector('.ask-sources img')?.complete&&document.querySelector('.ask-sources img').naturalWidth>0");
- check('illustration-rendered-in-product-question',await ev("document.querySelector('.ask-sources').innerText.includes('Prisma')&&!document.querySelector('#ask-root iframe,#ask-root embed,#ask-root object')"));
- check('citation-page-is-original-two',await ev("document.querySelector('.ask-sources').innerText.includes('página 2')"));
- const rgb=await ev("(()=>{const img=document.querySelector('.ask-sources img'),c=document.createElement('canvas');c.width=img.naturalWidth;c.height=img.naturalHeight;c.getContext('2d').drawImage(img,0,0);return [...c.getContext('2d').getImageData(30,30,1,1).data].slice(0,3)})()");check('exact-red-figure-pixels',rgb.every((x,i)=>Math.abs(x-[210,30,40][i])<=2));
- await press('Ver el pasaje completo');await until("document.querySelector('.ask-source-detail').innerText.includes('ZX30')");check('literal-citation-opens',await ev("document.querySelector('.ask-source-detail').innerText.includes('ZX30')"));await shot('Preguntar-documento');
+ await until("document.querySelector('.ask-thread img')?.complete&&document.querySelector('.ask-thread img').naturalWidth>0");
+ check('illustration-rendered-in-product-question',await ev("document.querySelector('.ask-thread').innerText.includes('Prisma')&&!document.querySelector('#ask-root iframe,#ask-root embed,#ask-root object')"));
+ check('citation-page-is-original-two',await ev("document.querySelector('.ask-thread').innerText.includes('página original 2')"));
+ const rgb=await ev("(()=>{const img=document.querySelector('.ask-thread img'),c=document.createElement('canvas');c.width=img.naturalWidth;c.height=img.naturalHeight;c.getContext('2d').drawImage(img,0,0);return [...c.getContext('2d').getImageData(30,30,1,1).data].slice(0,3)})()");check('exact-red-figure-pixels',rgb.every((x,i)=>Math.abs(x-[210,30,40][i])<=2));
+ await press('Ver cita de la página 2');await until("document.querySelector('.ask-source-detail')?.innerText.includes('ZX30')");check('literal-citation-opens',await ev("document.querySelector('.ask-source-detail').innerText.includes('ZX30')"));await shot('Preguntar-documento');
  const postsBefore= requests.filter(x=>/\/api\/(sessions|ask)/.test(x.path)).length;
  await ask('¿Cuántos puntos tiene Juan Carlos, cómo los consiguió y cuál fue su último pedido?');await until("document.querySelector('.points-answer')?.dataset.disposition==='Available'");
  check('points-name-with-own-citations-in-product',await ev("document.querySelector('.points-balance').innerText.includes('1,300')&&document.querySelector('.points-answer').innerText.includes('P102')&&document.querySelector('.points-answer').innerText.includes('Ejemplo ficticio')"));await press('Ver cita de saldo');check('points-citation-opens',await ev("document.querySelector('#ask-root').innerText.includes('example.points')"));await shot('Preguntar-puntos');
@@ -53,19 +53,20 @@ const clickText=async (selector,text)=>ev(`(()=>{const b=[...document.querySelec
  }
  check('names-not-posted-to-document-sessions',requests.filter(x=>/\/api\/(sessions|ask)/.test(x.path)).length===postsBefore);
  const sessions=await(await fetch(origin+'/api/sessions')).json();check('names-not-persisted-as-document-conversations',sessions.items.every(x=>!x.title.includes('Juan')));
- await ask('Prisma Control');await until("document.querySelector('.ask-sources img')?.complete&&document.querySelector('.ask-sources img').naturalWidth>0");check('document-query-after-points',await ev("!document.querySelector('.points-answer')"));
- // Same basename in two upload folders must keep separate source identities and revocation.
+ await ask('Prisma Control');await until("document.querySelector('.ask-thread img')?.complete&&document.querySelector('.ask-thread img').naturalWidth>0");check('document-query-after-points',await ev("!document.querySelector('.points-answer')"));
+ // The same name with other content: keeping both must keep separate source identities and revocation.
  await go('/documents.html');await until("!!document.querySelector('#doc-files')");
  const hdom=await cdp('DOM.getDocument'),hfile=await cdp('DOM.querySelector',{nodeId:hdom.root.nodeId,selector:'#doc-files'});
- await cdp('DOM.setFileInputFiles',{nodeId:hfile.nodeId,files:[path.join(path.dirname(fixtures),'homonym/v1.pdf')]});await until(`!${button('Subir archivos')}.disabled`);await press('Subir archivos');await until(`!!${button('Publicar')}`);await press('Publicar');
+ await cdp('DOM.setFileInputFiles',{nodeId:hfile.nodeId,files:[path.join(path.dirname(fixtures),'homonym/v1.pdf')]});await until(`!${button('Subir archivos')}.disabled`);await press('Subir archivos');
+ await until(`!!${button('Guardar ambas')}&&!!document.querySelector('.doc-table tbody tr')`);check('same-name-with-other-content-waits-for-a-decision',await ev("document.querySelectorAll('.doc-table tbody tr').length===1"));await press('Guardar ambas');await until(`!!${button('Publicar')}`);await press('Publicar');
  await until("document.querySelectorAll('.doc-table tbody tr').length===2");
  const overview=await(await fetch(origin+'/api/workspace')).json();
  const red=overview.management.documents.find(d=>d.document.sha256===manifest[0].sha256).document.path;
  const blue=overview.management.documents.find(d=>d.document.sha256===manifest[1].sha256).document.path;
- check('same-basename-distinct-upload-paths',red!==blue&&red.endsWith('/v1.pdf')&&blue.endsWith('/v1.pdf'));
+ check('kept-both-under-distinct-paths',red==='v1.pdf'&&blue==='v1 (2).pdf');
  async function visibility(doc,show){await go('/documents.html');await until("document.querySelectorAll('.doc-table tbody tr').length===2");await ev(`(()=>{const row=[...document.querySelectorAll('.doc-table tbody tr')].find(r=>r.cells[0].innerText===${JSON.stringify(doc)});const b=row.querySelector('button');if(b.textContent!==${JSON.stringify(show?'Hacer visible':'Ocultar')})throw Error('Unexpected visibility');b.click();return true})()`);await until(`[...document.querySelectorAll('.doc-table tbody tr')].find(r=>r.cells[0].innerText===${JSON.stringify(doc)}).querySelector('button').textContent===${JSON.stringify(show?'Ocultar':'Hacer visible')}`);}
  await visibility(blue,false);
- await go('/');await until("!!document.querySelector('#ask-question')");await ask('Prisma Control');await until("document.querySelector('.ask-sources img')?.complete&&document.querySelector('.ask-sources img').naturalWidth>0");
+ await go('/');await until("!!document.querySelector('#ask-question')");await ask('Prisma Control');await until("document.querySelector('.ask-thread img')?.complete&&document.querySelector('.ask-thread img').naturalWidth>0");
  check('revoking-homonym-does-not-hide-authorized-conversation',await ev("!document.querySelector('.ask-withheld')&&document.querySelector('.ask-thread').innerText.includes('ZX30')"));
  const canonical=await(await fetch(origin+'/api/sessions/'+sessions.items[0].id)).json();check('stored-citations-use-full-published-path',canonical.turns.filter(t=>t.citations.length).every(t=>t.citations.every(c=>c.unitPath===red&&!c.withheld)));
  const rpc=async(method,params)=>{const res=await fetch(origin+'/mcp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})});return {status:res.status,body:await res.json()};};

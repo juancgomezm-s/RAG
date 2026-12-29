@@ -19,6 +19,10 @@ MAX_PAGES = 64
 MAX_STRUCTURED_BLOCKS_PER_PAGE = 8192
 MAX_STRUCTURED_BLOCKS_TOTAL = 65536
 MAX_REPORT_BYTES = 16 * 1024 * 1024
+# A large file is read from disk in windows of pages, one report line per window.
+MAX_WINDOWED_SOURCE_BYTES = 256 * 1024 * 1024
+MAX_WINDOWED_PAGES = 5000
+DOCUMENT_FAILURE = 3
 
 
 class PdfInputError(ValueError):
@@ -137,37 +141,27 @@ def _structured_item(item: object, section_header_type: type, list_item_type: ty
     return {"text": item.text, "kind": kind, "heading_level": heading_level}
 
 
-def extract(path: Path, structured: bool = False) -> dict:
-    if not path.is_file() or path.suffix.lower() != ".pdf":
-        raise PdfInputError("Seleccione un archivo PDF local.")
-    with path.open("rb") as source:
-        content = source.read(MAX_SOURCE_BYTES + 1)
-    if len(content) > MAX_SOURCE_BYTES or not content.startswith(b"%PDF-"):
-        raise PdfInputError("El archivo excede el límite de 1 MiB o carece de cabecera PDF.")
+def build_converter(timeout: int):
     if any(metadata.version(package) != required for package, required in VERSIONS.items()):
         raise PdfInputError("Las versiones instaladas difieren del perfil fijado.")
 
-    from docling.datamodel.base_models import ConversionStatus, DocumentStream, InputFormat
+    from docling.datamodel.base_models import InputFormat
     from docling.datamodel.pipeline_options import NativePdfPipelineOptions
     from docling.document_converter import DocumentConverter, NativePdfFormatOption
-    from docling_core.types.doc import ListItem, SectionHeaderItem, TextItem
 
     options = NativePdfPipelineOptions(
         parser_threads=1, generate_page_images=False, generate_picture_images=False,
-        enable_remote_services=False, allow_external_plugins=False, document_timeout=60,
+        enable_remote_services=False, allow_external_plugins=False, document_timeout=timeout,
     )
-    converter = DocumentConverter(
+    return DocumentConverter(
         allowed_formats=[InputFormat.PDF],
         format_options={InputFormat.PDF: NativePdfFormatOption(pipeline_options=options)},
     )
-    result = converter.convert(
-        DocumentStream(name="selected.pdf", stream=io.BytesIO(content)), max_num_pages=MAX_PAGES,
-    )
-    if result.status != ConversionStatus.SUCCESS:
-        raise PdfInputError("La extracción PDF no terminó de forma completa.")
-    numbers = sorted(result.document.pages)
-    if not 1 <= len(numbers) <= MAX_PAGES or numbers != list(range(1, result.input.page_count + 1)):
-        raise PdfInputError("La extracción PDF no conservó la secuencia completa de páginas.")
+
+
+def page_items(result, numbers: list[int], structured: bool) -> dict[int, list[dict | str]]:
+    from docling_core.types.doc import ListItem, SectionHeaderItem, TextItem
+
     lines = {page: [] for page in numbers}
     total = 0
     structured_block_count = 0
@@ -190,6 +184,70 @@ def extract(path: Path, structured: bool = False) -> dict:
             structured_block_count += 1
         else:
             lines[page].append(item.text)
+    return lines
+
+
+def extract_windows(path: Path, window_pages: int, from_page: int, structured: bool, emit) -> None:
+    """Reads the file from disk and emits one report per window of pages, without keeping previous windows."""
+    converter = build_converter(timeout=240)
+    from docling.datamodel.base_models import ConversionStatus
+
+    if not path.is_file() or path.suffix.lower() != ".pdf":
+        raise PdfInputError("PDF_UNREADABLE")
+    digest = hashlib.sha256()
+    size = 0
+    with path.open("rb") as source:
+        header = source.read(5)
+        source.seek(0)
+        while chunk := source.read(1024 * 1024):
+            digest.update(chunk)
+            size += len(chunk)
+    if header != b"%PDF-" or size > MAX_WINDOWED_SOURCE_BYTES:
+        raise PdfInputError("PDF_UNREADABLE")
+
+    first = from_page
+    total = first
+    while first <= total:
+        last = first + window_pages - 1
+        result = converter.convert(path, page_range=(first, last))
+        if result.status != ConversionStatus.SUCCESS:
+            raise PdfInputError("PDF_UNREADABLE")
+        total = result.input.page_count
+        if total > MAX_WINDOWED_PAGES:
+            raise PdfInputError("PDF_TOO_MANY_PAGES")
+        numbers = sorted(result.document.pages)
+        if not numbers or numbers != list(range(first, min(last, total) + 1)):
+            raise PdfInputError("PDF_UNREADABLE")
+        items = page_items(result, numbers, structured)
+        emit({
+            "pageCount": total,
+            "extractor": STRUCTURED_EXTRACTOR if structured else EXTRACTOR,
+            "sourceSha256": digest.hexdigest(),
+            "pages": build_report_pages(numbers, items, structured=structured),
+        })
+        first = last + 1
+
+
+def extract(path: Path, structured: bool = False) -> dict:
+    if not path.is_file() or path.suffix.lower() != ".pdf":
+        raise PdfInputError("Seleccione un archivo PDF local.")
+    with path.open("rb") as source:
+        content = source.read(MAX_SOURCE_BYTES + 1)
+    if len(content) > MAX_SOURCE_BYTES or not content.startswith(b"%PDF-"):
+        raise PdfInputError("El archivo excede el límite de 1 MiB o carece de cabecera PDF.")
+    converter = build_converter(timeout=60)
+
+    from docling.datamodel.base_models import ConversionStatus, DocumentStream
+
+    result = converter.convert(
+        DocumentStream(name="selected.pdf", stream=io.BytesIO(content)), max_num_pages=MAX_PAGES,
+    )
+    if result.status != ConversionStatus.SUCCESS:
+        raise PdfInputError("La extracción PDF no terminó de forma completa.")
+    numbers = sorted(result.document.pages)
+    if not 1 <= len(numbers) <= MAX_PAGES or numbers != list(range(1, result.input.page_count + 1)):
+        raise PdfInputError("La extracción PDF no conservó la secuencia completa de páginas.")
+    lines = page_items(result, numbers, structured)
 
     return {
         "extractor": STRUCTURED_EXTRACTOR if structured else EXTRACTOR,
@@ -198,14 +256,43 @@ def extract(path: Path, structured: bool = False) -> dict:
     }
 
 
+def run_windows(args) -> int:
+    def emit(report: dict) -> None:
+        sys.stdout.buffer.write(serialize_report(report, structured=True) + b"\n")
+        sys.stdout.buffer.flush()
+
+    try:
+        extract_windows(args.pdf, args.window_pages, args.from_page, args.structured, emit)
+    except (ImportError, metadata.PackageNotFoundError):
+        print("Faltan paquetes del perfil Docling PDF.", file=sys.stderr)
+        return 2
+    except PdfInputError as error:
+        print(str(error), file=sys.stderr)
+        return DOCUMENT_FAILURE if str(error).startswith("PDF_") else 2
+    except (MemoryError, OSError):
+        print("No hay memoria o disco para leer el PDF.", file=sys.stderr)
+        return 2
+    except Exception:
+        print("PDF_UNREADABLE", file=sys.stderr)
+        return DOCUMENT_FAILURE
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("pdf", type=Path)
     parser.add_argument("--structured", action="store_true",
                         help="Incluye bloques Docling explícitos y localizadores UTF-8.")
+    parser.add_argument("--window-pages", type=int, default=0,
+                        help="Lee un archivo grande por ventanas de páginas, una línea JSON por ventana.")
+    parser.add_argument("--from-page", type=int, default=1, help="Primera página de la lectura por ventanas.")
     args = parser.parse_args()
     path = args.pdf
     logging.disable(logging.CRITICAL)
+    if args.window_pages:
+        if not 1 <= args.window_pages <= MAX_PAGES or not 1 <= args.from_page <= MAX_WINDOWED_PAGES:
+            parser.error("ventana de páginas fuera de rango")
+        return run_windows(args)
     try:
         report = extract(path, structured=args.structured)
         payload = serialize_report(report, structured=args.structured)

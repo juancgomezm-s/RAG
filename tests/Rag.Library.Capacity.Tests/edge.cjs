@@ -22,7 +22,7 @@ const go=async p=>cdp('Page.navigate',{url:origin+p});
  await cdp('Page.enable');await cdp('Runtime.enable');await cdp('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
  await cdp('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{const raw=window.fetch.bind(window);window.fetch=async(...args)=>{if(new URL(typeof args[0]==='string'?args[0]:args[0].url,location.href).pathname==='/api/documents/plan'&&!sessionStorage.capacityPlanHeld){sessionStorage.capacityPlanHeld='1';window.capacityPlanHeld=true;await new Promise(r=>window.releaseCapacityPlan=r);}return raw(...args);};})()`});
  if(phase==='indexed-publish'){
-  await go('/documents.html');await until('window.capacityPlanHeld===true');check('publish-preview-reserves-controls',await ev("document.querySelector('#doc-files').disabled"));await ev('window.releaseCapacityPlan();true');
+  await go('/documents.html');await until('window.capacityPlanHeld===true');check('upload-stays-available-during-preview',await ev("!document.querySelector('#doc-files').disabled"));await ev('window.releaseCapacityPlan();true');
   await until(`!!${button('Publicar')}`);check('indexed-capacity-declared',await ev("document.body.innerText.includes('50000 documentos')"));await press('Publicar');
   await until("(async()=>{const r=await fetch('/api/documents/publish/status');window.qaJob=(await r.json()).publishing;return window.qaJob&&window.qaJob.state!=='Running'})()");const job=await ev('window.qaJob');write('publish-status.json',job);
   check('publication-completes',job.state==='Done');check('completed-count-survives-seal',job.completed===marker.documents&&job.remaining===0);
@@ -31,7 +31,9 @@ const go=async p=>cdp('Page.navigate',{url:origin+p});
   await go('/ask.html');await until("!!document.querySelector('#ask-question')");await ev("document.querySelector('#ask-question').value='CONTROLX239';true");await press('Preguntar');await until("!document.querySelector('#ask-question').disabled&&!!document.querySelector('.ask-turn')");check('last-document-searchable',await ev("document.querySelector('.ask-sources').innerText.includes('CONTROLX239')"));await shot('Pregunta-ultimo-documento');
   write('result.json',{passed:checks.length,browser:await cdp('Browser.getVersion'),synthetic:true,origin,documents:marker.documents});return;
  }
- async function files(names){await until("document.querySelector('#doc-files')&&!document.querySelector('#doc-files').disabled");const d=await cdp('DOM.getDocument'),n=await cdp('DOM.querySelector',{nodeId:d.root.nodeId,selector:'#doc-files'});await cdp('DOM.setFileInputFiles',{nodeId:n.nodeId,files:names.map(n=>path.join(fixtures,n))});}
+ // Una carga que acaba de terminar repinta la pantalla: el nodo se busca de nuevo si cambió entre medias.
+ async function files(names){for(let n=0;;n++)try{return await choose(names)}catch(e){if(n===20||!/node/i.test(e.message))throw e;await wait(100)}}
+ async function choose(names){await until("document.querySelector('#doc-files')&&!document.querySelector('#doc-files').disabled");const d=await cdp('DOM.getDocument'),n=await cdp('DOM.querySelector',{nodeId:d.root.nodeId,selector:'#doc-files'});await cdp('DOM.setFileInputFiles',{nodeId:n.nodeId,files:names.map(n=>path.join(fixtures,n))});}
  async function upload(names){await files(names);await until(`!${button('Subir archivos')}.disabled`);await press('Subir archivos');await until("document.querySelector('#doc-files')?.files.length===0");}
  async function publish(count){await until(`!!${button('Publicar')}`);await press('Publicar');await until(`document.querySelectorAll('.doc-table tbody tr').length===${count}`);}
  const controls=(a,b)=>Array.from({length:b-a+1},(_,i)=>`control${String(i+a).padStart(2,'0')}.txt`);
@@ -39,12 +41,10 @@ const go=async p=>cdp('Page.navigate',{url:origin+p});
   await go('/documents.html');await until('window.capacityPlanHeld===true');await ev('window.releaseCapacityPlan();true');
   await until("document.querySelector('#doc-files')&&!document.querySelector('#doc-files').disabled");
   check('indexed-by-default-in-product',await ev("document.body.innerText.includes('50000 documentos')"));
-  await ev(`(()=>{const raw=window.fetch.bind(window);window.receivedBatches=[];window.fetch=async(...args)=>{const route=new URL(typeof args[0]==='string'?args[0]:args[0].url,location.href).pathname;if(route!=='/api/documents/upload')return raw(...args);const batch=args[1].body.get('batchId');window.receivedBatches.push(batch);const response=await raw(...args);if(window.receivedBatches.length===2&&response.ok)throw Error('Synthetic lost response after commit');return response;};return true;})()`);
+  await ev(`(()=>{const raw=window.fetch.bind(window);window.sentPieces=[];window.fetch=async(...args)=>{if(args[1]?.method!=='PUT')return raw(...args);window.sentPieces.push(args[0]);const lost=window.sentPieces.length===2,response=await raw(...args);if(lost&&response.ok)throw Error('Synthetic lost response after commit');return response;};return true;})()`);
   await files(controls(1,13));await until(`!${button('Subir archivos')}.disabled`);await press('Subir archivos');
-  await until(`document.body.innerText.includes('Pulsa Subir archivos para reanudar los pendientes')&&!!${button('Subir archivos')}&&!${button('Subir archivos')}.disabled`);
-  check('first-eight-confirmed-and-retry-available',await ev(`document.body.innerText.includes('8 de 13 confirmados')&&!${button('Subir archivos')}.disabled`));
-  await press('Subir archivos');await until("document.body.innerText.includes('Subidos 13 archivos')");
-  check('retry-keeps-batch-identity',await ev('window.receivedBatches.length===3&&window.receivedBatches[1]===window.receivedBatches[2]'));
+  await until("document.body.innerText.includes('Subidos 13 archivos')");
+  check('lost-response-is-repeated-without-asking',await ev('window.sentPieces.length===14&&new Set(window.sentPieces).size===13'));
   const before=await(await fetch(origin+'/api/documents')).json();check('no-duplicates-before-publish',before.folderFiles===13&&before.published.length===0);
   await until(`!!${button('Publicar')}`);await press('Publicar');
   await until("(async()=>{const r=await fetch('/api/documents/publish/status');window.qaJob=(await r.json()).publishing;return window.qaJob&&window.qaJob.state!=='Running'})()");
@@ -56,37 +56,39 @@ const go=async p=>cdp('Page.navigate',{url:origin+p});
  }
  await go('/documents.html');await until("!!document.querySelector('#doc-files')");
  await until("window.capacityPlanHeld===true");
- check('pending-preview-blocks-another-upload',await ev(`document.querySelector('#doc-files').disabled&&${button('Subir archivos')}.disabled`));
+ check('pending-preview-does-not-block-choosing-files',await ev(`!document.querySelector('#doc-files').disabled&&${button('Subir archivos')}.disabled`));
  await ev("window.releaseCapacityPlan();true");await until("!document.querySelector('#doc-files').disabled");
- check('capacity-and-automatic-batches-declared-before-upload',await ev("document.body.innerText.includes('32 documentos')&&document.body.innerText.includes('se transfieren por lotes automáticamente')"));
+ check('capacity-and-automatic-batches-declared-before-upload',await ev("document.body.innerText.includes('32 documentos')&&document.body.innerText.includes('se envía por partes')"));
  if(phase==='initial'){
   await upload(['v1.pdf',...controls(1,11)]);await publish(12);check('twelve-visible-documents',await ev("document.querySelectorAll('.doc-table tbody tr').length===12"));await shot('Documentos-12');
  }
  async function ask(q){await go('/ask.html');await until("!!document.querySelector('#ask-question')");await ev(`document.querySelector('#ask-question').value=${JSON.stringify(q)};document.querySelector('#ask-question').dispatchEvent(new Event('input',{bubbles:true}));true`);await press('Preguntar');await until("!document.querySelector('#ask-question').disabled&&!!document.querySelector('.ask-turn')");}
- await ask('Prisma Control');await until("document.querySelector('.ask-sources img')?.complete&&document.querySelector('.ask-sources img').naturalWidth>0");
- check('correct-product-page-and-illustration',await ev("document.querySelector('.ask-sources').innerText.includes('ZX30')&&document.querySelector('.ask-sources').innerText.includes('página 2')&&!document.querySelector('.ask-thread iframe,.ask-thread object,.ask-thread embed')"));
- const pixel=await ev("(()=>{const i=document.querySelector('.ask-sources img'),c=document.createElement('canvas');c.width=i.naturalWidth;c.height=i.naturalHeight;c.getContext('2d').drawImage(i,0,0);return [...c.getContext('2d').getImageData(30,30,1,1).data].slice(0,3)})()");check('red-figure-pixels',pixel.every((x,i)=>Math.abs(x-[210,30,40][i])<=2));
- await press('Ver el pasaje completo');await until("document.querySelector('.ask-source-detail').innerText.includes('ZX30')");check('citation-literal-opens',true);await shot('Pregunta-producto-'+phase);
+ await ask('Prisma Control');await until("document.querySelector('.ask-thread img')?.complete&&document.querySelector('.ask-thread img').naturalWidth>0");
+ check('correct-product-page-and-illustration',await ev("document.querySelector('.ask-thread').innerText.includes('ZX30')&&document.querySelector('.ask-thread').innerText.includes('página 2')&&!document.querySelector('.ask-thread iframe,.ask-thread object,.ask-thread embed')"));
+ const pixel=await ev("(()=>{const i=document.querySelector('.ask-thread img'),c=document.createElement('canvas');c.width=i.naturalWidth;c.height=i.naturalHeight;c.getContext('2d').drawImage(i,0,0);return [...c.getContext('2d').getImageData(30,30,1,1).data].slice(0,3)})()");check('red-figure-pixels',pixel.every((x,i)=>Math.abs(x-[210,30,40][i])<=2));
+ await press('Ver cita de la página 2');await until("document.querySelector('.ask-source-detail')?.innerText.includes('ZX30')");check('citation-literal-opens',true);await shot('Pregunta-producto-'+phase);
  await ask('CAPACIDADX11');check('document-beyond-eight-has-own-citation',await ev("document.querySelector('.ask-sources').innerText.includes('CAPACIDADX11')"));
  if(phase==='restart'){
   await go('/documents.html');await until("!!document.querySelector('#doc-files')");
   await upload(controls(12,19));await upload(controls(20,27));await upload(controls(28,31));await publish(32);
-  await files(['overflow.txt']);check('33rd-document-blocked-in-user-interface',await ev(`${button('Subir archivos')}.disabled&&document.body.innerText.includes('quedan 0 lugares')`));
+  await files(['overflow.txt']);await until("document.body.innerText.includes('Quedan 0 lugares')");await press('Subir archivos');
+  await until("document.body.innerText.includes('La biblioteca está llena: admite 32 documentos')");check('33rd-document-is-not-stored-and-says-why',await ev("document.querySelectorAll('.doc-table tbody tr').length===32"));
+  await until(`!!${button('Descartar')}`);await press('Descartar');await ev("[...document.querySelectorAll('button')].find(e=>e.textContent.startsWith('Confirmar: borrar')).click();true");await until("document.body.innerText.includes('Carga descartada')");
   const rejected=await ev("(async()=>{const f=new FormData();f.append('files',new Blob(['FICTICIO exceso']),'overflow.txt');f.append('language','es');const r=await fetch('/api/documents/upload',{method:'POST',body:f});return {status:r.status,text:await r.text()}})()");
   write('over-capacity-response.json',rejected);
   check('server-independently-rejects-33rd',rejected.status===409&&rejected.text.includes('32 documentos'));await shot('Documentos-limite-32');
   await ask('CAPACIDADX31');check('last-of-32-has-own-citation',await ev("document.querySelector('.ask-sources').innerText.includes('CAPACIDADX31')"));
-  await ask('Prisma Control');await until("document.querySelector('.ask-sources img')?.naturalWidth>0");check('PDF-survives-32-document-publication',true);
-  const savedImage=await ev("document.querySelector('.ask-sources img').src");
+  await ask('Prisma Control');await until("document.querySelector('.ask-thread img')?.naturalWidth>0");check('PDF-survives-32-document-publication',true);
+  const savedImage=await ev("document.querySelector('.ask-thread img').src");
   await go('/documents.html');await until("document.querySelector('#doc-files')&&!document.querySelector('#doc-files').disabled");
   const pdfRow="[...document.querySelectorAll('.doc-table tbody tr')].find(r=>r.innerText.includes('v1.pdf'))";
   await ev(`${pdfRow}.querySelector('button').click();true`);await until(`${pdfRow}?.innerText.includes('Oculto')`);
   const deniedImage=await ev(`(async()=>{const r=await fetch(${JSON.stringify(savedImage)});return r.status})()`);
   check('revocation-closes-direct-PDF-image',deniedImage===409);
-  await ask('Prisma Control');check('revoked-PDF-no-illustration-in-new-answer',await ev("!document.querySelector('.ask-sources img')"));
+  await ask('Prisma Control');check('revoked-PDF-no-illustration-in-new-answer',await ev("!document.querySelector('.ask-thread img')"));
   await go('/documents.html');await until("document.querySelector('#doc-files')&&!document.querySelector('#doc-files').disabled");
   await ev(`${pdfRow}.querySelector('button').click();true`);await until(`${pdfRow}?.innerText.includes('Ocultar')`);
-  await ask('Prisma Control');await until("document.querySelector('.ask-sources img')?.naturalWidth>0");check('regrant-restores-authorized-figure',true);await shot('Figura-permisos-32');
+  await ask('Prisma Control');await until("document.querySelector('.ask-thread img')?.naturalWidth>0");check('regrant-restores-authorized-figure',true);await shot('Figura-permisos-32');
  }
  check('no-horizontal-overflow',await ev("document.documentElement.scrollWidth<=innerWidth"));
  write('result.json',{passed:checks.length,phase,browser:await cdp('Browser.getVersion'),synthetic:true,origin});

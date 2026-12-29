@@ -6,11 +6,31 @@ public sealed class InventoryScanner(TimeProvider? clock = null)
 {
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
     public static readonly string[] DefaultExtensions = [".p", ".w", ".i", ".cls", ".df"];
-    private static readonly HashSet<string> ExcludedDirectories = new(StringComparer.OrdinalIgnoreCase)
+    internal static readonly IReadOnlySet<string> ExcludedDirectories = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         { ".git", "node_modules", "bin", "obj", "artifacts", ".rag-state" };
 
+    /// <summary>
+    /// Digests of files over 1 MiB that this process has read, for previews of a folder with gigabytes. A digest is used
+    /// again only while size and dates stay the same, and a file written just before it was read is always read again.
+    /// </summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, LargeDigest> LargeDigests = new(StringComparer.OrdinalIgnoreCase);
+    private sealed record LargeDigest(long Bytes, DateTime WriteUtc, DateTime CreationUtc, string Sha256);
+    private const long LargeFileBytes = 1024 * 1024;
+
+    internal static string? KnownDigest(FileInfo file) => file.Length > LargeFileBytes && LargeDigests.TryGetValue(file.FullName, out var known)
+        && known.Bytes == file.Length && known.WriteUtc == file.LastWriteTimeUtc && known.CreationUtc == file.CreationTimeUtc ? known.Sha256 : null;
+
+    internal static void ForgetDigest(string path) => LargeDigests.TryRemove(path, out _);
+
+    internal static void RememberDigest(FileInfo file, string sha256)
+    {
+        if (file.Length <= LargeFileBytes || file.LastWriteTimeUtc > DateTime.UtcNow.AddSeconds(-2)) return;
+        if (LargeDigests.Count > 100_000) LargeDigests.Clear();
+        LargeDigests[file.FullName] = new(file.Length, file.LastWriteTimeUtc, file.CreationTimeUtc, sha256);
+    }
+
     public Snapshot Scan(string root, string sourceId, AnalysisProfile profile,
-        IEnumerable<string>? extensions = null, CancellationToken cancellation = default)
+        IEnumerable<string>? extensions = null, CancellationToken cancellation = default, bool reuseLargeDigests = false)
     {
         root = Paths.Full(root);
         Paths.NoLinks(root);
@@ -64,6 +84,8 @@ public sealed class InventoryScanner(TimeProvider? clock = null)
                         var write = before.LastWriteTimeUtc;
                         if (!selected.Contains(Path.GetExtension(child).ToLowerInvariant(), StringComparer.Ordinal))
                         { entries.Add(new(relative, false, bytes, null, EntryState.Excluida, "Extensión fuera del alcance", write)); continue; }
+                        if (reuseLargeDigests && KnownDigest(before) is { } known)
+                        { entries.Add(new(relative, false, bytes, known, EntryState.Incluida, null, write)); continue; }
                         using var stream = new FileStream(child, FileMode.Open, FileAccess.Read,
                             FileShare.ReadWrite | FileShare.Delete, 65536, FileOptions.SequentialScan);
                         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -75,6 +97,7 @@ public sealed class InventoryScanner(TimeProvider? clock = null)
                         var digest = Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
                         var after = new FileInfo(child);
                         var stable = after.Exists && after.Length == bytes && after.LastWriteTimeUtc == write && readBytes == bytes;
+                        if (stable) RememberDigest(after, digest);
                         entries.Add(new(relative, false, bytes, stable ? digest : null,
                             stable ? EntryState.Incluida : EntryState.Inestable,
                             stable ? null : "Cambió durante la lectura; hash no aceptado", write));

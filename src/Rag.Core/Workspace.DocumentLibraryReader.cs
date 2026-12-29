@@ -17,9 +17,12 @@ public sealed partial class Workspace
             // Uses the same path, format and generation-admission checks as normal reads.
             // No writable-store cache, creation mode or maintenance bypass for this preflight.
             using var index = LibraryIndexStore.OpenReadOnly(LibraryIndexPath(library), pooling: false);
+            var versions = ManifestVersions(publication.Manifest).Count();
+            // A publication whose documents have no readable text has no entry in the index.
+            if (versions == 0 && publication.Manifest.Completed.Count > 0) return;
             var stored = index.ReadPublication(publication.Manifest.Id);
             Wire.Require(stored is not null && stored.Space == publication.Manifest.Space
-                && stored.Versions == publication.Manifest.Completed.Count
+                && stored.Versions == versions
                 && stored.Segments == publication.Manifest.Completed.Sum(CheckpointSegments),
                 "El índice no acredita la publicación seleccionada.");
         }

@@ -21,9 +21,16 @@ public sealed partial class Workspace
             cancellation.ThrowIfCancellationRequested();
             var document = publication.Completed.SingleOrDefault(x => x.Document.Path == section.Path)?.Document;
             Wire.Require(document is not null && document.Sha256 == section.Sha256, "La sección no está publicada en esta versión.");
-            var resource = ReadPublishedLibraryResource(libraryId, publication.Id, document.ResourceId, document.Sha256, cancellation);
-            Wire.Require(resource.Complete && resource.Segments.Count > 0, "La extracción de la sección no está completa.");
-            foreach (var segment in resource.Segments)
+            var segments = new List<DocumentSegment>();
+            for (int part = 0, parts = 1; part < parts; part++)
+            {
+                var resource = ReadPublishedLibraryResource(libraryId, publication.Id, document.ResourceId, document.Sha256, cancellation, part);
+                Wire.Require(resource.Complete, "La extracción de la sección no está completa.");
+                parts = resource.Parts;
+                segments.AddRange(resource.Segments);
+            }
+            Wire.Require(segments.Count > 0, "La extracción de la sección no está completa.");
+            foreach (var segment in segments)
             {
                 // Access is revalidated as well as extraction. The seal does not restore revoked rights.
                 _ = ResolveDocumentLibraryCitation(libraryId, segment.EvidenceId, cancellation, publication.Id);

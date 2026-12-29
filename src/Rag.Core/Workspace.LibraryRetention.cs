@@ -72,20 +72,21 @@ public sealed partial class Workspace
         var complete = inventory is not null && inventory.Total == inventory.Versions.Count;
         if (inventory is not null && !complete)
             warnings.Add("Inventario parcial: se muestran hasta 200 versiones. Las demás se conservan sin clasificar.");
-        var active = (library.Published?.Manifest.Documents ?? []).Select(x => x.VersionId).ToHashSet(StringComparer.Ordinal);
-        var pending = (library.Pending?.Documents ?? []).Select(x => x.VersionId).ToHashSet(StringComparer.Ordinal);
+        var active = ManifestVersions(library.Published?.Manifest).ToHashSet(StringComparer.Ordinal);
+        var pending = (library.Pending?.Documents ?? []).Select(x => x.VersionId).Concat(ManifestVersions(library.Pending)).ToHashSet(StringComparer.Ordinal);
         // SQLite resource_id is the extraction resource, not the stable library resource.
         // Bind identity only through validated manifests, never by same path or similar text.
         var identities = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-        void Bind(IEnumerable<LibraryDocument> documents)
+        void Bind(LibrarySync? manifest)
         {
-            foreach (var document in documents)
+            foreach (var (version, resource) in (manifest?.Documents ?? []).Select(x => (x.VersionId, x.ResourceId))
+                .Concat((manifest?.Completed ?? []).SelectMany(x => CheckpointVersions(x).Select(version => (version, x.Document.ResourceId)))))
             {
-                if (!identities.TryGetValue(document.VersionId, out var resources)) identities[document.VersionId] = resources = [];
-                resources.Add(document.ResourceId);
+                if (!identities.TryGetValue(version, out var resources)) identities[version] = resources = [];
+                resources.Add(resource);
             }
         }
-        Bind(library.Published?.Manifest.Documents ?? []); Bind(library.Pending?.Documents ?? []);
+        Bind(library.Published?.Manifest); Bind(library.Pending);
         long proofBytes = 0;
         if (inventory?.Publications.Count > 32) warnings.Add("Historial acotado a 32 comprobantes; las referencias restantes se conservan sin clasificar.");
         foreach (var publication in (inventory?.Publications ?? []).Take(32))
@@ -99,7 +100,7 @@ public sealed partial class Workspace
                 proofBytes = checked(proofBytes + size);
                 Wire.Require(size is > 0 and <= 512 * 1024 && proofBytes <= 2 * 1024 * 1024, "Historial fuera del presupuesto de vista previa.");
                 var proof = ReadLibraryPublicationProof(publication);
-                Wire.Require(proof is not null && proof.LibraryId == id, "Comprobante de otra biblioteca."); Bind(proof.Manifest.Documents);
+                Wire.Require(proof is not null && proof.LibraryId == id, "Comprobante de otra biblioteca."); Bind(proof.Manifest);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
             { warnings.Add("No se pudo clasificar un comprobante histórico. Conservar sus versiones y dependencias; requiere revisión local."); }

@@ -108,6 +108,7 @@ internal sealed partial class LocalWorkbench
     private readonly Func<string, CancellationToken, Task<DocumentPdfReport>>? _extractPdf;
     private readonly Func<string, string, CancellationToken, Task<DocumentPdfReport>>? _extractPdfByExtractor;
     private readonly LibraryPdfBytesExtractor? _extractPdfFromBytes;
+    private readonly DocumentPdfWindowExtractor? _extractPdfWindows;
     private readonly SnapshotFixtureOperations? _snapshotFixtures;
     public bool ManagesLibrary { get; }
 
@@ -154,6 +155,13 @@ internal sealed partial class LocalWorkbench
                 Wire.Require(structured || expectedExtractor == LegacyPdfExtractor,
                     "El worker Docling local no admite la versión de extractor PDF solicitada.");
                 return LocalDoclingWorker.ExtractPdfAsync(interpreter, script, path, token, structured);
+            };
+            _extractPdfWindows = (path, expectedExtractor, fromPage, token) =>
+            {
+                var structured = expectedExtractor == LocalDoclingWorker.StructuredExtractor;
+                Wire.Require(structured || expectedExtractor == LegacyPdfExtractor,
+                    "El worker Docling local no admite la versión de extractor PDF solicitada.");
+                return LocalDoclingWorker.ExtractPdfWindowsAsync(interpreter, script, path, fromPage, structured, token);
             };
             _extractPdfFromBytes = (document, verifiedBytes, expectedExtractor, token) =>
             {
@@ -290,11 +298,11 @@ internal sealed partial class LocalWorkbench
                 ? await _workspace.SyncRegisteredDocumentLibraryWithExtractionAsync(_library, embeddings,
                     extractPdfByExtractor, limit, cancellation, input.PreviewId, input.StructuredPdf,
                     pdfPreviewLease.Extract ?? _extractPdfFromBytes,
-                    pdfPreviewLease.HasTokens ? pdfPreviewLease.ExpectationsByResourceId : null)
+                    pdfPreviewLease.HasTokens ? pdfPreviewLease.ExpectationsByResourceId : null, _extractPdfWindows)
                 : await _workspace.SyncDocumentLibraryWithExtractionAsync(_library, _librarySource, embeddings,
                     extractPdfByExtractor, limit, cancellation, input.PreviewId, input.StructuredPdf,
                     pdfPreviewLease.Extract ?? _extractPdfFromBytes,
-                    pdfPreviewLease.HasTokens ? pdfPreviewLease.ExpectationsByResourceId : null);
+                    pdfPreviewLease.HasTokens ? pdfPreviewLease.ExpectationsByResourceId : null, _extractPdfWindows);
 
         return _librarySource is null
             ? await _workspace.SyncRegisteredDocumentLibraryAsync(_library, embeddings, _extractPdf, limit, cancellation, input.PreviewId)
@@ -520,7 +528,14 @@ internal sealed partial class LocalWorkbench
             RetrievalTrace: AnswerSummaryTrace(answer)) { SynthesisTrace = answer.SynthesisTrace };
     }
 
+    /// <summary>The citation and, for an original up to 1 MiB, its bytes. <see cref="EvidenceOriginal"/> serves any size.</summary>
     public (CitationView View, byte[]? Original) Evidence(string resultId, string evidenceId, CancellationToken cancellation, bool includeOriginal = false)
+    {
+        var (view, original) = EvidenceOriginal(resultId, evidenceId, cancellation, includeOriginal);
+        return (view, original?.Bytes);
+    }
+
+    public (CitationView View, CitedOriginal? Original) EvidenceOriginal(string resultId, string evidenceId, CancellationToken cancellation, bool includeOriginal = true)
     {
         ValidateId(resultId);
         ValidateId(evidenceId);
@@ -555,7 +570,7 @@ internal sealed partial class LocalWorkbench
                     : location.Docx is not null ? resolved.DocxBytes
                     : location.PdfPage.HasValue ? resolved.PdfBytes : resolved.TextBytes
                 : null;
-            return (view, original);
+            return (view, CitedOriginal.From(original, includeOriginal ? resolved.OriginalPath : null));
         }
         var evidence = _workspace.Evidence().SingleOrDefault(item => item.Id == evidenceId);
         Wire.Require(evidence is not null, "La cita ya no está vigente o no pertenece al espacio.");
@@ -575,7 +590,7 @@ internal sealed partial class LocalWorkbench
                 Docx = resolved.Locator,
                 SourceSha256 = resolved.SourceSha256
             };
-            return (view, includeOriginal ? resolved.OriginalBytes : null);
+            return (view, CitedOriginal.From(includeOriginal ? resolved.OriginalBytes : null, null));
         }
         if (evidence.Location.Xlsx is not null)
         {
@@ -587,7 +602,7 @@ internal sealed partial class LocalWorkbench
                 Xlsx = resolved.Locator,
                 SourceSha256 = resolved.SourceSha256
             };
-            return (view, includeOriginal ? resolved.OriginalBytes : null);
+            return (view, CitedOriginal.From(includeOriginal ? resolved.OriginalBytes : null, null));
         }
         if (evidence.Location.Csv is not null)
         {
@@ -599,7 +614,7 @@ internal sealed partial class LocalWorkbench
                 Csv = resolved.Locator,
                 SourceSha256 = resolved.SourceSha256
             };
-            return (view, includeOriginal ? resolved.OriginalBytes : null);
+            return (view, CitedOriginal.From(includeOriginal ? resolved.OriginalBytes : null, null));
         }
         Wire.Require(!Path.GetExtension(evidence.UnitPath).Equals(".docx", StringComparison.OrdinalIgnoreCase)
             && !Path.GetExtension(evidence.UnitPath).Equals(".csv", StringComparison.OrdinalIgnoreCase)
@@ -618,7 +633,7 @@ internal sealed partial class LocalWorkbench
             Wire.Require(bytes.AsSpan().StartsWith("%PDF-"u8), "El original no contiene una cabecera PDF.");
         Wire.Require(_workspace.DocumentSegments(resultId, evidence.UnitPath).Any(item => item.EvidenceId == evidenceId),
             "La cita dejó de estar vigente durante la lectura.");
-        return (Citation(resultId, evidence, segment.Text), includeOriginal ? bytes : null);
+        return (Citation(resultId, evidence, segment.Text), CitedOriginal.From(includeOriginal ? bytes : null, null));
     }
 
     private static SearchResult Ranked(string mode, string? index, List<CitationView> hits, RetrievalTraceView? retrievalTrace = null) =>

@@ -15,12 +15,11 @@ internal static class PdfOriginalEndpoints
             (string resultId,string evidenceId,bool? download,HttpContext http,CancellationToken token)=>
         {
             // Authorization and revision checks run before every full, conditional or range response.
-            var citation=work.Evidence(resultId,evidenceId,token,includeOriginal:true);
+            var citation=work.EvidenceOriginal(resultId,evidenceId,token);
             Wire.Require(citation.View.Page.HasValue&&citation.View.Docx is null&&citation.View.Csv is null&&citation.View.Xlsx is null&&citation.Original is not null,"Esta cita no apunta a un PDF.");
             http.Response.Headers.CacheControl="no-store";http.Response.Headers.XContentTypeOptions="nosniff";
             if(download!=true)http.Response.Headers.ContentDisposition="inline";
-            return Results.File(citation.Original,"application/pdf",fileDownloadName:download==true?"documento-citado.pdf":null,
-                entityTag:new EntityTagHeaderValue('"'+citation.View.SourceSha256+'"'),enableRangeProcessing:true);
+            return citation.Original.File("application/pdf",download==true?"documento-citado.pdf":null,new EntityTagHeaderValue('"'+citation.View.SourceSha256+'"'));
         });
         app.MapGet("/evidence/{resultId}/{evidenceId}/pdf",(string resultId,string evidenceId,string? query,HttpContext http,CancellationToken token)=>
         {

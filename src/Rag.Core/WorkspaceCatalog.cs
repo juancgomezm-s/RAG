@@ -67,7 +67,9 @@ internal sealed class WorkspaceCatalog
     internal sealed record Entry(LibraryCatalogPointer Pointer, string LightJson, DocumentLibraryState Library, Dictionary<string, long[]> Orders);
     private readonly record struct Item(string Key, object Value);
     private readonly record struct Row(long Order, object? Value);
-    private sealed record Completed(string ResultId, int? SegmentCount, List<string>? SegmentIds);
+    private sealed record Completed(string ResultId, int? SegmentCount, List<string>? SegmentIds,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Parts = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Unreadable = null);
     private sealed record Change(string Kind, string Key, Row? Before, Row? After);
 
     private readonly string _directory;
@@ -201,7 +203,7 @@ internal sealed class WorkspaceCatalog
         {
             var value = Decode<Completed>(json);
             return new(documents.GetValueOrDefault(key) ?? throw new InvalidDataException("Paso de catálogo sin su documento."), value.ResultId, value.SegmentIds ?? [])
-            { SegmentCount = value.SegmentCount };
+            { SegmentCount = value.SegmentCount, Parts = value.Parts, Unreadable = value.Unreadable };
         }
         var orders = new Dictionary<string, long[]>(StringComparer.Ordinal);
         long[] Orders(string kind) => orders[kind] = sections[kind].Select(row => row.Order).ToArray();
@@ -632,7 +634,8 @@ internal sealed class WorkspaceCatalog
         if (ReferenceEquals(left, right)) return true;
         if (left is null || right is null) return false;
         if (left is LibraryCheckpoint a && right is LibraryCheckpoint b)
-            return a.ResultId == b.ResultId && a.SegmentCount == b.SegmentCount && a.SegmentIds.SequenceEqual(b.SegmentIds, StringComparer.Ordinal);
+            return a.ResultId == b.ResultId && a.SegmentCount == b.SegmentCount && a.Parts == b.Parts && a.Unreadable == b.Unreadable
+                && a.SegmentIds.SequenceEqual(b.SegmentIds, StringComparer.Ordinal);
         // Records that hold lists compare them by reference; their JSON decides.
         return left.Equals(right) || left is not (string or LibraryDocument) && Encode(left) == Encode(right);
     }
@@ -640,7 +643,8 @@ internal sealed class WorkspaceCatalog
     private static string Encode(object? value) => value switch
     {
         null => "null",
-        LibraryCheckpoint step => JsonSerializer.Serialize(new Completed(step.ResultId, step.SegmentCount, step.SegmentIds.Count == 0 ? null : step.SegmentIds), Compact),
+        LibraryCheckpoint step => JsonSerializer.Serialize(new Completed(step.ResultId, step.SegmentCount, step.SegmentIds.Count == 0 ? null : step.SegmentIds,
+            step.Parts, step.Unreadable), Compact),
         _ => JsonSerializer.Serialize(value, value.GetType(), Compact)
     };
 

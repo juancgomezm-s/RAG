@@ -68,9 +68,25 @@ public sealed partial class Workspace
         var rows = new List<SegmentFidelityRow>();
         var totals = Enum.GetValues<SegmentFidelity>().ToDictionary(f => f.ToString(), _ => 0);
         var number = 0;
-        foreach (var evidence in evidenceIds)
+        // A document in parts can hold tens of thousands of fragments: each check reads the original again.
+        var reviewed = evidenceIds.Take(FidelityReviewLimit).ToList();
+        foreach (var evidence in reviewed)
         {
-            var citation = ResolveDocumentLibraryCitation(libraryId, evidence);
+            var row = FidelityRow(evidence, number, ResolveDocumentLibraryCitation(libraryId, evidence));
+            totals[row.Fidelity.ToString()]++;
+            if (rows.Count < maxRows) rows.Add(row);
+            number++;
+        }
+        var strategy = StrategyFor(document);
+        return new(document.ResourceId, document.VersionId, document.Sha256, document.Path, strategy, evidenceIds.Count, totals, rows,
+            "Compara cada fragmento publicado con el original versionado. No evalúa la calidad semántica de la extracción."
+            + (reviewed.Count < evidenceIds.Count ? $" Los totales cubren los primeros {reviewed.Count} de {evidenceIds.Count} fragmentos." : ""));
+    }
+
+    private const int FidelityReviewLimit = 1000;
+
+    private static SegmentFidelityRow FidelityRow(string evidence, int number, DocumentLibraryCitation citation)
+    {
             var location = citation.Segment.Location;
             SegmentFidelityRow row;
             if (location.Xlsx is not null)
@@ -81,9 +97,8 @@ public sealed partial class Workspace
                 row = new(evidence, number, SegmentFidelity.ExtractedFromBinary, "bloque DOCX", "Texto del bloque OOXML.");
             else if (location.PdfPage is { } page)
                 row = new(evidence, number, SegmentFidelity.ExtractedFromBinary, "página " + page, "Texto nativo del PDF, sin OCR.");
-            else if (citation.TextBytes is { } bytes && location.ByteOffset >= 0 && location.ByteOffset + location.ByteLength <= bytes.Length)
+            else if (CitedTextRange(citation) is { } span)
             {
-                var span = bytes.AsSpan((int)location.ByteOffset, (int)location.ByteLength);
                 var hash = Convert.ToHexString(SHA256.HashData(span)).ToLowerInvariant();
                 string? decoded = null;
                 try { decoded = new UTF8Encoding(false, true).GetString(span); } catch (DecoderFallbackException) { }
@@ -94,13 +109,7 @@ public sealed partial class Workspace
                         : new(evidence, number, SegmentFidelity.DecodedNonUtf8, Bytes(location), "Mismos bytes, decodificados con la codificación del perfil.");
             }
             else row = new(evidence, number, SegmentFidelity.ChangedSinceExtraction, Bytes(location), "El rango citado no está en el original.");
-            totals[row.Fidelity.ToString()]++;
-            if (rows.Count < maxRows) rows.Add(row);
-            number++;
-        }
-        var strategy = StrategyFor(document);
-        return new(document.ResourceId, document.VersionId, document.Sha256, document.Path, strategy, evidenceIds.Count, totals, rows,
-            "Compara cada fragmento publicado con el original versionado. No evalúa la calidad semántica de la extracción.");
+            return row;
     }
 
     private static string Bytes(EvidenceLocation location) => $"bytes {location.ByteOffset}+{location.ByteLength}";

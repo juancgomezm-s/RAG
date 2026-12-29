@@ -221,6 +221,23 @@ internal sealed partial class LibraryIndexStore : IDisposable
         return reader.Read() ? (reader.GetString(0), reader.GetInt32(1)) : null;
     }
 
+    /// <summary>Evidence IDs of the given versions, in the order of the versions and of their segments.</summary>
+    internal List<string> EvidenceIds(IEnumerable<string> versionIds)
+    {
+        using var connection = Connect();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT evidence_id FROM segments WHERE version_id=$v ORDER BY number";
+        var version = command.Parameters.Add("$v", SqliteType.Text);
+        var result = new List<string>();
+        foreach (var id in versionIds)
+        {
+            version.Value = id;
+            using var reader = command.ExecuteReader();
+            while (reader.Read()) result.Add(reader.GetString(0));
+        }
+        return result;
+    }
+
     /// <summary>Versions holding a segment cited by the evidence ID (normally one).</summary>
     internal List<string> EvidenceVersions(string evidenceId)
     {

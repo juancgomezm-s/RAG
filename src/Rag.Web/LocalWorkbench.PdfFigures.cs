@@ -20,6 +20,7 @@ internal sealed partial class LocalWorkbench
     {
         Wire.Require(ManagesLibrary&&_figurePython is not null&&_figureWorker is not null,"La ingesta visual requiere gestión y Docling configurado.");
         var original=Evidence(input.ResultId,input.EvidenceId,token,true);
+        Wire.Require(original.View.Page is null||original.Original is not null,"Las ilustraciones se preparan solo en archivos PDF de hasta 1 MiB. El texto y las citas de este documento siguen disponibles.");
         Wire.Require(original.View.Page is not null&&original.Original is not null,"La cita no identifica un PDF autorizado.");
         var view=original.View;var key=LayoutFigureKey(view);
         if(FigureStore.Load(key,view.SourceSha256!) is {} prior)return new(FigurePreparationState(prior),prior.Figures.Count,true);

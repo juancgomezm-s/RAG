@@ -15,6 +15,10 @@ public sealed record DocumentCorpusSpec(string Key, List<string> Units, int MaxF
     public string? CsvExtractor { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? XlsxExtractor { get; init; }
+
+    /// <summary>Set only when the plan covers one part of a document stored in several versions.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DocumentCorpusPart? Part { get; init; }
 }
 public sealed record DocumentCorpusPlan(string Id, string Version, string SnapshotId, long Generation, DocumentCorpusSpec Spec,
     string TaskId, long RegisteredRevision);

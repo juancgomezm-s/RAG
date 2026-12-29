@@ -100,6 +100,13 @@ public sealed partial class Workspace
 
     private List<DocumentSegment> WikipediaSegments(DocumentLibraryState library, LibraryCheckpoint item)
     {
+        if (item.Parts is not null)
+        {
+            var store = LibraryIndex(library);
+            return CheckpointVersions(item).SelectMany(version => store.ReadVersions([version])[version].Result.Resources
+                .Single(r => r.SourceSha256 == item.Document.Sha256).Segments).ToList();
+        }
+        Wire.Require(item.Unreadable is null, "Sección sin pasajes completos.");
         var result = IsIndexedLibrary(library)
             ? LibraryIndex(library).ReadVersions([item.Document.VersionId])[item.Document.VersionId].Result
             : LibraryWorkspace()._store.Read(s => RequireDocumentResult(s, item.ResultId));

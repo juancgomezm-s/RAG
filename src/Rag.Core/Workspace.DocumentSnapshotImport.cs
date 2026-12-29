@@ -83,10 +83,11 @@ public sealed partial class Workspace
             MaterializeSnapshotItem(root, document.Path, item);
             // Reuse the same bytes-verifying, corpus extraction and citation pipeline as local library sync.
             var staged = indexed
-                ? await StageIndexedLibraryDocumentAsync(store!, root, document, LegacyPdfCallback(extractPdf),
-                    extractPdfFromVerifiedBytes: null, expectedPdfPreviews: null, cancellation).ConfigureAwait(false)
+                ? await StageIndexedLibraryDocumentAsync(store!, libraryId, root, document, LegacyPdfCallback(extractPdf),
+                    extractPdfFromVerifiedBytes: null, expectedPdfPreviews: null, extractPdfWindows: null, cancellation).ConfigureAwait(false)
                 : await StageLibraryDocument(staging!, root, document, LegacyPdfCallback(extractPdf),
                     extractPdfFromVerifiedBytes: null, expectedPdfPreviews: null, cancellation: cancellation).ConfigureAwait(false);
+            Wire.Require(staged.Unreadable is null, $"No se pudo leer {document.Path}. " + LibraryUnreadableReason(staged.Unreadable ?? ""));
             documents.Add(document);
             completed.Add(staged);
         }
@@ -100,7 +101,7 @@ public sealed partial class Workspace
         if (indexed)
         {
             // Vectors are content-addressed in the index: segments already embedded in this space are not embedded again.
-            await EmbedIndexedVersionsAsync(store!, completed.Select(x => x.Document.VersionId).ToList(), embeddings, selectedSpace,
+            await EmbedIndexedVersionsAsync(store!, completed.SelectMany(CheckpointVersions).ToList(), embeddings, selectedSpace,
                 cancellation).ConfigureAwait(false);
         }
         else
@@ -119,7 +120,7 @@ public sealed partial class Workspace
             documents, completed) { IngestionBudget = ingestionBudget };
         if (indexed && completed.Count > 0)
         {
-            var published = store!.Publish(manifest.Id, actualSpace, completed.Select(x => x.Document.VersionId).ToList(), Now, cancellation);
+            var published = store!.Publish(manifest.Id, actualSpace, completed.SelectMany(CheckpointVersions).ToList(), Now, cancellation);
             if (published.Segments > 0) store!.Warm(manifest.Id, cancellation);
         }
         using var access = OpenLibraryLock("access");

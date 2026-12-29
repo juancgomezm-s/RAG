@@ -149,12 +149,12 @@ public sealed partial class ReadOnlyDocumentLibraryAdapter
             // Core returns CSV bytes only after reparsing and revalidating the source, origin,
             // locator, text and hashes. Never expose those bytes or imply raw-file offsets here.
             var origin = citation.CsvOrigin;
-            if (citation.CsvBytes is not { Length: > 0 } || origin is null
+            if (citation.CsvBytes is not { Length: > 0 } && citation.OriginalPath is null || origin is null
                 || string.IsNullOrWhiteSpace(origin.StableResourceId)
                 || string.IsNullOrWhiteSpace(origin.ContentVersionId)
                 || origin.Extractor != "csv-utf8-header/1"
                 || !IsDigest(origin.ExtractionSha256) || !IsDigest(origin.HeaderSha256)
-                || origin.DataRowCount is < 1 or > 5000 || origin.ColumnCount is < 1 or > 64
+                || origin.DataRowCount is < 1 or > 100_000 || origin.ColumnCount is < 1 or > 64
                 || csv.RowOrdinal < 2 || csv.RowOrdinal > origin.DataRowCount + 1
                 || csv.ColumnStart != 1 || csv.ColumnEnd != origin.ColumnCount
                 || csv.HeaderSha256 != origin.HeaderSha256 || !IsDigest(csv.RowSha256)

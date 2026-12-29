@@ -23,7 +23,7 @@ internal sealed partial class LocalWorkbench
         {
             cancellation.ThrowIfCancellationRequested();
             Wire.Require(saved.ResultId == scope!.PublicationId, "La cita no pertenece a la publicación seleccionada.");
-            var (current, original) = Evidence(saved.ResultId, saved.Id, cancellation, includeOriginal: true);
+            var (current, original) = EvidenceOriginal(saved.ResultId, saved.Id, cancellation);
             // A stored result identifies its source snapshot, while the library resolver reports
             // the published document version in SnapshotId; those are distinct identifiers.
             Wire.Require(original is not null && current.ResultId == saved.ResultId && current.Id == saved.Id
@@ -32,7 +32,7 @@ internal sealed partial class LocalWorkbench
                 && current.Docx == saved.Docx && current.Csv == saved.Csv && current.Link == saved.Link
                 && (saved.SourceSha256 is null || current.SourceSha256 == saved.SourceSha256),
                 "La ubicación o la versión de la cita cambió desde la ejecución.");
-            verified.Add(saved.Id, new(current, Convert.ToHexStringLower(SHA256.HashData(original!)), original!.LongLength));
+            verified.Add(saved.Id, new(current, original!.Bytes is { } bytes ? Convert.ToHexStringLower(SHA256.HashData(bytes)) : current.SourceSha256!, original.Length));
         }
         foreach (var claim in result.Claims ?? [])
         foreach (var evidence in claim.Evidence ?? [new AnswerClaimEvidenceView(claim.EvidenceId, claim.Quote)])

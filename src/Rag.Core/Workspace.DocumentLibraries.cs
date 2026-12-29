@@ -11,7 +11,6 @@ public sealed partial class Workspace
     public static int LibraryFileByteLimit => LibraryMaximumBytes;
     public static IReadOnlyList<string> LibraryFileExtensions => LibraryExtensions;
     private string LibraryStorage => Path.Combine(_store.DirectoryPath, "document-library");
-    private sealed class LibrarySourceChangedException(string message) : Exception(message);
 
     internal static bool ValidLibraryId(string? id) => id is { Length: >= 1 and <= 64 }
         && id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
@@ -100,11 +99,11 @@ public sealed partial class Workspace
         IDocumentEmbeddings embeddings, Func<string, string, CancellationToken, Task<DocumentPdfReport>> extractPdfByExtractor,
         int maxDocuments = LibraryMaximumDocuments, CancellationToken cancellation = default, string? previewId = null,
         bool structuredPdf = false, LibraryPdfBytesExtractor? extractPdfFromVerifiedBytes = null,
-        IReadOnlyDictionary<string, LibraryPdfPreviewExpectation>? expectedPdfPreviews = null)
+        IReadOnlyDictionary<string, LibraryPdfPreviewExpectation>? expectedPdfPreviews = null, DocumentPdfWindowExtractor? extractPdfWindows = null)
     {
         var root = _store.Read(state => RequireLibrary(state, libraryId).Root);
         return SyncDocumentLibraryCoreAsync(libraryId, root, embeddings, extractPdfByExtractor, maxDocuments,
-            cancellation, previewId, structuredPdf, extractPdfFromVerifiedBytes, expectedPdfPreviews);
+            cancellation, previewId, structuredPdf, extractPdfFromVerifiedBytes, expectedPdfPreviews, extractPdfWindows);
     }
 
     public Task<DocumentLibrarySyncReport> SyncDocumentLibraryAsync(string libraryId, string root,
@@ -117,9 +116,9 @@ public sealed partial class Workspace
         IDocumentEmbeddings embeddings, Func<string, string, CancellationToken, Task<DocumentPdfReport>> extractPdfByExtractor,
         int maxDocuments = LibraryMaximumDocuments, CancellationToken cancellation = default, string? previewId = null,
         bool structuredPdf = false, LibraryPdfBytesExtractor? extractPdfFromVerifiedBytes = null,
-        IReadOnlyDictionary<string, LibraryPdfPreviewExpectation>? expectedPdfPreviews = null)
+        IReadOnlyDictionary<string, LibraryPdfPreviewExpectation>? expectedPdfPreviews = null, DocumentPdfWindowExtractor? extractPdfWindows = null)
         => SyncDocumentLibraryCoreAsync(libraryId, root, embeddings, extractPdfByExtractor, maxDocuments,
-            cancellation, previewId, structuredPdf, extractPdfFromVerifiedBytes, expectedPdfPreviews);
+            cancellation, previewId, structuredPdf, extractPdfFromVerifiedBytes, expectedPdfPreviews, extractPdfWindows);
 
     private static Func<string, string, CancellationToken, Task<DocumentPdfReport>>? LegacyPdfCallback(
         Func<string, CancellationToken, Task<DocumentPdfReport>>? extractPdf) => extractPdf is null ? null : (path, extractor, token) =>
@@ -133,7 +132,7 @@ public sealed partial class Workspace
         IDocumentEmbeddings embeddings, Func<string, string, CancellationToken, Task<DocumentPdfReport>>? extractPdfByExtractor,
         int maxDocuments, CancellationToken cancellation, string? previewId, bool structuredPdf,
         LibraryPdfBytesExtractor? extractPdfFromVerifiedBytes = null,
-        IReadOnlyDictionary<string, LibraryPdfPreviewExpectation>? expectedPdfPreviews = null)
+        IReadOnlyDictionary<string, LibraryPdfPreviewExpectation>? expectedPdfPreviews = null, DocumentPdfWindowExtractor? extractPdfWindows = null)
     {
         Wire.Require(ValidLibraryId(libraryId) && embeddings is not null && maxDocuments is >= 1 and <= LibraryIndexedMaximumDocuments,
             "Identificador, proveedor o presupuesto de sincronización inválido.");
@@ -212,7 +211,7 @@ public sealed partial class Workspace
                     : current.Pending?.Id == id ? current.Pending : new LibrarySync(id, selectedSpace, documents,
                         current.Pending is { } previous && previous.Documents.SequenceEqual(documents) ? previous.Completed
                             : current.Published?.Manifest.Completed.Where(step =>
-                                selectedDocuments.Contains(step.Document)).ToList() ?? [])
+                                selectedDocuments.Contains(step.Document) && ReusableCheckpoint(step)).ToList() ?? [])
                         { IngestionBudget = contentBudget }
             }, selectedSpace));
             if (library.Pending is not { } pending)
@@ -227,7 +226,7 @@ public sealed partial class Workspace
             {
                 library = await StageIndexedLibraryDocumentsAsync(libraryId, root,
                     documents.Where(x => !done.Contains(x.ResourceId)).Take(maxDocuments).ToList(), embeddings, selectedSpace,
-                    extractPdfByExtractor, extractPdfFromVerifiedBytes, expectedPdfPreviews, cancellation).ConfigureAwait(false);
+                    extractPdfByExtractor, extractPdfFromVerifiedBytes, expectedPdfPreviews, extractPdfWindows, cancellation).ConfigureAwait(false);
                 pending = library.Pending!;
                 if (pending.Completed.Count != pending.Documents.Count)
                     return new(LibrarySyncOutcome.Pending, LibraryStatus(library));
@@ -348,11 +347,12 @@ public sealed partial class Workspace
         return eligible;
     }
 
+    /// <param name="preview">Reuses the digest of large files with the same size and dates. A publication reads every file.</param>
     private List<LibraryDocument> ScanLibrary(string id, string root, CancellationToken cancellation, bool structuredPdf = false,
-        int capacity = LibraryMaximumDocuments)
+        int capacity = LibraryMaximumDocuments, bool preview = false)
     {
         Snapshot snapshot;
-        try { snapshot = new InventoryScanner(_clock).Scan(root, id, LibraryProfile, LibraryExtensions, cancellation); }
+        try { snapshot = new InventoryScanner(_clock).Scan(root, id, LibraryProfile, LibraryExtensions, cancellation, preview); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         { throw new LibrarySourceChangedException("La carpeta no se pudo enumerar de forma segura."); }
         cancellation.ThrowIfCancellationRequested();
@@ -360,10 +360,17 @@ public sealed partial class Workspace
             || x.Reason?.StartsWith("Enlace/reparse point", StringComparison.Ordinal) == true))
             throw new LibrarySourceChangedException("La enumeración documental quedó incompleta o contiene enlaces.");
         var units = snapshot.Entries.Where(x => x.State == EntryState.Incluida).OrderBy(x => x.Path, StringComparer.Ordinal).ToList();
-        if (units.Count > capacity || units.Any(x => x.Bytes > LibraryMaximumBytes))
-            throw new LibrarySourceChangedException(capacity == LibraryMaximumDocuments
-                ? "La carpeta excede el límite de ocho documentos o 1 MiB por archivo."
-                : $"La carpeta excede el límite de {capacity} documentos o 1 MiB por archivo.");
+        if (capacity == LibraryMaximumDocuments)
+        {
+            if (units.Count > capacity || units.Any(x => x.Bytes > LibraryMaximumBytes))
+                throw new LibrarySourceChangedException("La carpeta excede el límite de ocho documentos o 1 MiB por archivo.");
+        }
+        else
+        {
+            if (units.Count > capacity) throw new LibrarySourceChangedException($"La carpeta excede el límite de {capacity} documentos.");
+            if (units.FirstOrDefault(x => x.Bytes > DocumentLargeExtraction.FileLimit(x.Path)) is { } oversized)
+                throw new LibrarySourceChangedException($"{oversized.Path} pesa más de {DocumentLargeExtraction.FileLimit(oversized.Path) / 1048576} MiB, el máximo de su formato. Quítalo de la carpeta para publicar.");
+        }
         return units.Select(unit =>
         {
             var resource = LibraryResourceId(id, unit.Path);
@@ -460,8 +467,7 @@ public sealed partial class Workspace
             var run = pdf ? staging.RunPdfDocuments(plan.Id, extraction!, leaseSeconds: 30, cancellation: cancellation)
                 : staging.RunDocuments(plan.Id, leaseSeconds: 30, cancellation: cancellation);
             cancellation.ThrowIfCancellationRequested();
-            if (run.TaskState != nameof(WorkState.Resuelta))
-                throw new LibrarySourceChangedException("Un documento no produjo una ingesta completa. Se conserva la publicación anterior.");
+            if (run.TaskState != nameof(WorkState.Resuelta)) throw new LibraryIngestionIncompleteException(extraction);
             result = staging.DocumentResults(plan.Id).Select(x => x.Result).Single(x => x.Id == run.ResultId);
         }
         ValidatePdfResultReport(result, name, document, expectedPdfPreviews);

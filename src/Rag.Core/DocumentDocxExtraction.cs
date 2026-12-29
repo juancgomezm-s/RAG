@@ -21,6 +21,12 @@ internal static class DocumentDocxExtraction
     private const int MaxXmlPartBytes = 4 * 1024 * 1024;
     private const long MaxXmlCharacters = 4L * 1024 * 1024;
     private const int MaxParagraphs = 5000;
+    // A document read in parts streams word/document.xml; the package itself (compressed) is held in memory.
+    internal const int MaxLargeParagraphs = 200_000;
+    private const int MaxLargeZipEntries = 1024;
+    private const long MaxLargeExpandedBytes = 512L * 1024 * 1024;
+    private const int MaxLargeParagraphBytes = 4 * 1024 * 1024;
+    private const string MainPart = "word/document.xml";
     private const int MaxStyleDefinitions = 5000;
     private const int MaxUniqueCharacterStylesPerParagraph = 256;
     private const int MaxRelationships = 8192;
@@ -144,18 +150,8 @@ internal static class DocumentDocxExtraction
         if (package.Length == 0) throw InvalidPackage();
         if (package.Length > MaxPackageBytes) throw BudgetExceeded();
 
-        var entries = ReadEntries(package, cancellation, out var packagePaths);
-        var contentTypesBytes = GetRequiredPart(entries, "[Content_Types].xml");
-        var rootRelationshipsBytes = GetRequiredPart(entries, "_rels/.rels");
-        var documentBytes = GetRequiredPart(entries, "word/document.xml");
-        if (documentBytes.Length > MaxXmlPartBytes) throw BudgetExceeded();
-
-        ValidateContentTypes(contentTypesBytes, packagePaths, cancellation);
-        var relationships = ValidateRelationships(entries, packagePaths, rootRelationshipsBytes, cancellation);
-        if (!relationships.RootHasDocxMainDocument) throw InvalidPackage();
-
-        var styles = entries.TryGetValue("word/styles.xml", out var stylesBytes)
-            ? ParseStyles(stylesBytes, cancellation) : new StyleSet([], false, false);
+        var entries = ReadEntries(package, large: false, cancellation, out var packagePaths);
+        var styles = ValidateParts(entries, packagePaths, out var documentBytes, cancellation);
         var body = ParseMainDocument(documentBytes, cancellation);
         ValidateStyleUsage(body.StyleUses, styles, cancellation);
 
@@ -173,13 +169,92 @@ internal static class DocumentDocxExtraction
         return new(body.Blocks);
     }
 
-    private static Dictionary<string, byte[]> ReadEntries(ReadOnlyMemory<byte> package, CancellationToken cancellation,
+    private static StyleSet ValidateParts(Dictionary<string, byte[]> entries, Dictionary<string, string> packagePaths,
+        out byte[] documentBytes, CancellationToken cancellation)
+    {
+        var contentTypesBytes = GetRequiredPart(entries, "[Content_Types].xml");
+        var rootRelationshipsBytes = GetRequiredPart(entries, "_rels/.rels");
+        documentBytes = GetRequiredPart(entries, MainPart);
+        if (documentBytes.Length > MaxXmlPartBytes) throw BudgetExceeded();
+
+        ValidateContentTypes(contentTypesBytes, packagePaths, cancellation);
+        var relationships = ValidateRelationships(entries, packagePaths, rootRelationshipsBytes, cancellation);
+        if (!relationships.RootHasDocxMainDocument) throw InvalidPackage();
+
+        return entries.TryGetValue("word/styles.xml", out var stylesBytes)
+            ? ParseStyles(stylesBytes, cancellation) : new StyleSet([], false, false);
+    }
+
+    /// <summary>
+    /// Reads a document of any admitted size: the same package checks and the same paragraph reader, but word/document.xml
+    /// is streamed and every part is handed over as soon as it is full.
+    /// </summary>
+    internal static void ReadParts(Stream stream, string unitPath, Func<string> partSource, string sourceSha256, DocumentLargeTotals? totals,
+        Action<DocumentPart> emit, CancellationToken cancellation)
+    {
+        try
+        {
+            var package = new byte[checked((int)stream.Length)];
+            stream.ReadExactly(package);
+            var entries = ReadEntries(package, large: true, cancellation, out var packagePaths);
+            var styles = ValidateParts(entries, packagePaths, out _, cancellation);
+
+            var segments = new List<DocumentSegment>();
+            var validated = new HashSet<string>(StringComparer.Ordinal);
+            long first = 0;
+            var text = 0;
+            var blocks = 0;
+            void Flush()
+            {
+                if (segments.Count == 0) return;
+                var stable = Wire.Id("document-source-unit/1", partSource(), unitPath);
+                var hash = Wire.Hash(Wire.Encode(segments.Select(s => new { s.Location.Docx, s.Sha256 }).ToList()));
+                emit(new(0, first, segments.Count, 0, segments)
+                { Docx = new(stable, Wire.Id(stable, sourceSha256, Extractor), Extractor, hash, totals?.Blocks ?? blocks) });
+                first += segments.Count;
+                segments = [];
+                text = 0;
+            }
+            var sink = new BodySink(MaxLargeParagraphs, (block, use) =>
+            {
+                blocks++;
+                if (validated.Add(Wire.Encode(use))) ValidateStyleUsage([use], styles, cancellation);
+                byte[] bytes;
+                try { bytes = StrictUtf8.GetBytes(block.Text); }
+                catch (EncoderFallbackException) { throw InvalidPackage(); }
+                if (!IsValidExtractedText(block.Text)) throw UnsupportedStructure();
+                if (bytes.Length > MaxLargeParagraphBytes) throw BudgetExceeded();
+                foreach (var segment in BlockSegments(block, bytes, DocumentLargeExtraction.MaxTextSegmentBytes, cancellation))
+                {
+                    segments.Add(segment with { Number = segments.Count });
+                    text += segment.Location.Docx!.TextUtf8Length;
+                    if (segments.Count >= DocumentLargeExtraction.PartFragments || text >= DocumentLargeExtraction.PartBytes) Flush();
+                }
+            });
+            using (var archive = new ZipArchive(new MemoryStream(package, writable: false), ZipArchiveMode.Read))
+            {
+                var main = archive.Entries.Single(entry => NormalizeEntryName(entry.FullName, out var directory) == MainPart && !directory);
+                using var xml = main.Open();
+                using var reader = CreateXmlReader(xml, MaxLargeExpandedBytes);
+                ParseMainDocument(reader, sink, cancellation);
+            }
+            Flush();
+        }
+        catch (PackageFailure failure) { throw new DocumentUnreadableException(failure.Code, DocumentLargeExtraction.Reason(failure.Code)); }
+        catch (Exception exception) when (exception is not (OperationCanceledException or DocumentUnreadableException)
+            && exception is InvalidDataException or XmlException or FormatException or OverflowException or DecoderFallbackException or NotSupportedException)
+        { throw new DocumentUnreadableException("DOCX_INVALID_PACKAGE", DocumentLargeExtraction.Reason("DOCX_INVALID_PACKAGE")); }
+    }
+
+    private static Dictionary<string, byte[]> ReadEntries(ReadOnlyMemory<byte> package, bool large, CancellationToken cancellation,
         out Dictionary<string, string> packagePaths)
     {
-        using var input = new MemoryStream(package.ToArray(), writable: false);
+        var maxExpandedBytes = large ? MaxLargeExpandedBytes : MaxExpandedBytes;
+        using var input = System.Runtime.InteropServices.MemoryMarshal.TryGetArray(package, out var owned)
+            ? new MemoryStream(owned.Array!, owned.Offset, owned.Count, writable: false) : new MemoryStream(package.ToArray(), writable: false);
         using var archive = new ZipArchive(input, ZipArchiveMode.Read, leaveOpen: false);
         if (archive.Entries.Count == 0) throw InvalidPackage();
-        if (archive.Entries.Count > MaxZipEntries) throw BudgetExceeded();
+        if (archive.Entries.Count > (large ? MaxLargeZipEntries : MaxZipEntries)) throw BudgetExceeded();
         var crcByName = ValidateCentralDirectory(package.Span, archive.Entries);
 
         var listed = new List<(ZipArchiveEntry Entry, string Name, bool IsDirectory)>();
@@ -192,7 +267,7 @@ internal static class DocumentDocxExtraction
             cancellation.ThrowIfCancellationRequested();
             var normalized = NormalizeEntryName(entry.FullName, out var isDirectory);
             if (entry.Length < 0 || entry.CompressedLength < 0) throw InvalidPackage();
-            if (entry.Length > MaxExpandedBytes - declaredTotal) throw BudgetExceeded();
+            if (entry.Length > maxExpandedBytes - declaredTotal) throw BudgetExceeded();
             if (entry.CompressedLength > package.Length - compressedTotal) throw InvalidPackage();
             declaredTotal += entry.Length;
             compressedTotal += entry.CompressedLength;
@@ -215,7 +290,8 @@ internal static class DocumentDocxExtraction
                 continue;
             }
 
-            var capture = IsParserXmlPart(name);
+            var streamed = large && name == MainPart;
+            var capture = IsParserXmlPart(name) && !streamed;
             if (capture && entry.Length > MaxXmlPartBytes) throw BudgetExceeded();
             using var stream = entry.Open();
             using var captured = capture ? new MemoryStream(checked((int)entry.Length)) : null;
@@ -228,7 +304,7 @@ internal static class DocumentDocxExtraction
                 if (read == 0) break;
                 entryActual = checked(entryActual + read);
                 actualTotal = checked(actualTotal + read);
-                if (entryActual > entry.Length || actualTotal > MaxExpandedBytes) throw BudgetExceeded();
+                if (entryActual > entry.Length || actualTotal > maxExpandedBytes) throw BudgetExceeded();
                 for (var index = 0; index < read; index++)
                     crc = Crc32Table[(int)((crc ^ buffer[index]) & 0xff)] ^ (crc >> 8);
                 captured?.Write(buffer, 0, read);
@@ -236,6 +312,7 @@ internal static class DocumentDocxExtraction
             if (entryActual != entry.Length) throw InvalidPackage();
             if (!crcByName.TryGetValue(name, out var expectedCrc) || ~crc != expectedCrc) throw InvalidPackage();
             if (captured is not null) result.Add(name, captured.ToArray());
+            else if (streamed) result.Add(name, []);
         }
 
         return result;
@@ -785,9 +862,15 @@ internal static class DocumentDocxExtraction
     private static BodyParse ParseMainDocument(byte[] xml, CancellationToken cancellation)
     {
         using var reader = CreateXmlReader(xml);
-        MoveToRoot(reader, WordNs, "document");
         var blocks = new List<DocumentDocxBlock>();
         var styleUses = new List<StyleUse>();
+        ParseMainDocument(reader, new BodySink(MaxParagraphs, (block, use) => { blocks.Add(block); styleUses.Add(use); }), cancellation);
+        return new(blocks, styleUses);
+    }
+
+    private static void ParseMainDocument(XmlReader reader, BodySink sink, CancellationToken cancellation)
+    {
+        MoveToRoot(reader, WordNs, "document");
         var foundBody = false;
         var nextTableOrdinal = 0;
         var rootDepth = reader.Depth;
@@ -800,15 +883,14 @@ internal static class DocumentDocxExtraction
                 if (reader.NamespaceURI != WordNs || reader.LocalName != "body") throw UnsupportedStructure();
                 if (foundBody) throw InvalidPackage();
                 foundBody = true;
-                ParseBody(reader, blocks, styleUses, ref nextTableOrdinal, cancellation);
+                ParseBody(reader, sink, ref nextTableOrdinal, cancellation);
             }
             else if (IsNonWhitespaceText(reader)) throw InvalidPackage();
         }
         if (!foundBody) throw InvalidPackage();
-        return new(blocks, styleUses);
     }
 
-    private static void ParseBody(XmlReader reader, List<DocumentDocxBlock> blocks, List<StyleUse> styleUses,
+    private static void ParseBody(XmlReader reader, BodySink sink,
         ref int nextTableOrdinal, CancellationToken cancellation)
     {
         var depth = reader.Depth;
@@ -824,8 +906,8 @@ internal static class DocumentDocxExtraction
                 RequireWordElement(reader);
                 switch (reader.LocalName)
                 {
-                    case "p": AddParagraph(reader, blocks, styleUses, checked(++paragraphOrdinal), null, null, null, cancellation); break;
-                    case "tbl": ParseTable(reader, blocks, styleUses, ref nextTableOrdinal, cancellation); break;
+                    case "p": AddParagraph(reader, sink, checked(++paragraphOrdinal), null, null, null, cancellation); break;
+                    case "tbl": ParseTable(reader, sink, ref nextTableOrdinal, cancellation); break;
                     case "sectPr": SkipNonContentElement(reader, cancellation); break;
                     default: throw UnsupportedStructure();
                 }
@@ -835,7 +917,7 @@ internal static class DocumentDocxExtraction
         throw InvalidPackage();
     }
 
-    private static void ParseTable(XmlReader reader, List<DocumentDocxBlock> blocks, List<StyleUse> styleUses,
+    private static void ParseTable(XmlReader reader, BodySink sink,
         ref int nextTableOrdinal, CancellationToken cancellation)
     {
         var tableOrdinal = checked(++nextTableOrdinal);
@@ -851,7 +933,7 @@ internal static class DocumentDocxExtraction
             {
                 RequireWordElement(reader);
                 if (reader.LocalName == "tr")
-                    ParseRow(reader, tableOrdinal, checked(++rowOrdinal), blocks, styleUses, ref nextTableOrdinal, cancellation);
+                    ParseRow(reader, tableOrdinal, checked(++rowOrdinal), sink, ref nextTableOrdinal, cancellation);
                 else if (reader.LocalName is "tblPr" or "tblGrid") SkipNonContentElement(reader, cancellation);
                 else throw UnsupportedStructure();
             }
@@ -860,8 +942,7 @@ internal static class DocumentDocxExtraction
         throw InvalidPackage();
     }
 
-    private static void ParseRow(XmlReader reader, int tableOrdinal, int rowOrdinal, List<DocumentDocxBlock> blocks,
-        List<StyleUse> styleUses, ref int nextTableOrdinal, CancellationToken cancellation)
+    private static void ParseRow(XmlReader reader, int tableOrdinal, int rowOrdinal, BodySink sink, ref int nextTableOrdinal, CancellationToken cancellation)
     {
         var depth = reader.Depth;
         var cellOrdinal = 0;
@@ -875,7 +956,7 @@ internal static class DocumentDocxExtraction
             {
                 RequireWordElement(reader);
                 if (reader.LocalName == "tc")
-                    ParseCell(reader, tableOrdinal, rowOrdinal, checked(++cellOrdinal), blocks, styleUses, ref nextTableOrdinal, cancellation);
+                    ParseCell(reader, tableOrdinal, rowOrdinal, checked(++cellOrdinal), sink, ref nextTableOrdinal, cancellation);
                 else if (reader.LocalName == "trPr") SkipNonContentElement(reader, cancellation);
                 else throw UnsupportedStructure();
             }
@@ -884,8 +965,7 @@ internal static class DocumentDocxExtraction
         throw InvalidPackage();
     }
 
-    private static void ParseCell(XmlReader reader, int tableOrdinal, int rowOrdinal, int cellOrdinal, List<DocumentDocxBlock> blocks,
-        List<StyleUse> styleUses, ref int nextTableOrdinal, CancellationToken cancellation)
+    private static void ParseCell(XmlReader reader, int tableOrdinal, int rowOrdinal, int cellOrdinal, BodySink sink, ref int nextTableOrdinal, CancellationToken cancellation)
     {
         var depth = reader.Depth;
         var paragraphOrdinal = 0;
@@ -900,8 +980,8 @@ internal static class DocumentDocxExtraction
                 RequireWordElement(reader);
                 switch (reader.LocalName)
                 {
-                    case "p": AddParagraph(reader, blocks, styleUses, checked(++paragraphOrdinal), tableOrdinal, rowOrdinal, cellOrdinal, cancellation); break;
-                    case "tbl": ParseTable(reader, blocks, styleUses, ref nextTableOrdinal, cancellation); break;
+                    case "p": AddParagraph(reader, sink, checked(++paragraphOrdinal), tableOrdinal, rowOrdinal, cellOrdinal, cancellation); break;
+                    case "tbl": ParseTable(reader, sink, ref nextTableOrdinal, cancellation); break;
                     case "tcPr": SkipNonContentElement(reader, cancellation); break;
                     default: throw UnsupportedStructure();
                 }
@@ -911,15 +991,13 @@ internal static class DocumentDocxExtraction
         throw InvalidPackage();
     }
 
-    private static void AddParagraph(XmlReader reader, List<DocumentDocxBlock> blocks, List<StyleUse> styleUses,
+    private static void AddParagraph(XmlReader reader, BodySink sink,
         int paragraphOrdinal, int? tableOrdinal, int? rowOrdinal, int? cellOrdinal, CancellationToken cancellation)
     {
-        if (blocks.Count >= MaxParagraphs) throw BudgetExceeded();
+        if (sink.Count >= sink.Maximum) throw BudgetExceeded();
         var paragraph = ParseParagraph(reader, cancellation);
-        var ordinal = blocks.Count + 1;
-        blocks.Add(new(ordinal, tableOrdinal is null ? "paragraph" : "table_cell_paragraph", paragraphOrdinal,
-            tableOrdinal, rowOrdinal, cellOrdinal, paragraph.Text));
-        styleUses.Add(paragraph.StyleUse);
+        sink.Add(new(sink.Count + 1, tableOrdinal is null ? "paragraph" : "table_cell_paragraph", paragraphOrdinal,
+            tableOrdinal, rowOrdinal, cellOrdinal, paragraph.Text), paragraph.StyleUse);
     }
 
     private static ParsedParagraph ParseParagraph(XmlReader reader, CancellationToken cancellation)
@@ -1106,28 +1184,36 @@ internal static class DocumentDocxExtraction
             catch (EncoderFallbackException) { throw InvalidPackage(); }
             totalBytes = checked(totalBytes + blockBytes.Length);
             if (totalBytes > spec.MaxTotalBytes) throw BudgetExceeded();
-            if (blockBytes.Length == 0) continue;
-
-            var blockSha256 = Convert.ToHexString(SHA256.HashData(blockBytes)).ToLowerInvariant();
-            var offset = 0;
-            while (offset < blockBytes.Length)
+            foreach (var segment in BlockSegments(block, blockBytes, spec.MaxSegmentBytes, cancellation))
             {
-                cancellation.ThrowIfCancellationRequested();
-                var length = FindUtf8ChunkLength(blockBytes, offset, spec.MaxSegmentBytes);
-                if (length <= 0) throw InvalidPackage();
                 if (segments.Count >= spec.MaxSegments) throw BudgetExceeded();
-                string text;
-                try { text = StrictUtf8.GetString(blockBytes, offset, length); }
-                catch (DecoderFallbackException) { throw InvalidPackage(); }
-                var locator = new DocumentDocxLocator("word/document.xml", block.BlockOrdinal, block.Kind,
-                    block.ParagraphOrdinal, block.TableOrdinal, block.RowOrdinal, block.CellOrdinal,
-                    blockSha256, offset, length);
-                segments.Add(new("", segments.Count, text, new(0, 0, null) { Docx = locator },
-                    Convert.ToHexString(SHA256.HashData(blockBytes.AsSpan(offset, length))).ToLowerInvariant(), ""));
-                offset += length;
+                segments.Add(segment with { Number = segments.Count });
             }
         }
         return segments;
+    }
+
+    private static IEnumerable<DocumentSegment> BlockSegments(DocumentDocxBlock block, byte[] blockBytes, int maxSegmentBytes,
+        CancellationToken cancellation)
+    {
+        if (blockBytes.Length == 0) yield break;
+        var blockSha256 = Convert.ToHexString(SHA256.HashData(blockBytes)).ToLowerInvariant();
+        var offset = 0;
+        while (offset < blockBytes.Length)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var length = FindUtf8ChunkLength(blockBytes, offset, maxSegmentBytes);
+            if (length <= 0) throw InvalidPackage();
+            string text;
+            try { text = StrictUtf8.GetString(blockBytes, offset, length); }
+            catch (DecoderFallbackException) { throw InvalidPackage(); }
+            var locator = new DocumentDocxLocator(MainPart, block.BlockOrdinal, block.Kind,
+                block.ParagraphOrdinal, block.TableOrdinal, block.RowOrdinal, block.CellOrdinal,
+                blockSha256, offset, length);
+            yield return new("", 0, text, new(0, 0, null) { Docx = locator },
+                Convert.ToHexString(SHA256.HashData(blockBytes.AsSpan(offset, length))).ToLowerInvariant(), "");
+            offset += length;
+        }
     }
 
     private static int FindUtf8ChunkLength(byte[] bytes, int offset, int maximumBytes)
@@ -1154,18 +1240,23 @@ internal static class DocumentDocxExtraction
     private static XmlReader CreateXmlReader(byte[] bytes)
     {
         if (bytes.Length > MaxXmlPartBytes) throw BudgetExceeded();
+        return CreateXmlReader(new MemoryStream(bytes, writable: false), MaxXmlCharacters);
+    }
+
+    private static XmlReader CreateXmlReader(Stream xml, long maxCharacters)
+    {
         var settings = new XmlReaderSettings
         {
             DtdProcessing = DtdProcessing.Prohibit,
             XmlResolver = null,
-            MaxCharactersInDocument = MaxXmlCharacters,
+            MaxCharactersInDocument = maxCharacters,
             MaxCharactersFromEntities = 0,
             IgnoreComments = false,
             IgnoreWhitespace = false,
             CheckCharacters = true,
             CloseInput = true
         };
-        return XmlReader.Create(new MemoryStream(bytes, writable: false), settings);
+        return XmlReader.Create(xml, settings);
     }
 
     private static void MoveToRoot(XmlReader reader, string namespaceUri, string localName)
@@ -1192,6 +1283,12 @@ internal static class DocumentDocxExtraction
     private static PackageFailure UnsupportedStructure() => new("DOCX_UNSUPPORTED_STRUCTURE");
     private static PackageFailure BudgetExceeded() => new("DOCX_BUDGET_EXCEEDED");
 
+    private sealed class BodySink(int maximum, Action<DocumentDocxBlock, StyleUse> add)
+    {
+        internal int Maximum => maximum;
+        internal int Count { get; private set; }
+        internal void Add(DocumentDocxBlock block, StyleUse use) { Count++; add(block, use); }
+    }
     private sealed record ParsedPackage(List<DocumentDocxBlock> Blocks);
     private sealed record RelationshipSummary(bool RootHasDocxMainDocument);
     private sealed record BodyParse(List<DocumentDocxBlock> Blocks, List<StyleUse> StyleUses);

@@ -101,7 +101,6 @@ public sealed partial class Workspace
         Wire.Require(offset >= 0 && limit is >= 1 and <= 50, "Desplazamiento ≥ 0 y límite 1-50.");
         var document = RequireVisibleResource(libraryId, resourceId);
         var evidence = ResourceEvidenceIds(libraryId, resourceId);
-        var fidelity = ResourceFidelity(libraryId, resourceId, 1000).Rows.ToDictionary(r => r.EvidenceId, StringComparer.Ordinal);
         var segments = new List<ResourceComparisonSegment>();
         foreach (var (id, index) in evidence.Select((id, index) => (id, index)).Skip(offset).Take(limit))
         {
@@ -110,17 +109,16 @@ public sealed partial class Workspace
             string? original = null, note = null;
             if (location.Docx is not null) note = "El original es un DOCX: el texto proviene de un bloque OOXML; abre el original para verlo con formato.";
             else if (location.PdfPage is { } page) note = "El original es un PDF: el texto proviene de la página " + page + "; abre el original para verla.";
-            else if (citation.TextBytes is { } bytes && location.ByteOffset >= 0 && location.ByteOffset + location.ByteLength <= bytes.Length)
+            else if (CitedTextRange(citation) is { } span)
             {
-                var span = bytes.AsSpan((int)location.ByteOffset, (int)location.ByteLength);
                 try { original = new UTF8Encoding(false, true).GetString(span); }
                 catch (DecoderFallbackException) { original = Encoding.Latin1.GetString(span); note = "El rango no es UTF-8 válido; se muestra como Latin-1."; }
             }
             else note = "El rango citado ya no está en el original.";
-            var row = fidelity.GetValueOrDefault(id);
+            var row = FidelityRow(id, index, citation);
             var (extracted, extractedCut) = Cut(citation.Segment.Text);
             var (shown, originalCut) = original is null ? (null, false) : Cut(original);
-            segments.Add(new(index, id, row?.Locator ?? "", row?.Fidelity.ToString() ?? "Unknown", extracted, extractedCut, shown, originalCut, note));
+            segments.Add(new(index, id, row.Locator, row.Fidelity.ToString(), extracted, extractedCut, shown, originalCut, note));
         }
         return new(document.ResourceId, document.Path, document.VersionId, StrategyFor(document), evidence.Count, offset, segments,
             "Muestra el texto publicado y el rango original del que se extrajo. La fidelidad compara bytes; no juzga la calidad semántica.");

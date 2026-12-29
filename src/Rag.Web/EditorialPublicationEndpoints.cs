@@ -387,7 +387,7 @@ internal static class EditorialPublicationEndpoints
                 }
                 try
                 {
-                    var (view, bytes) = workbench.Evidence(selected.Quote.CorpusResultId, citation.EvidenceId, cancellation, includeOriginal: true);
+                    var (view, bytes) = workbench.EvidenceOriginal(selected.Quote.CorpusResultId, citation.EvidenceId, cancellation);
                     if (view.Page.HasValue || bytes is null) Add("OriginalUnverifiable", citation.CitationId);
                     else if (!Matches(selected.Quote, view, bytes)) Add("OriginalMismatch", citation.CitationId);
                 }
@@ -478,7 +478,7 @@ internal static class EditorialPublicationEndpoints
             foreach (var group in citations.GroupBy(citation => (citation.Quote.CorpusResultId, citation.Quote.EvidenceId)))
             {
                 ct.ThrowIfCancellationRequested();
-                var (view, bytes) = workbench.Evidence(group.Key.CorpusResultId, group.Key.EvidenceId, ct, includeOriginal: true);
+                var (view, bytes) = workbench.EvidenceOriginal(group.Key.CorpusResultId, group.Key.EvidenceId, ct);
                 if (view.Page.HasValue || bytes is null || group.Any(citation => !Matches(citation.Quote, view, bytes))) return null;
             }
         }
@@ -486,15 +486,14 @@ internal static class EditorialPublicationEndpoints
         return citations;
     }
 
-    private static bool Matches(DocumentQuote quote, CitationView view, byte[] bytes)
+    private static bool Matches(DocumentQuote quote, CitationView view, CitedOriginal original)
     {
         var range = quote.Location;
         return range.ByteOffset >= view.ByteOffset && range.ByteLength > 0
-            && range.ByteOffset <= bytes.LongLength - range.ByteLength
             && range.ByteOffset + range.ByteLength <= view.ByteOffset + view.ByteLength
             && quote.StartUtf16 >= 0 && quote.StartUtf16 <= view.Text.Length - quote.Text.Length
             && view.Text.AsSpan(quote.StartUtf16, quote.Text.Length).SequenceEqual(quote.Text)
-            && Convert.ToHexStringLower(SHA256.HashData(bytes.AsSpan((int)range.ByteOffset, (int)range.ByteLength))) == quote.Sha256;
+            && original.Range(range.ByteOffset, range.ByteLength) is { } bytes && Convert.ToHexStringLower(SHA256.HashData(bytes)) == quote.Sha256;
     }
 
     private static string CitationHref(Publication item, string citationId) =>

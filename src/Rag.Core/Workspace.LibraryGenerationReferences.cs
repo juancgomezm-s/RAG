@@ -113,15 +113,19 @@ public sealed partial class Workspace
                     foreach (var publication in inventory.Publications)
                     {
                         if (!proofs.TryGetValue(publication.Id, out var proof)) { complete = false; blockers.Add("Publicación sin comprobante administrado: dependencia no clasificada, conservar."); continue; }
-                        Wire.Require(proof.Completed.Select(x => x.Document.VersionId).Order(StringComparer.Ordinal).SequenceEqual(publication.Members.Order(StringComparer.Ordinal)), "Miembros de publicación incompatibles.");
+                        Wire.Require(ManifestVersions(proof).Order(StringComparer.Ordinal).SequenceEqual(publication.Members.Order(StringComparer.Ordinal)), "Miembros de publicación incompatibles.");
                         foreach (var step in proof.Completed)
                         {
                             Wire.Require(refs.Count < 256 || refs.ContainsKey(Wire.Id(publication.Id, step.Document.VersionId)), "Referencias truncadas a 256; conservar el resto.");
                             var doc = step.Document; var key = Wire.Id(publication.Id, doc.VersionId);
-                            var bundle = index.ReadVersions([doc.VersionId])[doc.VersionId];
-                            Wire.Require(bundle.Result.Id == step.ResultId && bundle.VersionId == doc.VersionId
-                                && bundle.Result.Resources.Single().SourceSha256 == doc.Sha256, "Bundle no corresponde al manifiesto.");
-                            var evidence = bundle.Result.Resources.Single().Segments.Select(s => s.EvidenceId).Order(StringComparer.Ordinal).ToList();
+                            foreach (var version in CheckpointVersions(step))
+                            {
+                                ct.ThrowIfCancellationRequested();
+                                var bundle = index.ReadVersions([version])[version];
+                                Wire.Require((step.Parts is not null || bundle.Result.Id == step.ResultId) && bundle.VersionId == version
+                                    && bundle.Result.Resources.Single().SourceSha256 == doc.Sha256, "Bundle no corresponde al manifiesto.");
+                            }
+                            var evidence = index.EvidenceIds(CheckpointVersions(step)).Order(StringComparer.Ordinal).ToList();
                             Wire.Require(evidence.Count == CheckpointSegments(step), "Extracción incompleta.");
                             var visible = VisibleLibraryDocuments(library).Any(s => s.Document.ResourceId == doc.ResourceId && s.Document.Path == doc.Path);
                             var linked = new List<string>();

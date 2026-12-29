@@ -22,10 +22,10 @@ public sealed class DocumentXlsxInputException(string code) : InvalidOperationEx
 }
 internal static class DocumentXlsxValidation
 {
-    internal static bool IsValidLocator(DocumentXlsxLocator? value) => value is not null
+    internal static bool IsValidLocator(DocumentXlsxLocator? value, bool large = false) => value is not null
         && value.Sheet.Length is >= 1 and <= 31 && value.Sheet.All(c => !char.IsControl(c))
-        && System.Text.RegularExpressions.Regex.IsMatch(value.Part, @"\Axl/worksheets/sheet[1-8]\.xml\z")
-        && value.RowOrdinal is >= 2 and <= 5001 && value.ColumnEnd is >= 1 and <= 64
+        && System.Text.RegularExpressions.Regex.IsMatch(value.Part, large ? @"\Axl/worksheets/sheet[1-9][0-9]?\.xml\z" : @"\Axl/worksheets/sheet[1-8]\.xml\z")
+        && value.RowOrdinal >= 2 && value.RowOrdinal <= (large ? DocumentXlsxExtraction.LastSheetRow : 5001) && value.ColumnEnd is >= 1 and <= 64
         && value.TextUtf8Length is >= 1 and <= 8192
         && DocumentCsvValidation.IsLowerSha256(value.HeaderSha256) && DocumentCsvValidation.IsLowerSha256(value.RowSha256);
     internal static void RequireValidContent(ReadOnlyMemory<byte> bytes, CancellationToken cancellation)

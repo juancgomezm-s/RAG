@@ -57,7 +57,9 @@ internal sealed class ActivityJournal
             {
                 AccessRole.Administrator => "administración", AccessRole.Contributor => "escritura", _ => "lectura"
             };
-            Append(new(0, DateTimeOffset.UtcNow, correlation, RequestIdentity.Principal(http)?.Name ?? "local-sin-identidad", http.Request.Method, pattern,
+            // Una carga tiene miles de fragmentos: se anotan su inicio, lo que declara, el guardado y los fragmentos que fallan.
+            if (pattern != DocumentUploadEndpoints.PiecePattern || http.Response.StatusCode != StatusCodes.Status200OK)
+                Append(new(0, DateTimeOffset.UtcNow, correlation, RequestIdentity.Principal(http)?.Name ?? "local-sin-identidad", http.Request.Method, pattern,
                 space, kind, http.Response.StatusCode, watch.ElapsedMilliseconds));
         }
     }

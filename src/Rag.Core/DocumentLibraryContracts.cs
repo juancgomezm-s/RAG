@@ -24,10 +24,22 @@ public sealed record LibraryCheckpoint(LibraryDocument Document, string ResultId
     /// <summary>F7-H6: in an indexed library the segment IDs live in the index; only their count stays here.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public int? SegmentCount { get; init; }
+
+    /// <summary>Set when the document is stored as this many consecutive parts; their versions derive from the document's.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? Parts { get; init; }
+
+    /// <summary>Why the document has no text in the publication. It stays listed, without fragments, until its file changes.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Unreadable { get; init; }
 }
 /// <summary>F7-H6: a published document extraction with only its published segments.</summary>
 public sealed record PublishedLibraryResource(string PublicationId, string ResultId, bool Complete, DocumentResource Resource,
-    List<DocumentSegment> Segments);
+    List<DocumentSegment> Segments)
+{
+    /// <summary>Parts of the document; this value holds one of them.</summary>
+    public int Parts { get; init; } = 1;
+}
 public sealed record LibrarySync(string Id, DocumentVectorSpace Space, List<LibraryDocument> Documents,
     List<LibraryCheckpoint> Completed)
 {
@@ -112,6 +124,10 @@ public sealed record DocumentLibrarySyncReport(LibrarySyncOutcome Outcome, Docum
 public sealed record LibraryAccessDocument(LibraryDocument Document, bool Allowed, string? Exclusion = null)
 {
     public List<string> Audiences { get; init; } = [];
+
+    /// <summary>Code of the reason why the file has no fragments, when it is published but could not be read.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Unreadable { get; init; }
 }
 public sealed record DocumentLibraryAdministration(DocumentLibraryStatus Library, List<LibraryAccessDocument> Documents, bool Maintained = false)
 {
@@ -129,6 +145,10 @@ public sealed record DocumentLibraryQuery(string Generation, DocumentHybridConte
 public sealed record DocumentLibraryCitation(string Generation, LibraryDocument Document, DocumentSegment Segment,
     byte[]? PdfBytes)
 {
+    /// <summary>Verified original of a document over 1 MiB, which is served from disk instead of memory.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? OriginalPath { get; init; }
+
     [System.Text.Json.Serialization.JsonIgnore]
     public byte[]? TextBytes { get; init; }
 

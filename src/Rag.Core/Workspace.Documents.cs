@@ -128,14 +128,7 @@ public sealed partial class Workspace
                     var chunks = file.Segments.Select(segment =>
                     {
                         var id = Wire.Id(resourceId, segment.Number.ToString(CultureInfo.InvariantCulture), Wire.Encode(segment.Location), segment.Sha256);
-                        var claim = segment.Location.Xlsx is not null
-                            ? "Texto derivado de hoja/rango XLSX " + id + "; no es un rango de bytes del original."
-                            : segment.Location.Csv is not null
-                            ? "Texto derivado de fila CSV " + id + "; contiene cabeceras y celdas normalizadas, no es un rango literal de bytes del original."
-                            : segment.Location.Docx is not null
-                                ? "Texto derivado de párrafo DOCX " + id + "; no es un rango literal de bytes del paquete original."
-                                : segment.Location.PdfPage is null ? "Fragmento documental literal " + id + "; interpretación y revisión pendientes."
-                                    : "Texto extraído de página PDF " + id + "; sin equivalencia literal con bytes del original.";
+                        var claim = DocumentClaim(segment.Location, id);
                         var evidence = AddEvidenceInState(state, plan.SnapshotId, file.UnitPath, segment.Location, Support.Extraido,
                             claim, task.Id, plan.Version);
                         return segment with { Id = id, EvidenceId = evidence.Id };
@@ -157,6 +150,15 @@ public sealed partial class Workspace
             return null;
         }
     }
+
+    internal static string DocumentClaim(EvidenceLocation location, string id) => location.Xlsx is not null
+        ? "Texto derivado de hoja/rango XLSX " + id + "; no es un rango de bytes del original."
+        : location.Csv is not null
+        ? "Texto derivado de fila CSV " + id + "; contiene cabeceras y celdas normalizadas, no es un rango literal de bytes del original."
+        : location.Docx is not null
+            ? "Texto derivado de párrafo DOCX " + id + "; no es un rango literal de bytes del paquete original."
+            : location.PdfPage is null ? "Fragmento documental literal " + id + "; interpretación y revisión pendientes."
+                : "Texto extraído de página PDF " + id + "; sin equivalencia literal con bytes del original.";
 
     public DocumentPdfCitation ResolvePdfCitation(string resultId, string evidenceId, CancellationToken cancellation = default) => _store.Read(state =>
     {

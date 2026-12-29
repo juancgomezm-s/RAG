@@ -2,8 +2,8 @@ namespace Rag.Core;
 
 internal static class DocumentCsvValidation
 {
-    internal static bool IsValidLocator(DocumentCsvLocator? locator) => locator is not null
-        && locator.RowOrdinal is >= 2 and <= 5001
+    internal static bool IsValidLocator(DocumentCsvLocator? locator, int maxRow = 5001) => locator is not null
+        && locator.RowOrdinal >= 2 && locator.RowOrdinal <= maxRow
         && locator.ColumnStart == 1 && locator.ColumnEnd is >= 1 and <= 64
         && locator.TextUtf8Start == 0 && locator.TextUtf8Length is >= 1 and <= 8192
         && IsLowerSha256(locator.HeaderSha256) && IsLowerSha256(locator.RowSha256);

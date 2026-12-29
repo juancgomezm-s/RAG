@@ -296,8 +296,9 @@ internal static class ProductEndpoints
         });
 
         // ---- H2: documentos.
-        app.MapGet("/api/documents", (HttpContext http, CancellationToken token, int? offset, int? limit, string? filter, bool? list) =>
-            ctx.CanContribute(http) ? Results.Ok(workbench.ProductDocuments(token, offset ?? 0, limit ?? 200, filter?.Length > 240 ? filter[..240] : filter, list == true))
+        DocumentUploadEndpoints.Map(app, ctx);
+        app.MapGet("/api/documents", (HttpContext http, CancellationToken token, int? offset, int? limit, string? filter, bool? list, bool? unreadable) =>
+            ctx.CanContribute(http) ? Results.Ok(workbench.ProductDocuments(token, offset ?? 0, limit ?? 200, filter?.Length > 240 ? filter[..240] : filter, list == true, unreadable == true))
                 : Forbidden("Solo quien aporta documentos ve esta pantalla."));
         app.MapGet("/api/documents/publish/status", (HttpContext http) =>
             ctx.CanContribute(http) ? Results.Ok(new { publishing = workbench.PublishJobView() }) : Forbidden("Solo quien aporta documentos ve esta pantalla."));

@@ -160,7 +160,7 @@ En la etapa 2 la carga en frío baja porque los vectores float32, que solo se us
 - **Fichas y catálogo de páginas** preparan como máximo 8 PDF por publicación o consulta, igual que antes.
 - **Caché de verificación.** Se basa en tamaño y marcas de tiempo. Quien pueda escribir en la carpeta y restaurar esas marcas podría cambiar un archivo sin que la revisión lo note; la consulta y la cita siguen verificando bytes con su propio camino.
 - **Publicación en segundo plano (entrega inicial).** El avance vivía en memoria. El corte de publicación durable descrito al final sustituye esa limitación para bibliotecas indexadas; requiere el binario nuevo y no se activa retroactivamente en un servicio sin actualizar.
-- **Topes por archivo.** Sigue el de 1 MiB por documento.
+- **Topes por archivo.** Aquí era 1 MiB por documento; el [bloque 3](F7_CARGA_GRAN_VOLUMEN.md) lo amplía en las bibliotecas indexadas.
 - **Conteo híbrido.** En modo híbrido, `TotalCandidates` es una cota inferior: el mayor de los dos conteos. En los modos léxico y vectorial es el conteo de siempre.
 - **Empates.** Dos fragmentos distintos con cosenos que difieren menos que la precisión de float32 pueden ordenarse distinto que en la biblioteca legada.
 - **Respuesta generada.** No tiene prueba propia. Recibe el mismo contexto que en la biblioteca legada, y ese contexto sí se compara.

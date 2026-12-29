@@ -37,6 +37,8 @@ implementar todo ABL ni convierte omisiones de un subconjunto en defectos.
 
 **Bloque 2, catálogo por filas:** construido y validado localmente; falta decidir la migración de las bibliotecas ya indexadas. [Detalle y límites](F7_CATALOGO_SQLITE.md).
 
+**Bloque 3, alimentación de gran volumen:** construido y validado localmente. Actualizar una instalación exige copiar antes su estado, porque un binario anterior no abre documentos publicados por partes. [Detalle y límites](F7_CARGA_GRAN_VOLUMEN.md).
+
 Contraste actualizado de F2: [FIELD LIKE escalar y frontera de aceptación](F2_LIKE_ESCALARES.md).
 
 Caso público posterior medido: [ProDataSet de pedidos](F2_PRODATASET_PUBLICO.md).

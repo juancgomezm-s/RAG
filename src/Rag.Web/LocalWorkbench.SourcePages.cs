@@ -104,22 +104,21 @@ internal sealed partial class LocalWorkbench
         Wire.Require(document is not null,"La sección revisada cambió o no tiene acceso vigente.");
         var manifest=_store.Read(s=>s.DocumentLibraries![_library!].Published!.Manifest);
         Wire.Require(manifest.Id==admin.Library.PublishedId,"La publicación cambió durante el reanclaje de la cita.");
-        var resource=_workspace.ReadPublishedLibraryResource(_library!,manifest.Id,document!.ResourceId,bound.SectionSha256,token);
-        var segment=resource.Segments.First(s=>s.Location.ByteOffset<bound.Offset+bound.Length&&s.Location.ByteOffset+s.Location.ByteLength>bound.Offset);
+        var segment=_workspace.ReadPublishedLibraryParts(_library!,manifest.Id,document!.ResourceId,bound.SectionSha256,token).SelectMany(r=>r.Segments).First(s=>s.Location.ByteOffset<bound.Offset+bound.Length&&s.Location.ByteOffset+s.Location.ByteLength>bound.Offset);
         _=Evidence(manifest.Id,segment.EvidenceId,token);
         return bound with{PublicationId=manifest.Id,EvidenceId=segment.EvidenceId};
     }
     private (SourcePageBinding Page,CitationView Citation,SourcePageOrigin Origin) ResolveSourcePage(string result,string evidence,int page,CancellationToken token)
     {
         // Authorization always precedes page metadata or image disclosure.
-        var source=Evidence(result,evidence,token,true);
+        var source=EvidenceOriginal(result,evidence,token);
         Wire.Require(_sourcePages is not null,"No hay expediente de páginas configurado.");
         var binding=_sourcePages!.Pages.SingleOrDefault(p=>p.Page==page);Wire.Require(binding is not null,"Página no declarada.");
         var p=CurrentSourcePageBinding(binding!,token);
         Wire.Require(result==p!.PublicationId&&evidence==p.EvidenceId&&source.View.UnitPath==p.Section&&source.View.SourceSha256==p.SectionSha256&&source.Original is not null
             &&source.View.ByteOffset<p.Offset+p.Length&&source.View.ByteOffset+source.View.ByteLength>p.Offset,"La cita no corresponde a esa página y versión derivada.");
-        var bytes=source.Original!;Wire.Require(SourcePageHash(bytes)==p.SectionSha256&&p.Offset<=bytes.Length-p.Length,"La sección derivada cambió.");
-        var range=bytes.AsSpan(p.Offset,p.Length).ToArray();Wire.Require(SourcePageHash(range)==p.RangeSha256,"El texto de página cambió.");
+        Wire.Require(source.Original!.Bytes is not {} whole||SourcePageHash(whole)==p.SectionSha256,"La sección derivada cambió.");
+        var range=source.Original.Range(p.Offset,p.Length)??throw new InvalidOperationException("La sección derivada cambió.");Wire.Require(SourcePageHash(range)==p.RangeSha256,"El texto de página cambió.");
         // Fields are literal UTF-8 spans inside the authorized page, never generated values.
         _=SourcePageFacts(p,range);
         var text=new UTF8Encoding(false,true).GetString(range);Wire.Require(p.Aliases.All(a=>(" "+PageWords(text)+" ").Contains(" "+PageWords(a)+" ",StringComparison.Ordinal)),"Alias sin soporte literal en la ficha.");

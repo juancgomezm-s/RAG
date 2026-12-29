@@ -70,7 +70,9 @@ internal sealed partial class LocalWorkbench
             var admin=_workspace.GetDocumentLibraryAdministration(_library!)!;
             var published=_store.Read(s=>s.DocumentLibraries![_library!].Published!.Manifest);
             Wire.Require(published.Id==synced.Library.PublishedId&&admin.Library.PublishedId==published.Id,"La publicación cambió antes de preparar ilustraciones.");
-            foreach(var row in admin.Documents.Where(r=>Path.GetExtension(r.Document.Path).Equals(".pdf",StringComparison.OrdinalIgnoreCase)).Take(8)){
+            // Las ilustraciones se preparan de PDF legibles de hasta 1 MiB y 64 páginas; los demás se consultan solo por su texto.
+            foreach(var row in admin.Documents.Where(r=>Path.GetExtension(r.Document.Path).Equals(".pdf",StringComparison.OrdinalIgnoreCase)
+                &&r.Unreadable is null&&r.Document.Bytes<=Workspace.LibraryFileByteLimit).Take(8)){
                 token.ThrowIfCancellationRequested();
                 if(!row.Allowed||!DocumentReaderScope.Allows(row.Audiences)){prepared.Add(new(row.Document.Path,"AccessRevoked",0,false));continue;}
                 try{
@@ -80,6 +82,7 @@ internal sealed partial class LocalWorkbench
                     Wire.Require(extracted.Complete,"La extracción publicada no está completa.");
                     var segment=extracted.Segments.FirstOrDefault();
                     if(segment is null){prepared.Add(new(row.Document.Path,"NoText",0,false));continue;}
+                    if(extracted.Segments.Any(s=>s.Location.PdfPage>64))continue;
                     var report=await PreparePublishedPdfFigures(new(published.Id,segment.EvidenceId),token);
                     prepared.Add(new(row.Document.Path,report.State,report.Count,report.Reused));
                 }catch(InvalidOperationException){prepared.Add(new(row.Document.Path,"Failed",0,false));}

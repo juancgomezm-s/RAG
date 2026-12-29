@@ -13,17 +13,22 @@ public sealed partial class Workspace
             Wire.Require(publication.Manifest.Id==LibraryManifestId(library.Id,publication.Manifest.Space,
                 publication.Manifest.Documents,publication.Manifest.IngestionBudget),"Identidad de publicación inválida.");
             using var index=IsIndexedLibrary(library)?LibraryIndexStore.OpenReadOnly(LibraryIndexPath(library)):null;
-            var bundles=index?.ReadVersions(publication.Manifest.Documents.Select(d=>d.VersionId),token);
             foreach(var step in publication.Manifest.Completed)
             {
                 token.ThrowIfCancellationRequested();
-                var b=bundles is null?LibraryWorkspace().ReadLibraryVersionBundle(step.Document.VersionId,step.ResultId):bundles[step.Document.VersionId];
-                LibraryIndexStore.ValidateBundle(b);
-                Wire.Require(b.Result.Id==step.ResultId&&b.Snapshot.Id==b.Snapshot.CalculateId()
-                    &&b.Result.Resources.Single().SourceSha256==step.Document.Sha256
-                    &&b.Result.Resources.Single().Segments.Count==CheckpointSegments(step),"Expediente documental incompatible.");
-                ReadLibraryBytes(library.Root,step.Document,step.Document.Path,token);
-                ReadLibraryBytes(LibraryVersionRoot(step.Document),step.Document,Path.GetFileName(step.Document.Path),token);
+                var results=new List<string>();var segments=0;
+                foreach(var version in CheckpointVersions(step))
+                {
+                    token.ThrowIfCancellationRequested();
+                    var b=index is null?LibraryWorkspace().ReadLibraryVersionBundle(version,step.ResultId):index.ReadVersions([version],token)[version];
+                    LibraryIndexStore.ValidateBundle(b);
+                    Wire.Require(b.Snapshot.Id==b.Snapshot.CalculateId()&&b.Result.Resources.Single().SourceSha256==step.Document.Sha256,"Expediente documental incompatible.");
+                    results.Add(b.Result.Id);segments+=b.Result.Resources.Single().Segments.Count;
+                }
+                Wire.Require(segments==CheckpointSegments(step)&&(step.Unreadable is not null
+                    ||step.ResultId==(step.Parts is null?results.Single():PartsResultId(step.Document.VersionId,results))),"Expediente documental incompatible.");
+                VerifyLibraryBytes(library.Root,step.Document,step.Document.Path,token);
+                VerifyLibraryBytes(LibraryVersionRoot(step.Document),step.Document,Path.GetFileName(step.Document.Path),token);
             }
         }
     }

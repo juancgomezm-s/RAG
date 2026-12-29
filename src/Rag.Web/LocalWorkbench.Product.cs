@@ -144,27 +144,35 @@ internal sealed partial class LocalWorkbench
     private const int ProductDocumentsPageDefault = 200;
     private const int ProductDocumentsPageMaximum = 1000;
 
-    public object ProductDocuments(CancellationToken token, int offset = 0, int limit = ProductDocumentsPageDefault, string? filter = null, bool listOnly = false)
+    public object ProductDocuments(CancellationToken token, int offset = 0, int limit = ProductDocumentsPageDefault, string? filter = null, bool listOnly = false, bool onlyUnreadable = false)
     {
         offset = Math.Max(0, offset);
         limit = Math.Clamp(limit, 1, ProductDocumentsPageMaximum);
+        var extensions = Workspace.LibraryFileExtensions.Where(e => e != ".pdf" || _extractPdf is not null).ToArray();
         var limits = new
         {
             maxDocuments = LibraryCapacity,
+            // Limits of a single /api/documents/upload request; the screen uses upload sessions and the limit of each format.
             maxUploadDocuments = Workspace.LibraryDocumentLimit,
             maxFileBytes = Workspace.LibraryFileByteLimit,
-            extensions = Workspace.LibraryFileExtensions.Where(e => e != ".pdf" || _extractPdf is not null).ToArray()
+            fileBytes = extensions.ToDictionary(e => e, e => _library is null ? Workspace.LibraryFileByteLimit
+                : _workspace.DocumentLibraryFileLimit(_library, "x" + e, indexedWhenNew: ProductManageable)),
+            pieceBytes = Workspace.UploadChunkBytes / 2,
+            declareFiles = Workspace.UploadDeclarationLimit,
+            excludedFolders = Workspace.LibraryExcludedFolders,
+            extensions
         };
         if (!ProductManageable)
             return new { manageable = false, limits, notice = "Esta instalación no administra una carpeta de documentos." };
         // F7-H6: an indexed library can list tens of thousands of documents, so the screen pages and filters them.
-        var selected = _workspace.ListDocumentLibraryAdministrationPage(_library!, offset, limit, filter);
+        var selected = _workspace.ListDocumentLibraryAdministrationPage(_library!, offset, limit, filter, onlyUnreadable);
         var published = selected?.Documents.Select(d => new
         {
             resourceId = d.Document.ResourceId, path = d.Document.Path, bytes = d.Document.Bytes,
-            visible = d.Allowed, hiddenReason = d.Allowed ? null : d.Exclusion == "Revoked" ? "Oculto a los lectores" : "Fuera de la audiencia"
+            visible = d.Allowed, hiddenReason = d.Allowed ? null : d.Exclusion == "Revoked" ? "Oculto a los lectores" : "Fuera de la audiencia",
+            unreadable = d.Unreadable is null ? null : Workspace.LibraryUnreadableReason(d.Unreadable)
         }).ToList();
-        var page = new { offset, limit, total = selected?.Total ?? 0, all = selected?.All ?? 0, filter };
+        var page = new { offset, limit, total = selected?.Total ?? 0, all = selected?.All ?? 0, filter, unreadable = selected?.Unreadable ?? 0, onlyUnreadable };
         // Moving between pages does not look at the folder again: reading and hashing its files is what made it slow.
         if (listOnly) return new { manageable = true, published = published ?? [], page };
         string? problem = null;
@@ -458,6 +466,7 @@ internal sealed partial class LocalWorkbench
         return new{job=job.Id.ToString("D"),state,stage=job.Stage,startedUtc=job.StartedUtc,finishedUtc=job.FinishedUtc,planned=job.Added.Count+job.Updated.Count,
             completed=sealedJob&&!displaced?status.PublishedDocuments:status.Completed,remaining=sealedJob&&!displaced?0:status.Remaining,blocked=(string?)null,error,
             canResume=state is "Interrupted" or "Failed",requiresAdmin=job.MakeVisible,
+            progress=state=="Running"?_workspace.DocumentLibraryStagingProgress(_library!):null,
             result=state=="Done"?(object)new{outcome="Published",added=job.Added,updated=job.Updated,removed=job.Removed,visible,
                 hidden=job.Added.Except(visible,StringComparer.Ordinal).ToList(),pdfPreparation=job.PdfPreparation,
                 library=new{documents=status.PublishedDocuments,accessible=status.AccessibleDocuments,publishedUtc=status.PublishedUtc},

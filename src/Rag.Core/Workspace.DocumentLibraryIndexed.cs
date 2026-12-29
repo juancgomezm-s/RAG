@@ -152,7 +152,8 @@ public sealed partial class Workspace
         List<LibraryDocument> documents, IDocumentEmbeddings embeddings, DocumentVectorSpace space,
         Func<string, string, CancellationToken, Task<DocumentPdfReport>>? extractPdfByExtractor,
         LibraryPdfBytesExtractor? extractPdfFromVerifiedBytes,
-        IReadOnlyDictionary<string, LibraryPdfPreviewExpectation>? expectedPdfPreviews, CancellationToken cancellation)
+        IReadOnlyDictionary<string, LibraryPdfPreviewExpectation>? expectedPdfPreviews, DocumentPdfWindowExtractor? extractPdfWindows,
+        CancellationToken cancellation)
     {
         var library = _store.Read(state => RequireLibrary(state, libraryId));
         var store = LibraryIndex(library);
@@ -188,14 +189,32 @@ public sealed partial class Workspace
             clock.Restart();
         }
 
+        using var progress = new ProductScopeRelease(() => StagingProgress.TryRemove(StagingKey(libraryId), out _));
         foreach (var document in documents)
         {
             cancellation.ThrowIfCancellationRequested();
             if(cancellationClock.Elapsed>=TimeSpan.FromSeconds(1)){ProbeProductPublish(libraryId);cancellationClock.Restart();}
-            var step = await StageIndexedLibraryDocumentAsync(store, root, document, extractPdfByExtractor,
-                extractPdfFromVerifiedBytes, expectedPdfPreviews, cancellation).ConfigureAwait(false);
-            unembedded.Add(step);
-            unembeddedSegments += CheckpointSegments(step);
+            var step = await StageIndexedLibraryDocumentAsync(store, libraryId, root, document, extractPdfByExtractor,
+                extractPdfFromVerifiedBytes, expectedPdfPreviews, extractPdfWindows, cancellation).ConfigureAwait(false);
+            if (step.Unreadable is not null) staged.Add(step);
+            else if (step.Parts is { } parts)
+            {
+                // One part at a time: the vectors of a large document are saved as it advances and memory stays bounded.
+                var done = 0;
+                foreach (var version in CheckpointVersions(step))
+                {
+                    ProbeProductPublish(libraryId);
+                    StagingProgress[StagingKey(libraryId)] = new(document.Path, "Indexing", done++, parts);
+                    await EmbedIndexedVersionsAsync(store, [version], embeddings, space, cancellation).ConfigureAwait(false);
+                }
+                staged.Add(step);
+            }
+            else
+            {
+                unembedded.Add(step);
+                unembeddedSegments += CheckpointSegments(step);
+            }
+            StagingProgress.TryRemove(StagingKey(libraryId), out _);
             if (unembeddedSegments >= IndexedEmbeddingSegments) await EmbedAsync().ConfigureAwait(false);
             if (clock.Elapsed >= IndexedCheckpointInterval)
             {
@@ -208,10 +227,11 @@ public sealed partial class Workspace
         return library;
     }
 
-    private async Task<LibraryCheckpoint> StageIndexedLibraryDocumentAsync(LibraryIndexStore store, string root,
+    private async Task<LibraryCheckpoint> StageIndexedLibraryDocumentAsync(LibraryIndexStore store, string libraryId, string root,
         LibraryDocument document, Func<string, string, CancellationToken, Task<DocumentPdfReport>>? extractPdfByExtractor,
         LibraryPdfBytesExtractor? extractPdfFromVerifiedBytes,
-        IReadOnlyDictionary<string, LibraryPdfPreviewExpectation>? expectedPdfPreviews, CancellationToken cancellation)
+        IReadOnlyDictionary<string, LibraryPdfPreviewExpectation>? expectedPdfPreviews, DocumentPdfWindowExtractor? extractPdfWindows,
+        CancellationToken cancellation)
     {
         if (store.VersionInfo(document.VersionId) is { } stored)
         {
@@ -223,6 +243,15 @@ public sealed partial class Workspace
                 throw new LibraryPdfPreviewCheckpointConflictException();
             return new(document, stored.ResultId, []) { SegmentCount = stored.Segments };
         }
+        var pdf = DocumentPdfExtraction.IsPdf(document.Path);
+        var expectsReport = expectedPdfPreviews?.ContainsKey(document.ResourceId) == true;
+        // An earlier run already needed parts for this version; a reviewed PDF is read again to compare its report.
+        if (document.Bytes > LibraryMaximumBytes || !expectsReport && store.VersionInfo(LibraryPartVersionId(document.VersionId, 0)) is not null
+            && (!pdf || extractPdfWindows is not null))
+        {
+            if (expectsReport) throw new LibraryPdfPreviewCheckpointConflictException();
+            return await StageLibraryDocumentPartsAsync(store, libraryId, root, document, null, extractPdfWindows, cancellation).ConfigureAwait(false);
+        }
         var scratch = Path.Combine(LibraryStorage, "scratch", Guid.NewGuid().ToString("N"));
         try
         {
@@ -233,6 +262,16 @@ public sealed partial class Workspace
             store.PutVersion(staging.ReadLibraryVersionBundle(document.VersionId, step.ResultId), cancellation);
             return new(document, step.ResultId, []) { SegmentCount = step.SegmentIds.Count };
         }
+        catch (LibraryIngestionIncompleteException incomplete) when (incomplete.Report is { } report)
+        {
+            // The report of the whole file is already here: cut it at the pages a windowed reading would use.
+            return await StageLibraryDocumentPartsAsync(store, libraryId, root, document, ReportWindows(report), null, cancellation).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (!pdf && ex is LibraryIngestionIncompleteException || pdf && ex is InvalidOperationException && !expectsReport
+            && extractPdfWindows is not null)
+        {
+            return await StageLibraryDocumentPartsAsync(store, libraryId, root, document, null, extractPdfWindows, cancellation).ConfigureAwait(false);
+        }
         finally
         {
             try { if (Directory.Exists(scratch)) Directory.Delete(scratch, recursive: true); }
@@ -241,21 +280,10 @@ public sealed partial class Workspace
         }
     }
 
-    private void EnsureLibraryOriginal(string root, LibraryDocument document, CancellationToken cancellation)
+    private static async IAsyncEnumerable<DocumentPdfWindow> ReportWindows(DocumentPdfReport report)
     {
-        var folder = LibraryVersionRoot(document);
-        var name = Path.GetFileName(document.Path);
-        Paths.NoLinks(folder);
-        if (!File.Exists(Path.Combine(folder, name)))
-        {
-            var bytes = ReadLibraryBytes(root, document, document.Path, cancellation);
-            Directory.CreateDirectory(folder);
-            var temporary = Path.Combine(LibraryStorage, $".stage-{Guid.NewGuid():N}.tmp");
-            using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            { stream.Write(bytes); stream.Flush(flushToDisk: true); }
-            File.Move(temporary, Path.Combine(folder, name));
-        }
-        ReadLibraryBytes(folder, document, name, cancellation);
+        foreach (var window in DocumentPdfExtraction.Windows(report, 1)) yield return window;
+        await Task.CompletedTask.ConfigureAwait(false);
     }
 
     private static async Task EmbedIndexedVersionsAsync(LibraryIndexStore store, IReadOnlyCollection<string> versionIds,
@@ -281,7 +309,7 @@ public sealed partial class Workspace
         var store = LibraryIndex(registered);
         var space = pending.Space;
         var publishedId = LibraryManifestId(libraryId, space, documents, contentBudget);
-        var versions = pending.Completed.Select(x => x.Document.VersionId).ToList();
+        var versions = ManifestVersions(pending).ToList();
         if (versions.Count > 0)
         {
             // Idempotent: a retry after a failed state change finds the same publication.
@@ -291,7 +319,7 @@ public sealed partial class Workspace
         cancellation.ThrowIfCancellationRequested();
         var latest = ScanLibrary(libraryId, root, cancellation, structuredPdf, LibraryCapacity(registered));
         foreach (var document in pending.Documents)
-            ReadLibraryBytes(LibraryVersionRoot(document), document, Path.GetFileName(document.Path), cancellation);
+            VerifyLibraryBytes(LibraryVersionRoot(document), document, Path.GetFileName(document.Path), cancellation);
         using var access = OpenLibraryLock("access", cancellation: cancellation);
         ProductPublishCheckpoint?.Invoke("BeforeSeal");
         var library = ChangeLibrary(libraryId, current =>
@@ -364,8 +392,8 @@ public sealed partial class Workspace
         var store = LibraryIndex(library);
         var indexed = store.ReadPublication(publication.Manifest.Id)
             ?? throw new InvalidOperationException("Falta la publicación en el índice de la biblioteca.");
-        var visibleVersions = visible.Select(x => x.Document.VersionId).ToHashSet(StringComparer.Ordinal);
-        var excluded = publication.Manifest.Completed.Select(x => x.Document.VersionId)
+        var visibleVersions = visible.SelectMany(CheckpointVersions).ToHashSet(StringComparer.Ordinal);
+        var excluded = ManifestVersions(publication.Manifest)
             .Where(id => !visibleVersions.Contains(id)).ToHashSet(StringComparer.Ordinal);
         var result = store.Search(publication.Manifest.Id, excluded, spec.Query, spec.Match, spec.LexicalWindow, spec.QueryVector,
             spec.VectorWindow, spec.MinCosine, lexical: spec.Mode != DocumentHybridMode.Vector,
@@ -424,15 +452,27 @@ public sealed partial class Workspace
         List<LibraryCheckpoint> visible, DocumentHybridContextReport context, CancellationToken cancellation)
     {
         // Only the documents that reach the reader are revalidated; the ranking itself comes from the frozen index.
-        var byResult = visible.ToDictionary(x => x.ResultId, StringComparer.Ordinal);
-        var touched = context.Search.Hits.Select(hit => hit.CorpusResultId)
-            .Concat(context.Citations.Select(citation => citation.Fragment.CorpusResultId))
-            .Distinct(StringComparer.Ordinal).ToList();
-        foreach (var resultId in touched)
+        var byResult = visible.Where(x => x.Parts is null).ToDictionary(x => x.ResultId, StringComparer.Ordinal);
+        Dictionary<string, LibraryCheckpoint>? byPart = null;
+        var store = LibraryIndex(library);
+        var touched = context.Search.Hits.Select(hit => (Result: hit.CorpusResultId, Evidence: hit.Citation.Id))
+            .Concat(context.Citations.Select(citation => (Result: citation.Fragment.CorpusResultId, Evidence: citation.Evidence.Id)))
+            .DistinctBy(x => x.Result, StringComparer.Ordinal).ToList();
+        LibraryCheckpoint? PartOwner(string evidenceId)
+        {
+            byPart ??= visible.Where(x => x.Parts is not null)
+                .SelectMany(x => CheckpointVersions(x).Select(version => (version, x))).ToDictionary(x => x.version, x => x.x, StringComparer.Ordinal);
+            return store.EvidenceVersions(evidenceId).Select(version => byPart.GetValueOrDefault(version)).FirstOrDefault(owner => owner is not null);
+        }
+        foreach (var item in touched.Select(x => byResult.GetValueOrDefault(x.Result) ?? PartOwner(x.Evidence)
+            ?? throw new InvalidOperationException("Cita ajena a la publicación accesible.")).DistinctBy(x => x.Document.VersionId, StringComparer.Ordinal))
         {
             cancellation.ThrowIfCancellationRequested();
-            var item = byResult.GetValueOrDefault(resultId) ?? throw new InvalidOperationException("Cita ajena a la publicación accesible.");
-            try { ReadLibraryBytes(library.Root, item.Document, item.Document.Path, cancellation); }
+            try
+            {
+                if (item.Document.Bytes > LibraryMaximumBytes) VerifyLibraryDependency(library, library.Root, item.Document, item.Document.Path);
+                else ReadLibraryBytes(library.Root, item.Document, item.Document.Path, cancellation);
+            }
             catch (LibrarySourceChangedException ex) { throw new InvalidOperationException(ex.Message, ex); }
         }
         var returned = context.Search.Hits.Select(hit => (EvidenceId: hit.Citation.Id, Segment: hit.Segment))
@@ -450,12 +490,13 @@ public sealed partial class Workspace
     private LibraryCitationSelection SelectIndexedCitation(DocumentLibraryState library, List<LibraryCheckpoint> visible, string evidenceId)
     {
         var store = LibraryIndex(library);
-        var byVersion = visible.ToDictionary(x => x.Document.VersionId, StringComparer.Ordinal);
         foreach (var versionId in store.EvidenceVersions(evidenceId))
         {
-            if (!byVersion.TryGetValue(versionId, out var item)) continue;
+            if (visible.FirstOrDefault(x => x.Parts is null ? x.Document.VersionId == versionId
+                : CheckpointVersions(x).Contains(versionId, StringComparer.Ordinal)) is not { } item) continue;
             var bundle = store.ReadVersions([versionId])[versionId];
-            Wire.Require(bundle.Result.Complete && bundle.Result.Id == item.ResultId, "La cita pertenece a una extracción incompleta.");
+            Wire.Require(bundle.Result.Complete && (item.Parts is not null ? bundle.Plan.Spec.Part is not null : bundle.Result.Id == item.ResultId),
+                "La cita pertenece a una extracción incompleta.");
             var resource = bundle.Result.Resources.Single();
             Wire.Require(resource.SourceSha256 == item.Document.Sha256, "La extracción no corresponde a la versión original publicada.");
             var segment = resource.Segments.SingleOrDefault(x => x.EvidenceId == evidenceId);
@@ -478,7 +519,7 @@ public sealed partial class Workspace
     /// It does not authorize: callers still authorize each evidence before showing it.
     /// </summary>
     public PublishedLibraryResource ReadPublishedLibraryResource(string libraryId, string publicationId, string resourceId,
-        string sourceSha256, CancellationToken cancellation = default)
+        string sourceSha256, CancellationToken cancellation = default, int part = 0)
     {
         Wire.Require(ValidLibraryId(libraryId) && LibraryDigest(publicationId) && LibraryDigest(sourceSha256),
             "Identificador de biblioteca, publicación o versión inválido.");
@@ -491,11 +532,15 @@ public sealed partial class Workspace
         cancellation.ThrowIfCancellationRequested();
         if (IsIndexedLibrary(library))
         {
-            var bundle = LibraryIndex(library).ReadVersions([item.Document.VersionId], cancellation)
-                .GetValueOrDefault(item.Document.VersionId) ?? throw new InvalidOperationException("Falta la versión en el índice de la biblioteca.");
-            Wire.Require(bundle.Result.Id == item.ResultId, "La versión indexada no coincide con la publicación.");
+            var versions = CheckpointVersions(item);
+            if (versions.Count == 0) throw new DocumentUnreadableException(item.Unreadable!, LibraryUnreadableReason(item.Unreadable!));
+            Wire.Require(part >= 0 && part < versions.Count, "Parte ajena al documento publicado.");
+            var bundle = LibraryIndex(library).ReadVersions([versions[part]], cancellation)
+                .GetValueOrDefault(versions[part]) ?? throw new InvalidOperationException("Falta la versión en el índice de la biblioteca.");
+            Wire.Require(item.Parts is not null ? bundle.Plan.Spec.Part?.Number == part : bundle.Result.Id == item.ResultId,
+                "La versión indexada no coincide con la publicación.");
             var resource = bundle.Result.Resources.Single(x => x.SourceSha256 == sourceSha256);
-            return new(publicationId, item.ResultId, bundle.Result.Complete, resource, resource.Segments.ToList());
+            return new(publicationId, bundle.Result.Id, bundle.Result.Complete, resource, resource.Segments.ToList()) { Parts = versions.Count };
         }
         return LibraryWorkspace()._store.Read(state =>
         {
@@ -507,9 +552,26 @@ public sealed partial class Workspace
         });
     }
 
+    /// <summary>Every part of a published document, read one at a time. A document that could not be read has none.</summary>
+    public IEnumerable<PublishedLibraryResource> ReadPublishedLibraryParts(string libraryId, string publicationId, string resourceId,
+        string sourceSha256, CancellationToken cancellation = default)
+    {
+        for (int part = 0, parts = 1; part < parts; part++)
+        {
+            PublishedLibraryResource resource;
+            try { resource = ReadPublishedLibraryResource(libraryId, publicationId, resourceId, sourceSha256, cancellation, part); }
+            catch (DocumentUnreadableException) { yield break; }
+            parts = resource.Parts;
+            yield return resource;
+        }
+    }
+
     private List<string> IndexedResourceEvidenceIds(DocumentLibraryState library, LibraryCheckpoint item)
     {
-        var bundle = LibraryIndex(library).ReadVersions([item.Document.VersionId])[item.Document.VersionId];
+        var store = LibraryIndex(library);
+        if (item.Parts is not null) return store.EvidenceIds(CheckpointVersions(item));
+        if (item.Unreadable is not null) return [];
+        var bundle = store.ReadVersions([item.Document.VersionId])[item.Document.VersionId];
         Wire.Require(bundle.Result.Id == item.ResultId, "La versión indexada no coincide con la publicación.");
         return bundle.Result.Resources.Single().Segments.Select(s => s.EvidenceId).ToList();
     }
@@ -528,10 +590,11 @@ public sealed partial class Workspace
             ReadLibraryBytes(root, document, relative, CancellationToken.None);
             return;
         }
+        Wire.Require(Paths.SafeRelative(relative), "Ruta de documento inválida.");
         var path = Paths.Full(Path.Combine(root, relative));
         var before = ObserveLibraryFile(path, document.Sha256);
         if (before is not null && VerifiedLibraryFiles.TryGetValue(path, out var known) && known == before) return;
-        ReadLibraryBytes(root, document, relative, CancellationToken.None);
+        VerifyLibraryBytes(root, document, relative, CancellationToken.None);
         var after = ObserveLibraryFile(path, document.Sha256);
         // Only a file that did not change while it was hashed is remembered.
         if (before is not null && before == after)

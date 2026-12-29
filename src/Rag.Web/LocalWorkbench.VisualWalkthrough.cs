@@ -7,10 +7,11 @@ internal sealed partial class LocalWorkbench
     private VisualWalkthroughCaptureStore WalkthroughStore=>new(Path.Combine(_store.DirectoryPath,"visual-walkthrough-captures"));
     private (CitationView View,byte[] Bytes,VisualWalkthroughManifest? Manifest) ReadWalkthrough(string result,string evidence,CancellationToken token)
     {
-        var current=Evidence(result,evidence,token,true);
-        if(current.View.Page is not null||current.View.Docx is not null||current.View.Csv is not null)return(current.View,[],null);
-        Wire.Require(current.Original is not null&&current.View.SourceSha256 is not null,"Falta la fuente verificable del recorrido.");
-        return(current.View,current.Original,VisualWalkthroughEvidence.Parse(current.Original));
+        var current=EvidenceOriginal(result,evidence,token);
+        // A walkthrough is a small text file, so a large document is never one.
+        if(current.View.Page is not null||current.View.Docx is not null||current.View.Csv is not null||current.Original?.Path is not null)return(current.View,[],null);
+        Wire.Require(current.Original?.Bytes is not null&&current.View.SourceSha256 is not null,"Falta la fuente verificable del recorrido.");
+        return(current.View,current.Original!.Bytes!,VisualWalkthroughEvidence.Parse(current.Original.Bytes!));
     }
     public object VisualWalkthrough(string result,string evidence,CancellationToken token)
     {
