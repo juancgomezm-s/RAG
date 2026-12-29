@@ -167,6 +167,39 @@ Check("page-equals-administration", page.Total == 12 && Wire.Encode(page.Documen
 Check("page-filters", core.ListDocumentLibraryAdministrationPage(Id, 0, 10, "DOC-01")!.Total == 2 && core.ListDocumentLibraryAdministrationPage("otra", 0, 10) is null);
 Check("shared-instance-never-changes-in-place", WorkspaceCatalog.SharedInstanceIntact(main, Id));
 
+// Otro proceso devuelve la biblioteca al manifiesto único: este suelta su copia compartida al leer.
+{
+    int Shared() => ((System.Collections.IDictionary)typeof(WorkspaceCatalog).GetField("Cache", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!)
+        .Keys.Cast<string>().Count(key => key.StartsWith(Path.GetFullPath(main) + "\n", StringComparison.OrdinalIgnoreCase));
+    _ = Exact(main); var held = Shared();
+    var moved = await Wait(Spawn("inline", main)) == 0; _ = new Workspace(main).GetDocumentLibraryStatus(Id);
+    Check("copy-of-a-library-moved-by-another-process-is-released", held == 1 && moved && Pointer(main) is null && Shared() == 0);
+    Apply(main, rollback: false);
+}
+
+// Los identificadores guardados dependen de estos bytes: por bloques deben salir exactamente iguales que construyendo el texto.
+{
+    var random = new Random(7); var space = new DocumentVectorSpace("prueba \"ñ\"", "1", 32); var same = true;
+    string Text() => string.Concat(Enumerable.Range(0, random.Next(0, 60)).Select(_ => random.Next(8) switch
+        { 0 => "\"", 1 => "\\", 2 => "\r\n\t\0", 3 => "ñÁ€", 4 => "😀", 5 => "<&'+`>/", 6 => "\ud83d", _ => "a b" }));
+    foreach (var count in new[] { 0, 1, 2, 37, 900 })
+    {
+        var documents = Enumerable.Range(0, count).Select(i => new LibraryDocument(Text(), Text(), Text(), i, Text()) { IdentityPath = i % 3 == 0 ? Text() : null }).ToList();
+        var library = Text();
+        same &= WireIdentity.Of(documents, "library-manifest/1", library, Wire.Encode(space)) == Wire.Id("library-manifest/1", library, Wire.Encode(space), Wire.Encode(documents));
+        same &= WireIdentity.Of(documents) == Wire.Id(Wire.Encode(documents));
+    }
+    Check("streamed-identity-equals-the-stored-one", same);
+}
+// Un manifiesto grande no debe dejar búferes gigantes retenidos en el proceso.
+{
+    var documents = Enumerable.Range(0, 20_000).Select(i => { var sha = Wire.Hash("d" + i); return new LibraryDocument(sha, sha, $"carpeta/documento-{i:00000}.txt", i, sha); }).ToList();
+    _ = WireIdentity.Of(documents.Take(1).ToList(), "x"); // metadatos del serializador
+    var before = GC.GetAllocatedBytesForCurrentThread();
+    _ = WireIdentity.Of(documents, "library-manifest/1", "x");
+    Check("manifest-identity-memory-does-not-grow-with-documents", GC.GetAllocatedBytesForCurrentThread() - before < 1024 * 1024);
+}
+
 // ---- 4. Procesos concurrentes.
 {
     var children = Enumerable.Range(0, 4).Select(i => Spawn("toggle", main, $"doc-{i:000}.txt", $"doc-{i + 4:000}.txt")).ToList();
@@ -264,6 +297,7 @@ static async Task Child(string action, string state, string[] rest)
     {
         case "expect-hidden": Environment.ExitCode = core.GetDocumentLibraryAdministration(Id)!.Documents.Single(d => d.Document.Path == rest[0]).Allowed ? 1 : 0; break;
         case "access": core.SetDocumentLibraryAccess(Id, rest[0], bool.Parse(rest[1])); break;
+        case "inline": core.ApplyDocumentLibraryCatalog(Id, core.PreviewDocumentLibraryCatalog(Id, true).PreviewId!, true, true); break;
         case "toggle":
             for (var i = 0; i < 15; i++)
                 for (var attempt = 0; ; attempt++)

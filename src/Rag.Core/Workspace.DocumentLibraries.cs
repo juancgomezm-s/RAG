@@ -75,9 +75,9 @@ public sealed partial class Workspace
             Wire.Require(ValidIngestionBudgetProfile(ingestionBudget)
                 && ingestionBudget.MaxSegmentsPerDocument != LibraryDefaultMaxSegmentsPerDocument,
                 "Perfil de presupuesto de ingesta no admitido en el manifiesto.");
-            return Wire.Id("library-manifest/2", library, Wire.Encode(space), ingestionBudget.Id, Wire.Encode(documents));
+            return WireIdentity.Of(documents, "library-manifest/2", library, Wire.Encode(space), ingestionBudget.Id);
         }
-        return Wire.Id("library-manifest/1", library, Wire.Encode(space), Wire.Encode(documents));
+        return WireIdentity.Of(documents, "library-manifest/1", library, Wire.Encode(space));
     }
 
     public DocumentLibraryStatus GetDocumentLibraryStatus(string libraryId) =>

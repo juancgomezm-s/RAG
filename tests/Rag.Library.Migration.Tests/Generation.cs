@@ -19,6 +19,9 @@ static class GenerationSuite
         File.WriteAllText(file, "FICTICIO actual azul ZX45."); await core.SyncDocumentLibraryAsync("one", Path.Combine(root, "input-one"), new MigrationFixture.Constant());
         CompactionSuite.Fragment(root); return core;
     }
+    // Paths of the index stores this process keeps open for a fixture.
+    static List<string> OpenIndexes(string root) => ((System.Collections.IDictionary)typeof(Workspace).GetField("LibraryIndexStores", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!)
+        .Keys.Cast<string>().Where(key => key.Contains(Path.GetFullPath(root) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)).ToList();
     static bool Opens(Workspace core, string evidence, string publication)
     { try { return core.ResolveDocumentLibraryCitation("one", evidence, default, publication).Segment.Text.Length > 0; } catch (InvalidOperationException) { return false; } }
     internal static void Child(string root, string phase)
@@ -76,6 +79,7 @@ static class GenerationSuite
         Check("concurrent-native-reader-keeps-exact-old-version", (string)query.ExecuteScalar()! == pinned && pinned.Contains("ZX30"));
         var fresh = new Workspace(Path.Combine(root, "state"));
         Check("fresh-and-existing-workspaces-read-exact-history-on-new-generation", Opens(fresh, evidence, oldPub) && Opens(core, evidence, oldPub));
+        Check("superseded-index-and-its-vectors-are-released", OpenIndexes(root) is [var only] && only.EndsWith(result.Generation + ".sqlite", StringComparison.OrdinalIgnoreCase));
         Check("read-only-reader-selects-new-generation", Opens(Workspace.OpenReadOnly(Path.Combine(root, "state")), evidence, oldPub));
         Check("read-only-host-cannot-promote", Reject(() => Workspace.OpenReadOnly(Path.Combine(root, "state")).ApplyDocumentLibraryGeneration("one", plan.PlanId!, true)));
         Check("current-query-does-not-switch-to-old-version", fresh.SearchDocumentLibraryLexical("one", new("ZX45", DocumentHybridMode.Lexical)).Search!.Hits.Count == 1 && fresh.SearchDocumentLibraryLexical("one", new("ZX30", DocumentHybridMode.Lexical)).Search!.Hits.Count == 0);

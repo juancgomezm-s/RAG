@@ -118,6 +118,10 @@ internal sealed class WorkspaceCatalog
     /// <summary>Replaces the light libraries of a loaded state with their shared, complete instances.</summary>
     internal void Hydrate(WorkspaceState state)
     {
+        // Another process may have moved a library out of the catalog: its shared copy is no longer read.
+        foreach (var (key, _) in Cache)
+            if (key.StartsWith(_directory + "\n", StringComparison.OrdinalIgnoreCase)
+                && state.DocumentCatalog?.ContainsKey(key[(_directory.Length + 1)..]) != true) Cache.TryRemove(key, out _);
         if (state.DocumentCatalog is not { Count: > 0 } pointers) return;
         Wire.Require(File.Exists(FilePath), "Falta el catálogo documental de este almacenamiento; restaura el respaldo completo. No se crea otro.");
         foreach (var (id, pointer) in pointers)

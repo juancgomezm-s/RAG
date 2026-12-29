@@ -404,7 +404,7 @@ internal sealed partial class LibraryIndexStore : IDisposable
     // ---------------------------------------------------------------- publications
 
     internal static string PublicationDigest(DocumentVectorSpace space, IEnumerable<string> versionIds) =>
-        Wire.Id("library-index-publication/1", SpaceId(space), Wire.Encode(versionIds.Order(StringComparer.Ordinal).ToList()));
+        WireIdentity.Of(versionIds.Order(StringComparer.Ordinal).ToList(), "library-index-publication/1", SpaceId(space));
 
     /// <summary>Records a publication. Every version must exist and every segment must have a vector in the space.</summary>
     internal LibraryIndexPublication Publish(string publicationId, DocumentVectorSpace space, IReadOnlyCollection<string> versionIds,

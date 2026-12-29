@@ -88,11 +88,29 @@ public sealed partial class Workspace
         if (library.IndexGeneration is not null) { using var existing = LibraryIndexStore.OpenReadOnly(path, pooling: false); }
         // A read-only reader in the owner's process (reviews, previews) shares the owner's store and vector cache.
         if (_store.IsReadOnly && LibraryIndexStores.TryGetValue(path, out var owner) && owner.IsValueCreated) return owner.Value;
-        if (_store.IsReadOnly)
-            return LibraryIndexStores.GetOrAdd("ro|" + path, _ => new Lazy<LibraryIndexStore>(() => LibraryIndexStore.OpenReadOnly(path),
-                LazyThreadSafetyMode.PublicationOnly)).Value;
-        return LibraryIndexStores.GetOrAdd(path, key => new Lazy<LibraryIndexStore>(() => LibraryIndexStore.Open(key),
-            LazyThreadSafetyMode.PublicationOnly)).Value;
+        var key = _store.IsReadOnly ? "ro|" + path : path;
+        if (LibraryIndexStores.TryGetValue(key, out var open)) return open.Value;
+        var store = LibraryIndexStores.GetOrAdd(key, _ => new Lazy<LibraryIndexStore>(
+            () => _store.IsReadOnly ? LibraryIndexStore.OpenReadOnly(path) : LibraryIndexStore.Open(path), LazyThreadSafetyMode.PublicationOnly)).Value;
+        ReleaseSupersededIndexes(library.Id, path);
+        return store;
+    }
+
+    /// <summary>
+    /// A library uses one index file at a time. When a compaction or its rollback selects another, the previous store and
+    /// its vectors leave memory. A search that is still using it finishes normally; the files stay.
+    /// </summary>
+    private void ReleaseSupersededIndexes(string id, string selected)
+    {
+        var original = Paths.Full(Path.Combine(LibraryStorage, "index", id + ".sqlite"));
+        var generations = Paths.Full(Path.Combine(LibraryStorage, "index", id + ".generations")) + Path.DirectorySeparatorChar;
+        foreach (var key in LibraryIndexStores.Keys)
+        {
+            var file = key.StartsWith("ro|", StringComparison.Ordinal) ? key[3..] : key;
+            if (file.Equals(selected, StringComparison.OrdinalIgnoreCase)
+                || !file.Equals(original, StringComparison.OrdinalIgnoreCase) && !file.StartsWith(generations, StringComparison.OrdinalIgnoreCase)) continue;
+            if (LibraryIndexStores.TryRemove(key, out var superseded) && superseded.IsValueCreated) superseded.Value.Dispose();
+        }
     }
 
     /// <summary>Closes every open library index (tests and shutdown; the files stay).</summary>
@@ -516,7 +534,12 @@ public sealed partial class Workspace
         ReadLibraryBytes(root, document, relative, CancellationToken.None);
         var after = ObserveLibraryFile(path, document.Sha256);
         // Only a file that did not change while it was hashed is remembered.
-        if (before is not null && before == after) VerifiedLibraryFiles[path] = after;
+        if (before is not null && before == after)
+        {
+            // Two files per document. Replaced versions stay here, so start over instead of growing with every edit.
+            if (VerifiedLibraryFiles.Count >= 4 * LibraryIndexedMaximumDocuments) VerifiedLibraryFiles.Clear();
+            VerifiedLibraryFiles[path] = after;
+        }
         else VerifiedLibraryFiles.TryRemove(path, out _);
     }
 

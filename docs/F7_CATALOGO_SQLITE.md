@@ -60,7 +60,24 @@ Comparación del 28-12-2026 con el catálogo de `f8341b0`, mismo corpus de 5.000
 | Cambiar un acceso | 404 ms | 901 ms | 36 ms |
 | Publicar una edición | 13,2 s | 15,7 s | 14,4 s |
 
-En la primera consulta de un proceso nuevo ocurre lo contrario con la memoria. Con 15.000 documentos sintéticos (`catalog-bench-read`), este catálogo tiene un pico de 176 MiB y asigna 257 MiB, porque carga el manifiesto para compartirlo; el manifiesto único, 258 y 335 MiB. `f8341b0` documentó 99 y 98 MiB en Linux, sin repetir aquí. El tiempo, cerca de un segundo, no mejora respecto al manifiesto único.
+## Memoria retenida (corregido el 28-12-2026)
+
+La memoria no crecía con el uso, pero la primera consulta dejaba retenidos búferes vacíos. Para comprobar el identificador del manifiesto se construía su JSON completo y se volvía a escapar dentro de otro JSON; .NET guarda esos búferes hasta una recolección completa posterior, que un servidor en reposo no hace. Ahora el mismo identificador se calcula por bloques (`WireIdentity`), con bytes idénticos.
+
+Primera consulta de un proceso nuevo, sólo metadatos sintéticos, Windows, recolector de estación de trabajo:
+
+| Memoria privada | 15.000 documentos | 50.000 documentos |
+| --- | --- | --- |
+| Pico | 216 → 82 MiB | 596 → 166 MiB |
+| Retenida después | 181 → 75 MiB | 560 → 139 MiB |
+
+También se corrigió:
+
+- Al compactar el índice o revertirlo, el almacén anterior y sus vectores seguían en memoria hasta cerrar el proceso.
+- La lista de archivos verificados crecía con cada versión sustituida; ahora tiene tope.
+- La copia de una biblioteca que otro proceso sacaba del catálogo no se soltaba.
+
+Resistencia, sin crecimiento: 600 vueltas de lectura, 240 cambios de acceso, 400 búsquedas, 60 publicaciones y 2.400 peticiones HTTP a una instancia aislada. No se midió con embeddings reales ni durante días.
 
 ## Límites que siguen
 
@@ -85,7 +102,7 @@ dotnet build tests/Rag.Library.Catalog.Tests -c Release /p:IncludeBundledOmniIkR
 dotnet artifacts/bin/Rag.Library.Catalog.Tests/Release/net10.0/Rag.IntegrationTests.dll suite artifacts/catalogo-nuevo
 ```
 
-46 controles: 400 cambios al azar comparados con lo releído del disco, identidad de citas en ambos sentidos, revocación entre procesos, cuatro escritores simultáneos, muerte del proceso antes de confirmar y durante la publicación, cancelación, reanudación, respaldo, catálogo ausente o alterado, y migración desde legado con reversión. `seed SALIDA N` y `probe SALIDA` repiten la medición.
+49 controles: 400 cambios al azar comparados con lo releído del disco, identidad de citas en ambos sentidos, revocación entre procesos, cuatro escritores simultáneos, muerte del proceso antes de confirmar y durante la publicación, cancelación, reanudación, respaldo, catálogo ausente o alterado, y migración desde legado con reversión. `seed SALIDA N` y `probe SALIDA` repiten la medición.
 
 Regresión local del 22-12-2026: índice 161, migración 122 y con índice externo 143, publicación durable 75, admisión 55 y de archivos 27, retención 25 y aplicada 52, generaciones 32, 21 y 27, lote 18, MCP 38, referencias portables 21, recuperación portable 34 y de código 29, acceso 23, capacidad 29, memoria 37, fases 27, historia 15, compactación 13, carga masiva 12, F7 23 y 9 de interfaz, Wikipedia 32, XLSX 52, conectores 150, y el recorrido Edge de publicación durable.
 
