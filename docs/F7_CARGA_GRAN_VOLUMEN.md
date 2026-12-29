@@ -20,7 +20,7 @@ Cargar carpetas completas, continuar una carga interrumpida y publicar archivos 
 | .docx | 1 MiB | 64 MiB | sin imágenes, numeración automática ni control de cambios |
 | .xlsx | 1 MiB | 64 MiB | 64 hojas, 64 columnas, 100.000 filas; sin fórmulas ni celdas combinadas |
 
-El tope de 100.000 fragmentos por documento es el que fija los demás. Siguen siendo 50.000 documentos por biblioteca.
+El tope de 100.000 fragmentos por documento es el que fija los demás. El máximo de documentos por biblioteca es de 100.000 desde el [bloque 6](F7_OPERACION_ESCALA.md).
 
 ## Cómo funciona
 

@@ -4,14 +4,14 @@ La búsqueda de una biblioteca indexada ya no necesita todos sus vectores en mem
 
 ## Qué cambia
 
-- **Memoria para vectores.** 256 MiB por defecto para todas las bibliotecas abiertas del proceso. Se cambia con la variable de entorno `RAG_VECTOR_MEMORY_MIB` (de 0 a 65536). Lo que no cabe se lee del disco en cada consulta, con el mismo resultado; el límite solo cambia el tiempo.
+- **Memoria para vectores.** 256 MiB por defecto para todas las bibliotecas abiertas del proceso. Se cambia en **Configuración › Recursos**, o al arrancar con `--vector-memory-mib` o `RAG_VECTOR_MEMORY_MIB` (de 0 a 65536). Lo que no cabe se lee del disco en cada consulta, con el mismo resultado; el límite solo cambia el tiempo.
 - **Palabras frecuentes.** Una consulta con palabras muy comunes tardaba segundos porque se leía el texto de cada coincidencia. Ahora el índice de texto dice qué fragmentos tienen cada palabra y solo se lee el texto de los finalistas.
 - **Total de coincidencias.** Ya no se detiene en 200.000. La búsqueda se marca como limitada solo si hay que examinar más de 200.000 finalistas.
 - **Publicar no detiene las consultas.** Mientras se prepara una publicación, se sigue consultando la anterior.
 
 ## Cómo funciona
 
-**Copia por bloques.** Los vectores int8 se copian, ordenados por documento, a `document-library/vector-blocks/<biblioteca>.sqlite`. Una publicación nueva solo añade los bloques de sus versiones nuevas. Todo sale del índice: si el archivo falta, está dañado o quedó de otra época, se vuelve a crear, y mientras tanto se lee el índice. Por eso no entra en los respaldos ni en la exportación portable, y un binario anterior lo ignora.
+**Copia por bloques.** Los vectores int8 se copian, ordenados por documento, a `document-library/vector-blocks/<biblioteca>.sqlite`. Una publicación nueva solo añade los bloques de sus versiones nuevas. Todo sale del índice: si el archivo falta, está dañado o quedó de otra época, se vuelve a crear, y mientras tanto se lee el índice. También se puede reconstruir desde [Uso y mantenimiento](F7_OPERACION_ESCALA.md). Por eso no entra en los respaldos ni en la exportación portable, y un binario anterior lo ignora.
 
 **Orden.** Cada fragmento publicado tiene una posición fija: identificador de la versión y número de fragmento. Con ella se resuelven los empates. La parte de texto ocupa un byte por fragmento durante la consulta. La parte vectorial recorre los bloques int8 y reordena los mejores con el coseno exacto en float32, como antes.
 
@@ -52,5 +52,4 @@ En cada tamaño, los resultados de todas las variantes tienen la misma huella. L
 
 - **Palabras pegadas a signos.** El índice de texto une algunas palabras a un signo («m²», acentos descompuestos). En consultas con ellas, 14 de 249 dieron otro orden o total de texto. Lo devuelto sigue siendo exacto.
 - **Sin medir:** un millón de fragmentos. El ensayo se detuvo porque llevaba más de media hora creando el corpus y saturaba el disco. Tampoco se midió la calidad con preguntas revisadas por personas ni con vectores reales: lo comprobado es que el orden es el mismo que daba la búsqueda anterior.
-- **Prueba no ejecutada:** la de fases de generaciones necesita 2,8 GiB libres y se omite sola en este equipo.
-- El tope de 50.000 documentos por biblioteca no lo cambia este bloque.
+- El tope de documentos por biblioteca no lo cambia este bloque, sino el [bloque 6](F7_OPERACION_ESCALA.md).

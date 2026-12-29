@@ -28,11 +28,11 @@ La memoria de proyecto es otro tipo de información dentro de la plataforma, con
 - .NET 10, compilación Release sin errores ni advertencias. Ensayo HTTP `mass-upload`: 12 controles, 23 documentos, apertura de cita tras reabrir workspace. Regresión de migración y autorización: 122 controles. Edge `--mass-upload`: 7 controles visuales/funcionales y 2 cotejos del host, con 13 documentos y pérdida simulada de respuesta. Los 9 controles de presentación Node existentes también pasaron.
 - El recorrido histórico Edge con PDF llegó a publicar doce documentos y agotó la espera de la ilustración. Una prueba focalizada posterior llegó hasta reintento sin duplicados pero registró un fallo de publicación al generar vectores (causa no reproducida). Se conservan ambos resultados de ensayo. El candidato final sin instrumentación de diagnóstico pasó íntegramente la prueba focalizada. Se emplearon proveedores sintéticos; no se acredita inferencia real ni una escala superior a lo ya medido.
 
-Los ocho archivos por petición HTTP permanecen como tamaño interno de transferencia. El límite total de 50.000 documentos sigue vigente; el de 1 MiB por archivo terminó con el bloque 3 en las bibliotecas indexadas. Se mantiene la instancia de pruebas activa durante el desarrollo.
+Los ocho archivos por petición HTTP permanecen como tamaño interno de transferencia. El límite total de documentos pasó de 50.000 a 100.000 con el bloque 6; el de 1 MiB por archivo terminó con el bloque 3 en las bibliotecas indexadas. Se mantiene la instancia de pruebas activa durante el desarrollo.
 
 ## Bloque 2 construido y validado localmente
 
-Manifiestos, accesos, audiencias, mantenimiento y listas del trabajo de publicación en filas SQLite, con revisión transaccional, migración reversible por Web y CLI, y listado paginado. Con 5.000 documentos sintéticos, leer el estado pasa de 80 a 0,15 MiB asignados y un cambio de acceso escribe 9 KiB en vez de 14 MiB. Diseño, medición, compatibilidad y límites en [catálogo por filas](F7_CATALOGO_SQLITE.md). El tope de 50.000 documentos sigue vigente.
+Manifiestos, accesos, audiencias, mantenimiento y listas del trabajo de publicación en filas SQLite, con revisión transaccional, migración reversible por Web y CLI, y listado paginado. Con 5.000 documentos sintéticos, leer el estado pasa de 80 a 0,15 MiB asignados y un cambio de acceso escribe 9 KiB en vez de 14 MiB. Diseño, medición, compatibilidad y límites en [catálogo por filas](F7_CATALOGO_SQLITE.md).
 
 ## Bloque 3 construido y validado localmente
 
@@ -45,3 +45,7 @@ La búsqueda usa como máximo la memoria para vectores que se configure (256 MiB
 ## Bloque 5 construido y validado localmente
 
 La memoria del equipo guarda hallazgos, tareas y decisiones con evidencias e historial, en pantalla y por MCP con `consultar-contexto` y `actualizar-contexto`. Un cambio sobre una revisión antigua no se guarda y devuelve la actual. Uso, permisos y límites en [memoria del equipo](F7_MEMORIA_EQUIPO.md). Queda pendiente consultar desde ella el análisis de código.
+
+## Bloque 6 construido y validado localmente
+
+Pantalla de uso y mantenimiento, memoria para vectores configurable, respaldos de hasta 400.000 archivos y bibliotecas de hasta 100.000 documentos, con ensayos de 20.000 y 100.000. Mediciones y límites en [operación y escala](F7_OPERACION_ESCALA.md). Quedan pendientes el adaptador PostgreSQL, que espera a que se defina la paridad contractual, la limpieza de versiones antiguas en índices de más de 32 MiB y los ensayos con un modelo real.

@@ -81,10 +81,10 @@ Resistencia, sin crecimiento: 600 vueltas de lectura, 240 cambios de acceso, 400
 
 ## Límites que siguen
 
-- 50.000 documentos. Retirarlo necesita también el bloque 4. El tope de 1 MiB por archivo lo retiró después el [bloque 3](F7_CARGA_GRAN_VOLUMEN.md).
+- El máximo de documentos pasó de 50.000 a 100.000 con el [bloque 6](F7_OPERACION_ESCALA.md). El tope de 1 MiB por archivo lo retiró después el [bloque 3](F7_CARGA_GRAN_VOLUMEN.md).
 - El manifiesto completo permanece una vez en memoria por biblioteca y proceso; la página de Documentos se obtiene de esa instancia.
 - Cada publicación conserva su comprobante histórico completo, proporcional al número de documentos.
-- El respaldo admite 128 MiB por archivo. Extrapolando 3,2 KiB por documento, el catálogo lo alcanzaría hacia 40.000.
+- El respaldo admitía 128 MiB por archivo, que el catálogo alcanzaría hacia 40.000 documentos. El [bloque 6](F7_OPERACION_ESCALA.md) amplió ese límite.
 
 ## Correcciones incluidas
 

@@ -2,6 +2,8 @@
 
 **Objetivo:** que una biblioteca admita decenas de miles de documentos. El punto de partida del hito era de unos ocho.
 
+**Situación al 29 de diciembre:** el máximo es de 100.000 documentos por biblioteca indexada, con ensayos sintéticos de 20.000 y 100.000 en [operación y escala](F7_OPERACION_ESCALA.md). Lo que sigue en este documento es el historial anterior.
+
 **Validación operativa al 4 de diciembre:** el ciclo de producto quedó comprobado hasta **15.000 documentos sintéticos**, con consulta y cita tras reiniciar. Los 50.000 siguen siendo un tope técnico, no una capacidad operativa acreditada; el intento de 20.000 se canceló por memoria. Los cortes históricos y las métricas se detallan abajo. No se migró la biblioteca del usuario.
 
 ## Por qué el límite actual no es un número que se pueda subir

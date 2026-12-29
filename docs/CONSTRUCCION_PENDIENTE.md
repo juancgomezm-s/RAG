@@ -43,6 +43,8 @@ implementar todo ABL ni convierte omisiones de un subconjunto en defectos.
 
 **Bloque 5, memoria del equipo:** construida y validada localmente en pantalla y por MCP. Queda pendiente consultar desde ella el análisis de código. [Detalle y límites](F7_MEMORIA_EQUIPO.md).
 
+**Bloque 6, operación y escala:** construido y validado localmente con datos sintéticos, hasta 100.000 documentos. Quedan pendientes PostgreSQL, la limpieza de versiones antiguas en índices de más de 32 MiB y los ensayos con un modelo real. [Detalle y límites](F7_OPERACION_ESCALA.md).
+
 Contraste actualizado de F2: [FIELD LIKE escalar y frontera de aceptación](F2_LIKE_ESCALARES.md).
 
 Caso público posterior medido: [ProDataSet de pedidos](F2_PRODATASET_PUBLICO.md).
