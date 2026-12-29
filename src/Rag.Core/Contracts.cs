@@ -210,6 +210,8 @@ public sealed class WorkspaceState
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<string, DocumentLibraryState>? DocumentLibraries { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DocumentCatalogReference? DocumentCatalog { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<string, RegisteredCodeSource>? RegisteredCodeSources { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<string, RepositorySourceState>? RepositorySources { get; set; }

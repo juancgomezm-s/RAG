@@ -87,7 +87,7 @@ public sealed partial class WorkspaceStore
     // Atomic checksummed snapshot for admission while the per-generation gate is held.
     // Does not nest the workspace lock (some callers already hold it); never used for writes.
     internal WorkspaceState ReadAdmissionSnapshot() => Load(shareReplacement: true);
-    private WorkspaceState Load(bool shareReplacement = false)
+    private WorkspaceState Load(bool shareReplacement = false, bool hydrateCatalog = true)
     {
         if (!File.Exists(StatePath))
         {
@@ -134,7 +134,20 @@ public sealed partial class WorkspaceStore
                 ?? throw new InvalidDataException("El documento JSON está vacío.");
             Phase("load.deserialize.end");
             Phase("load.validation.begin");
-            Validate(state);
+            if (state.DocumentCatalog is { } reference)
+            {
+                Wire.Require(state.DocumentLibraries is null && reference.Revision == state.Revision,
+                    "El catálogo publicado no coincide con la revisión del estado.");
+                if (hydrateCatalog) state.DocumentLibraries = DocumentCatalogStore.Read(DirectoryPath, reference, recover: !_readOnly && !shareReplacement);
+            }
+            if (hydrateCatalog || state.DocumentCatalog is null) Validate(state);
+            else
+            {
+                var catalog = state.DocumentCatalog;
+                state.DocumentCatalog = null;
+                try { Validate(state); }
+                finally { state.DocumentCatalog = catalog; }
+            }
             Phase("load.validation.end");
             PortableCodeRecovery.Hydrate(DirectoryPath, state);
             return state;
@@ -142,7 +155,26 @@ public sealed partial class WorkspaceStore
         catch (JsonException ex) { throw new InvalidDataException("Estado JSON inválido; se conserva el archivo para revisión.", ex); }
     }
 
-    private void Save(WorkspaceState state)
+    private void Save(WorkspaceState state, CancellationToken cancellation = default, bool createCatalog = false)
+    {
+        var libraries = state.DocumentLibraries;
+        if (state.DocumentCatalog is { } prior)
+        {
+            Wire.Require(libraries is not null, "No se puede guardar un catálogo sin cargarlo.");
+            state.DocumentCatalog = DocumentCatalogStore.Stage(DirectoryPath, prior, state.Revision, libraries, cancellation, createCatalog);
+            if (createCatalog)
+            {
+                var recovered = DocumentCatalogStore.Read(DirectoryPath, state.DocumentCatalog);
+                ValidateDocumentLibraries(recovered);
+                DocumentCatalogStore.VerifyRoundTrip(recovered,state.DocumentCatalog,cancellation);
+            }
+            state.DocumentLibraries = null;
+        }
+        try { SaveEnvelope(state, cancellation); }
+        finally { state.DocumentLibraries = libraries; }
+    }
+
+    private void SaveEnvelope(WorkspaceState state, CancellationToken cancellation)
     {
         Phase("save.payload.begin");
         using var payload = new StatePayload();
@@ -162,6 +194,7 @@ public sealed partial class WorkspaceStore
             Phase("save.envelope.end");
             var before = WorkspaceWriteObservation.Inspect(StatePath, false);
             BeforeStateReplace?.Invoke(temporary);
+            cancellation.ThrowIfCancellationRequested();
             Phase("save.replace.begin");
             try { File.Move(temporary, StatePath, overwrite: true); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -182,6 +215,8 @@ public sealed partial class WorkspaceStore
     public static void Validate(WorkspaceState state)
     {
         CodeBuildJobValidation.Validate(state.CodeBuildJobs);
+        Wire.Require(state.DocumentCatalog is null || state.DocumentLibraries is not null
+            && state.DocumentCatalog.Revision <= state.Revision, "El catálogo requiere hidratación y revisión válida.");
         ValidateDocumentLibraries(state.DocumentLibraries);
         if (state.RegisteredRepositorySources is not null)
         {

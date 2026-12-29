@@ -504,10 +504,10 @@ public static class LocalWorkspaceBackup
         {
             using var input = OpenRegularRead(root, "workspace.json");
             var bytes = ReadBounded(input, checked((int)MaxFileBytes), cancellationToken, "WorkspaceStateInvalid");
-            ValidateWorkspaceBytes(bytes);
+            ValidateWorkspaceBytes(bytes, reference => DocumentCatalogStore.Read(root, reference));
         }
         catch (LocalWorkspaceBackupException) { throw; }
-        catch (Exception ex) when (ex is JsonException or InvalidOperationException or ArgumentException or FormatException)
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or ArgumentException or FormatException or Microsoft.Data.Sqlite.SqliteException)
         {
             throw new LocalWorkspaceBackupException("WorkspaceStateInvalid", "workspace.json no superó la validación sin mutaciones.", "workspace.json", innerException: ex);
         }
@@ -528,20 +528,48 @@ public static class LocalWorkspaceBackup
         cancellationToken.ThrowIfCancellationRequested();
         using var input = entries.First(x => x.Key.Equals("files/" + item.RelativePath, StringComparison.OrdinalIgnoreCase)).Value.Open();
         var bytes = ReadBounded(input, (int)Math.Min(MaxFileBytes, int.MaxValue), cancellationToken, "WorkspaceStateInvalid");
-        ValidateWorkspaceBytes(bytes);
+        ValidateWorkspaceBytes(bytes, reference =>
+        {
+            var relative = DocumentCatalogStore.RelativePath(reference);
+            var catalog = entries.FirstOrDefault(x => x.Key.Equals("files/" + relative, StringComparison.OrdinalIgnoreCase)).Value;
+            if (catalog is null || catalog.Length > MaxFileBytes)
+                throw Fail("WorkspaceStateInvalid", "Falta el catálogo SQLite de la revisión publicada o excede el límite de respaldo.", relative);
+            var temp = Path.Combine(Path.GetTempPath(), "rag-catalog-verify-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var path = Path.Combine(temp, relative);
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                using (var source = catalog.Open())
+                using (var target = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    var buffer = new byte[65536]; long copied = 0; int n;
+                    while ((n = source.Read(buffer, 0, buffer.Length)) > 0)
+                    { cancellationToken.ThrowIfCancellationRequested(); copied += n; if (copied > MaxFileBytes) throw Fail("FileSizeLimit", "Catálogo superior al límite.", relative); target.Write(buffer,0,n); }
+                    if (copied != catalog.Length) throw Fail("WorkspaceStateInvalid", "Catálogo incompleto.", relative);
+                }
+                return DocumentCatalogStore.Read(temp, reference);
+            }
+            finally { if (Directory.Exists(temp)) Directory.Delete(temp, recursive: true); }
+        });
     }
 
-    private static void ValidateWorkspaceBytes(byte[] bytes)
+    private static void ValidateWorkspaceBytes(byte[] bytes, Func<DocumentCatalogReference,Dictionary<string,DocumentLibraryState>> readCatalog)
     {
         try
         {
             var envelope = Wire.Decode<WorkspaceEnvelope>(Encoding.UTF8.GetString(bytes));
             if (envelope.FormatVersion != 1 || !FixedEquals(Wire.Hash(envelope.Payload), envelope.Sha256))
                 throw Fail("WorkspaceStateInvalid", "La envoltura/checksum de workspace.json no es válida.", "workspace.json");
-            WorkspaceStore.Validate(Wire.Decode<WorkspaceState>(envelope.Payload));
+            var state = Wire.Decode<WorkspaceState>(envelope.Payload);
+            if (state.DocumentCatalog is { } reference)
+            {
+                Wire.Require(state.DocumentLibraries is null && reference.Revision == state.Revision, "Referencia del catálogo incompatible.");
+                state.DocumentLibraries = readCatalog(reference);
+            }
+            WorkspaceStore.Validate(state);
         }
         catch (LocalWorkspaceBackupException) { throw; }
-        catch (Exception ex) when (ex is JsonException or InvalidOperationException or ArgumentException or FormatException)
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or ArgumentException or FormatException or Microsoft.Data.Sqlite.SqliteException)
         { throw new LocalWorkspaceBackupException("WorkspaceStateInvalid", "workspace.json no superó la validación.", "workspace.json", innerException: ex); }
     }
 

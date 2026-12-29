@@ -1,0 +1,99 @@
+{
+  "sdk": "10.0.403",
+  "os": "Linux",
+  "method": "three fresh processes for each format; 15k synthetic manifest only, page size 100 offset 500",
+  "before": [
+    {
+      "total": 15000,
+      "all": 15000,
+      "count": 100,
+      "first": "4cee6cd96964db2b8f978fcfd7f2047caee328b21ebc5654c15e9a2931b54ae3",
+      "last": "e3bf004f5c27038c296e59b5b75d6416404ac86423389c0265811ba262697c98",
+      "elapsedMs": 1554.2104,
+      "allocatedBytes": 349576192,
+      "peakWorkingSetBytes": 288546816,
+      "workspaceBytes": 18723694,
+      "syntheticManifestOnly": true
+    },
+    {
+      "total": 15000,
+      "all": 15000,
+      "count": 100,
+      "first": "4cee6cd96964db2b8f978fcfd7f2047caee328b21ebc5654c15e9a2931b54ae3",
+      "last": "e3bf004f5c27038c296e59b5b75d6416404ac86423389c0265811ba262697c98",
+      "elapsedMs": 1633.3557,
+      "allocatedBytes": 350222160,
+      "peakWorkingSetBytes": 287707136,
+      "workspaceBytes": 18723694,
+      "syntheticManifestOnly": true
+    },
+    {
+      "total": 15000,
+      "all": 15000,
+      "count": 100,
+      "first": "4cee6cd96964db2b8f978fcfd7f2047caee328b21ebc5654c15e9a2931b54ae3",
+      "last": "e3bf004f5c27038c296e59b5b75d6416404ac86423389c0265811ba262697c98",
+      "elapsedMs": 1323.2377,
+      "allocatedBytes": 350426168,
+      "peakWorkingSetBytes": 287551488,
+      "workspaceBytes": 18723694,
+      "syntheticManifestOnly": true
+    }
+  ],
+  "after": [
+    {
+      "total": 15000,
+      "all": 15000,
+      "count": 100,
+      "first": "4cee6cd96964db2b8f978fcfd7f2047caee328b21ebc5654c15e9a2931b54ae3",
+      "last": "e3bf004f5c27038c296e59b5b75d6416404ac86423389c0265811ba262697c98",
+      "elapsedMs": 920.9564,
+      "allocatedBytes": 102182944,
+      "peakWorkingSetBytes": 103899136,
+      "workspaceBytes": 3023,
+      "syntheticManifestOnly": true
+    },
+    {
+      "total": 15000,
+      "all": 15000,
+      "count": 100,
+      "first": "4cee6cd96964db2b8f978fcfd7f2047caee328b21ebc5654c15e9a2931b54ae3",
+      "last": "e3bf004f5c27038c296e59b5b75d6416404ac86423389c0265811ba262697c98",
+      "elapsedMs": 913.1721,
+      "allocatedBytes": 102886560,
+      "peakWorkingSetBytes": 103989248,
+      "workspaceBytes": 3023,
+      "syntheticManifestOnly": true
+    },
+    {
+      "total": 15000,
+      "all": 15000,
+      "count": 100,
+      "first": "4cee6cd96964db2b8f978fcfd7f2047caee328b21ebc5654c15e9a2931b54ae3",
+      "last": "e3bf004f5c27038c296e59b5b75d6416404ac86423389c0265811ba262697c98",
+      "elapsedMs": 1059.6392,
+      "allocatedBytes": 103166264,
+      "peakWorkingSetBytes": 104058880,
+      "workspaceBytes": 3023,
+      "syntheticManifestOnly": true
+    }
+  ],
+  "medianBefore": {
+    "peakWorkingSetBytes": 287707136,
+    "allocatedBytes": 350222160,
+    "elapsedMs": 1554.2104,
+    "workspaceBytes": 18723694
+  },
+  "medianAfter": {
+    "peakWorkingSetBytes": 103989248,
+    "allocatedBytes": 102886560,
+    "elapsedMs": 920.9564,
+    "workspaceBytes": 3023
+  },
+  "checks": {
+    "catalogFunctional": 21,
+    "catalogHTTP": 14,
+    "legacyHTTP": 12,
+    "migrationRegression": 51
+  }
+}

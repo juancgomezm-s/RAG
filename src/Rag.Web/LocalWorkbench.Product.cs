@@ -157,13 +157,8 @@ internal sealed partial class LocalWorkbench
         };
         if (!ProductManageable)
             return new { manageable = false, limits, notice = "Esta instalación no administra una carpeta de documentos." };
-        var maintenance = _workspace.DocumentMaintenance(_library!, _librarySource);
-        var admin = _workspace.GetDocumentLibraryAdministration(_library!);
-        // F7-H6: an indexed library can list tens of thousands of documents, so the screen pages and filters them.
-        var matching = (admin?.Documents ?? []).Where(d => string.IsNullOrWhiteSpace(filter)
-                || d.Document.Path.Contains(filter.Trim(), StringComparison.OrdinalIgnoreCase))
-            .OrderBy(d => d.Document.Path, StringComparer.Ordinal).ToList();
-        var published = admin is null ? null : matching.Skip(offset).Take(limit).Select(d => new
+        var admin = _workspace.ListDocumentLibraryAdministrationPage(_library!,offset,limit,filter);
+        var published = admin?.Documents.Select(d => new
         {
             resourceId = d.Document.ResourceId, path = d.Document.Path, bytes = d.Document.Bytes,
             visible = d.Allowed, hiddenReason = d.Allowed ? null : d.Exclusion == "Revoked" ? "Oculto a los lectores" : "Fuera de la audiencia"
@@ -176,10 +171,10 @@ internal sealed partial class LocalWorkbench
         return new
         {
             manageable = true, limits,
-            registered = maintenance.Maintenance is not null,
-            active = maintenance.Maintenance?.Active ?? true,
+            registered = admin?.Maintained ?? false,
+            active = admin?.Active ?? true,
             published = published ?? [],
-            page = new { offset, limit, total = matching.Count, all = admin?.Documents.Count ?? 0, filter },
+            page = new { offset, limit, total = admin?.Total ?? 0, all = admin?.All ?? 0, filter },
             publishing = PublishJobView(),
             folderFiles = inFolder.Count,
             remaining = Math.Max(0, LibraryCapacity - inFolder.Count),

@@ -18,6 +18,11 @@ public static partial class Program
             args.Allow("state", "library", "structured-pdf");
             return workspace.PreviewLibraryRefresh(args.Required("library"), cancellation, args.Boolean("structured-pdf", false));
         }
+        if (command == "documents library migrate-catalog")
+        {
+            args.Allow("state");
+            return workspace.MigrateDocumentCatalog(cancellation);
+        }
         var library = args.Required("library");
         switch (command)
         {
@@ -30,6 +35,9 @@ public static partial class Program
             case "documents library migrate-index":
                 args.Allow("state", "library");
                 return workspace.MigrateDocumentLibraryToIndex(library, cancellation);
+            case "documents library page":
+                args.Allow("state", "library", "offset", "limit");
+                return workspace.ListDocumentLibraryPage(library,args.Integer("offset",0),args.Integer("limit",50));
             case "documents library list":
                 args.Allow("state", "library");
                 return workspace.DocumentLibraryDocuments(library);

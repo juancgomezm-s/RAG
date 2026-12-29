@@ -2,6 +2,37 @@ namespace Rag.Core;
 
 public sealed partial class Workspace
 {
+    public DocumentCatalogMigration MigrateDocumentCatalog(CancellationToken cancellation = default) => _store.MigrateDocumentCatalog(cancellation);
+
+    public DocumentLibraryPage ListDocumentLibraryPage(string libraryId, int offset, int limit)
+    {
+        Wire.Require(ValidLibraryId(libraryId) && offset >= 0 && limit is >= 1 and <= 200, "Página de catálogo inválida.");
+        return _store.ReadDocumentCatalogPage<DocumentLibraryPage>(state =>
+        {
+            var library = RequireLibrary(state, libraryId);
+            var visible = VisibleLibraryDocuments(library);
+            return new(libraryId,library.Published?.Manifest.Id,library.AccessRevision,visible.Count(),offset,limit,
+                visible.Skip(offset).Take(limit).Select(x => x.Document).ToList());
+        }, (root,reference) => DocumentCatalogStore.Page(root,reference,libraryId,offset,limit,recover: !_store.IsReadOnly));
+    }
+
+    public DocumentLibraryAdministrationPage? ListDocumentLibraryAdministrationPage(string libraryId,int offset,int limit,string? filter = null)
+    {
+        Wire.Require(ValidLibraryId(libraryId) && offset >= 0 && limit is >= 1 and <= 1000 && (filter?.Length ?? 0) <= 240, "Página administrativa inválida.");
+        return _store.ReadDocumentCatalogPage<DocumentLibraryAdministrationPage?>(state=>
+        {
+            var library=state.DocumentLibraries?.GetValueOrDefault(libraryId); if(library is null) return null;
+            var docs=library.Published?.Manifest.Documents ?? [];
+            var matching=docs.Where(d=>string.IsNullOrWhiteSpace(filter) || d.Path.Contains(filter.Trim(),StringComparison.OrdinalIgnoreCase)).OrderBy(d=>d.Path,StringComparer.Ordinal).ToList();
+            var denied=library.Revoked.ToHashSet(StringComparer.Ordinal);
+            return new(library.Maintenance is not null,library.Maintenance?.Active ?? true,docs.Count,matching.Count,matching.Skip(offset).Take(limit).Select(document=>
+            {
+                var exclusion=LibraryReadExclusion(library,document) ?? (denied.Contains(document.ResourceId) ? "Revoked" : null);
+                return new LibraryAccessDocument(document,exclusion is null,exclusion){Audiences=library.ReadAudiences?.GetValueOrDefault(document.ResourceId) ?? []};
+            }).ToList());
+        }, (root,reference)=>DocumentCatalogStore.AdministrationPage(root,reference,libraryId,offset,limit,filter,recover: !_store.IsReadOnly));
+    }
+
     public List<LibraryDocument> DocumentLibraryDocuments(string libraryId) => _store.Read(state =>
     {
         var library = RequireLibrary(state, libraryId);
