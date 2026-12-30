@@ -16,6 +16,10 @@ public sealed record DocumentCorpusSpec(string Key, List<string> Units, int MaxF
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? XlsxExtractor { get; init; }
 
+    /// <summary>How plain text is cut; null keeps the cut by size of the documents published before.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TextSegmenter { get; init; }
+
     /// <summary>Set only when the plan covers one part of a document stored in several versions.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DocumentCorpusPart? Part { get; init; }

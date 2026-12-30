@@ -83,14 +83,16 @@ de la ventana, no elige arbitrariamente el primero. No usa un umbral de coseno,
 un nombre de producto o una expresión regular sobre la pregunta. Si no hay ese
 soporte, mantiene los candidatos semánticos; tampoco restringe consultas de varios
 términos. TopK/ventanas siguen siendo límites, no cobertura de toda la biblioteca.
-Los modos avanzados no activan la preferencia. Tampoco la activa la selección de
-contexto para síntesis/selección generada: conserva los candidatos autorizados con
-los mismos límites anteriores. Las citas de una respuesta sólo proceden de la
-selección literal y las revisiones vigentes, nunca de una coincidencia nominal.
+La búsqueda avanzada no activa la preferencia. Una respuesta redactada lee hasta
+seis pasajes dentro del mismo límite de texto y, desde el 29-12-2026, sin los que
+hablan de otra cosa cuando alguno nombra lo preguntado (`InformativeRanking.Focus`):
+con pasajes de otros productos delante, el modelo los mezclaba en la respuesta. Si
+ningún pasaje lo nombra, conserva todos los candidatos autorizados. Las citas de una
+respuesta sólo proceden de la selección literal y las revisiones vigentes, nunca de
+una coincidencia nominal. El orden y el enfoque se prueban en `Rag.Query.Quality.Tests`.
 La preferencia no demuestra suficiencia de una respuesta. Si el modelo se abstiene
 o falla, la recuperación de respaldo puede usarla al presentar pasajes, sin fingir
-generación. Esto conserva contexto que el modelo real necesita y evita convertir
-un filtro de presentación en un límite de inferencia.
+generación.
 
 Las vistas previas son extractos literales separados del texto fuente y pueden
 centrarse en un párrafo, encabezado Markdown o rótulo nominal explícito. Se marcan

@@ -37,7 +37,7 @@ public sealed partial class Workspace
         List<DocumentAnswerClaim>? claims = synthesizes ? [] : null;
         if (prepared.Citations.Count > 0)
         {
-            var (choice, observed) = await generator.SelectAsync(prepared, context.Search.Query, contextLimited, cancellation).ConfigureAwait(false);
+            var (choice, observed) = await generator.SelectAsync(prepared, DocumentGeneration.AskedQuestion(context.Search), contextLimited, cancellation).ConfigureAwait(false);
             generation = observed;
             claims = choice.Claims;
             narrative = choice.Narrative;
@@ -54,7 +54,7 @@ public sealed partial class Workspace
         }
         cancellation.ThrowIfCancellationRequested();
         var answer = citations.Count == 0 ? "La evidencia disponible es insuficiente para responder."
-            : claims is not null ? narrative ?? generator.PresentClaims(context.Search.Query, claims)
+            : claims is not null ? narrative ?? generator.PresentClaims(DocumentGeneration.AskedQuestion(context.Search), claims)
             : string.Join("\n\n", citations.Select(c => $"[{c.Fragment.CitationId}] {c.Fragment.Segment.Text}"));
         return new(synthesizes ? generator.UsesMultiEvidence ? "document-synthesis-answer/2" : "document-synthesis-answer/1" : "document-extractive-answer/2", context.Search.Query,
             context.Search.IndexSha256, context.RequestSha256, status, reason, contextLimited, answer, generation, citations)

@@ -438,7 +438,8 @@ public sealed partial class Workspace
         }
         try
         {
-            if (IsIndexedLibrary(library)) DocumentLargeExtraction.Inspect(part, name, cancellation);
+            if (IsIndexedLibrary(library)) DocumentLargeExtraction.Inspect(part, name, cancellation,
+                DocumentTextExtraction.SegmenterFor(name, new FileInfo(part).Length));
             else ValidateUploadFile("inbox", new(name, "es", File.ReadAllBytes(part)), allowPdf: false, cancellation);
             return null;
         }

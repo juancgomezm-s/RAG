@@ -157,6 +157,7 @@ public sealed partial class Workspace
         Wire.Require(spec is not null && Enum.IsDefined(spec.Mode), "Modo de recuperación híbrida inválido.");
         Wire.Require(spec.PreferredLexicalTerm is null || DocumentQuerySupport.SingleContentTerm(spec.Query) is { } term
             && term.Equals(spec.PreferredLexicalTerm,StringComparison.OrdinalIgnoreCase), "Preferencia de soporte ajena a la pregunta.");
+        Wire.Require(spec.TermRanking is null or InformativeRanking.Version && (!spec.FocusTerms || spec.TermRanking is not null), "Orden de palabras no admitido.");
         Wire.Require(spec.LexicalWindow is >= 1 and <= 50 && spec.VectorWindow is >= 1 and <= 50
             && double.IsFinite(spec.MinCosine) && spec.MinCosine is >= -1 and <= 1, "Ventana o umbral de similitud fuera de rango.");
     }
@@ -205,6 +206,29 @@ public sealed partial class Workspace
         .ThenBy(h => h.UnitPath, StringComparer.Ordinal).ThenBy(h => h.Segment.Number)
         .Select((h, i) => new DocumentHybridSignalHit(i + 1, h.Segment.Id, h.MatchedTerms.Count, h.MatchedTerms)).ToList();
 
+    /// <summary>The same order as the library index, for the corpora that are still searched in memory.</summary>
+    private static (List<DocumentHybridSignalHit> Hits, List<DocumentTermWeight> Weights, List<string> Names) HybridInformative(
+        HybridInput input, List<string> terms, int window, CancellationToken cancellation)
+    {
+        var query = new InformativeQuery(terms);
+        var found = new List<(HybridSegment Item, List<string> Matched)>();
+        foreach (var item in input.Segments.Values)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var matched = query.Matched(DocumentLexicalSearch.Terms(item.Segment.Text).ToHashSet(StringComparer.OrdinalIgnoreCase));
+            if (matched.Any(query.Ranking.Contains)) found.Add((item, matched));
+        }
+        var weights = query.Ranking.Select(term => (Term: term, Passages: found.Count(x => x.Matched.Contains(term))))
+            .Select(x => (x.Term, x.Passages, Weight: InformativeRanking.Weight(x.Passages, input.Segments.Count))).ToList();
+        var weightOf = weights.ToDictionary(x => x.Term, x => x.Weight, StringComparer.Ordinal);
+        var ordered = found.Select(x => (x.Item, x.Matched, Score: x.Matched.Sum(t => weightOf.GetValueOrDefault(t)))).OrderByDescending(x => x.Score)
+            .ThenBy(x => x.Item.SourceId, StringComparer.Ordinal).ThenBy(x => x.Item.UnitPath, StringComparer.Ordinal).ThenBy(x => x.Item.Segment.Number).ToList();
+        var summary = weights.Select(x => new DocumentTermWeight(x.Term, x.Passages, (double)x.Weight / InformativeRanking.Scale)).ToList();
+        return (ordered.Select((x, i) => new DocumentHybridSignalHit(i + 1, x.Item.Segment.Id, (double)x.Score / InformativeRanking.Scale, x.Matched)).ToList(),
+            summary, InformativeRanking.Names(summary, input.Segments.Count,
+                ordered.Take(window).Select(x => (x.Matched, query.Named(x.Item.Segment.Text, x.Matched))).ToList()));
+    }
+
     private static List<DocumentHybridSignalHit> HybridVector(HybridInput input, DocumentHybridSearchSpec spec, CancellationToken cancellation)
     {
         var query = UnitVector(spec.QueryVector!);
@@ -229,12 +253,18 @@ public sealed partial class Workspace
         CancellationToken cancellation)
     {
         var terms = DocumentLexicalSearch.Terms(spec.Query);
-        List<DocumentHybridSignalHit> lexical = spec.Mode == DocumentHybridMode.Vector ? [] : HybridLexical(state, input, terms, spec.Match, cancellation);
+        List<DocumentTermWeight>? weights = null;
+        List<string> names = [];
+        List<DocumentHybridSignalHit> lexical;
+        if (spec.TermRanking is not null && spec.Match == "any" && spec.Mode != DocumentHybridMode.Vector)
+            (lexical, weights, names) = HybridInformative(input, terms, spec.LexicalWindow, cancellation);
+        else lexical = spec.Mode == DocumentHybridMode.Vector ? [] : HybridLexical(state, input, terms, spec.Match, cancellation);
         List<DocumentHybridSignalHit> vector = spec.Mode == DocumentHybridMode.Lexical ? [] : HybridVector(input, spec, cancellation);
         var lexicalWindow = lexical.Take(spec.LexicalWindow).ToList();
         var vectorWindow = vector.Take(spec.VectorWindow).ToList();
         var lexicalRanks = lexicalWindow.ToDictionary(h => h.SegmentId, h => h.Rank, StringComparer.Ordinal);
         var vectorRanks = vectorWindow.ToDictionary(h => h.SegmentId, h => h.Rank, StringComparer.Ordinal);
+        var covering = InformativeRanking.Covering(weights, lexicalWindow);
         var total = lexical.Select(h => h.SegmentId).Union(vector.Select(h => h.SegmentId), StringComparer.Ordinal).Count();
         var ranked = lexicalRanks.Keys.Union(vectorRanks.Keys, StringComparer.Ordinal).Select(id =>
         {
@@ -242,13 +272,16 @@ public sealed partial class Workspace
             int? vectorRank = vectorRanks.TryGetValue(id, out var v) ? v : null;
             return (Item: input.Segments[id], LexicalRank: lexicalRank, VectorRank: vectorRank,
                 Score: RankContribution(lexicalRank) + RankContribution(vectorRank));
-        }).OrderByDescending(x => x.Score).ThenBy(x => x.Item.SourceId, StringComparer.Ordinal)
+        }).OrderByDescending(x => covering.Contains(x.Item.Segment.Id)).ThenByDescending(x => x.Score).ThenBy(x => x.Item.SourceId, StringComparer.Ordinal)
             .ThenBy(x => x.Item.UnitPath, StringComparer.Ordinal).ThenBy(x => x.Item.Segment.Number).ToList();
         if (spec.PreferredLexicalTerm is { } preferred)
         {
             var ids=lexicalWindow.Where(h=>h.MatchedTerms.Contains(preferred,StringComparer.OrdinalIgnoreCase)).Select(h=>h.SegmentId).ToHashSet(StringComparer.Ordinal);
             if(ids.Count>0)ranked=ranked.Where(x=>ids.Contains(x.Item.Segment.Id)).ToList();
         }
+        if (!spec.FocusTerms) names = [];
+        if (spec.FocusTerms && InformativeRanking.Focus(names, covering, lexicalWindow) is { } focus)
+            ranked = ranked.Where(x => focus.Contains(x.Item.Segment.Id)).ToList();
         var hits = ranked.Take(spec.TopK).Select((x, i) => new DocumentHybridHit(i + 1, x.Item.CorpusResultId,
             x.Item.ResourceId, x.Item.UnitPath, x.Item.Segment, state.Evidence[x.Item.Segment.EvidenceId],
             x.LexicalRank, x.VectorRank, spec.Mode == DocumentHybridMode.Hybrid ? x.Score : null)).ToList();
@@ -257,6 +290,7 @@ public sealed partial class Workspace
             spec.Mode, spec.Match, terms, spec.LexicalWindow, spec.VectorWindow, spec.TopK, spec.MinCosine,
             lexical.Count, vector.Count, spec.Mode == DocumentHybridMode.Lexical ? 0 : input.Segments.Count - vector.Count,
             lexicalWindow, vectorWindow, total, ranked.Count, hits, total == 0 || input.Corpora.Any(c => !c.Complete)
-                || lexical.Count > lexicalWindow.Count || vector.Count > vectorWindow.Count || ranked.Count > hits.Count);
+                || lexical.Count > lexicalWindow.Count || vector.Count > vectorWindow.Count || ranked.Count > hits.Count)
+            { TermWeights = weights, Names = names.Count == 0 ? null : names };
     }
 }

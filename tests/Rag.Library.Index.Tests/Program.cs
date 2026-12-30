@@ -186,7 +186,7 @@ string LibraryText(int d, string extra = "")
 void WriteInitialLibrary(string folder)
 {
     Directory.CreateDirectory(folder);
-    for (var d = 0; d < 6; d++) File.WriteAllText(Path.Combine(folder, $"doc-{d:00}.md"), LibraryText(d));
+    for (var d = 0; d < 6; d++) File.WriteAllText(Path.Combine(folder, $"doc-{d:00}.txt"), LibraryText(d));
     File.WriteAllText(Path.Combine(folder, "tabla.csv"), "producto,cantidad,almacén\n" + string.Join("\n",
         Enumerable.Range(0, 20).Select(i => $"artículo{i},{i * 3},inventario sur")) + "\n");
     File.WriteAllText(Path.Combine(folder, "nota.txt"), "Nota de garantía y devolución del producto. marcador99 conciliación mensual.\n");
@@ -258,15 +258,15 @@ Rejects(() => indexedLibrary.ResolveDocumentLibraryCitation(LibraryId, Wire.Id("
 // Revocación: se excluye antes de contar, igual que en la legada, y sus citas dejan de resolverse.
 var doc2Evidence = (await indexedLibrary.SearchDocumentLibraryAsync(LibraryId, Spec("marcador2", DocumentHybridMode.Lexical), embeddings))
     .Context!.Search.Hits.Single().Citation.Id;
-legacyLibrary.SetDocumentLibraryAccess(LibraryId, "doc-02.md", false);
-indexedLibrary.SetDocumentLibraryAccess(LibraryId, "doc-02.md", false);
+legacyLibrary.SetDocumentLibraryAccess(LibraryId, "doc-02.txt", false);
+indexedLibrary.SetDocumentLibraryAccess(LibraryId, "doc-02.txt", false);
 await CompareAll(legacyLibrary, indexedLibrary, "revoked");
 var afterRevocation = await indexedLibrary.SearchDocumentLibraryAsync(LibraryId, Spec("marcador2 documento", DocumentHybridMode.Hybrid), embeddings);
-Check("revoked-hidden", afterRevocation.Context!.Search.Hits.All(h => h.UnitPath != "doc-02.md"));
+Check("revoked-hidden", afterRevocation.Context!.Search.Hits.All(h => h.UnitPath != "doc-02.txt"));
 Rejects(() => indexedLibrary.ResolveDocumentLibraryCitation(LibraryId, doc2Evidence), "Cita ajena", "revoked-citation-rejected");
-legacyLibrary.SetDocumentLibraryAccess(LibraryId, "doc-02.md", true);
-indexedLibrary.SetDocumentLibraryAccess(LibraryId, "doc-02.md", true);
-Check("restored-citation", indexedLibrary.ResolveDocumentLibraryCitation(LibraryId, doc2Evidence).Document.Path == "doc-02.md");
+legacyLibrary.SetDocumentLibraryAccess(LibraryId, "doc-02.txt", true);
+indexedLibrary.SetDocumentLibraryAccess(LibraryId, "doc-02.txt", true);
+Check("restored-citation", indexedLibrary.ResolveDocumentLibraryCitation(LibraryId, doc2Evidence).Document.Path == "doc-02.txt");
 
 // Sincronizar sin cambios no vuelve a extraer ni a pedir vectores.
 var embeddedBefore = embeddings.DocumentTexts;
@@ -274,11 +274,11 @@ var unchanged = await indexedLibrary.SyncDocumentLibraryAsync(LibraryId, source,
 Check("indexed-unchanged", unchanged.Outcome == LibrarySyncOutcome.Unchanged && embeddings.DocumentTexts == embeddedBefore);
 
 // Crecimiento: 30 documentos y una edición. La legada no admite más de ocho; la indexada publica y poda la versión anterior.
-var oldVersion = indexedLibrary.DocumentLibraryDocuments(LibraryId).Single(d => d.Path == "doc-00.md").VersionId;
+var oldVersion = indexedLibrary.DocumentLibraryDocuments(LibraryId).Single(d => d.Path == "doc-00.txt").VersionId;
 var oldEvidence = (await indexedLibrary.SearchDocumentLibraryAsync(LibraryId, Spec("marcador0", DocumentHybridMode.Lexical), embeddings))
     .Context!.Search.Hits.Single().Citation.Id;
-File.WriteAllText(Path.Combine(source, "doc-00.md"), LibraryText(0, "edición posterior con palabra nuevaclave"));
-for (var d = 6; d < 28; d++) File.WriteAllText(Path.Combine(source, $"doc-{d:00}.md"), LibraryText(d));
+File.WriteAllText(Path.Combine(source, "doc-00.txt"), LibraryText(0, "edición posterior con palabra nuevaclave"));
+for (var d = 6; d < 28; d++) File.WriteAllText(Path.Combine(source, $"doc-{d:00}.txt"), LibraryText(d));
 var legacyGrowth = await legacyLibrary.SyncDocumentLibraryAsync(LibraryId, source, embeddings);
 Check("legacy-rejects-growth", legacyGrowth.Outcome == LibrarySyncOutcome.Blocked, legacyGrowth.Library.Blocked ?? "");
 embeddedBefore = embeddings.DocumentTexts;
@@ -288,8 +288,8 @@ Check("indexed-growth-embeds-only-new", embeddings.DocumentTexts > embeddedBefor
     && embeddings.DocumentTexts - embeddedBefore < 23 * 8, $"{embeddings.DocumentTexts - embeddedBefore} textos nuevos");
 var edited = await indexedLibrary.SearchDocumentLibraryAsync(LibraryId, Spec("nuevaclave", DocumentHybridMode.Lexical), embeddings);
 var added = await indexedLibrary.SearchDocumentLibraryAsync(LibraryId, Spec("marcador25", DocumentHybridMode.Lexical), embeddings);
-Check("indexed-growth-searchable", edited.Context!.Search.Hits.Single().UnitPath == "doc-00.md"
-    && added.Context!.Search.Hits.Any(h => h.UnitPath == "doc-25.md"));
+Check("indexed-growth-searchable", edited.Context!.Search.Hits.Single().UnitPath == "doc-00.txt"
+    && added.Context!.Search.Hits.Any(h => h.UnitPath == "doc-25.txt"));
 using (var inspect = LibraryIndexStore.Open(Path.Combine(indexedDir, "document-library", "index", LibraryId + ".sqlite")))
     Check("indexed-retains-replaced-version-as-history", inspect.HasVersion(oldVersion)
         && inspect.PublicationVersions(grown.Library.PublishedId!).Count == 30);
@@ -319,11 +319,11 @@ foreach (var mode in modes) foreach (var query in lifeQueries)
 Check("migration-keeps-publication", migrated.IsIndexedDocumentLibrary(LibraryId)
     && migratedStatus.PublishedId == migratedPublication.Library.PublishedId && embeddings.DocumentTexts == embeddedBefore);
 Check("migration-same-results", beforeMigration.SequenceEqual(afterMigration), $"{afterMigration.Count} consultas");
-Check("migration-keeps-citations", migrated.ResolveDocumentLibraryCitation(LibraryId, migrationEvidence).Document.Path == "doc-04.md");
+Check("migration-keeps-citations", migrated.ResolveDocumentLibraryCitation(LibraryId, migrationEvidence).Document.Path == "doc-04.txt");
 Check("migration-shrinks-state", new FileInfo(Path.Combine(migratedDir, "workspace.json")).Length < stateBefore,
     $"{stateBefore} → {new FileInfo(Path.Combine(migratedDir, "workspace.json")).Length} bytes");
 Check("migration-idempotent", migrated.MigrateDocumentLibraryToIndex(LibraryId).PublishedId == migratedStatus.PublishedId);
-File.WriteAllText(Path.Combine(migrationSource, "doc-03.md"), LibraryText(3, "cambio tras migrar clavemigrada"));
+File.WriteAllText(Path.Combine(migrationSource, "doc-03.txt"), LibraryText(3, "cambio tras migrar clavemigrada"));
 var afterMigrationSync = await migrated.SyncDocumentLibraryAsync(LibraryId, migrationSource, embeddings, maxDocuments: 100);
 Check("migration-then-sync", afterMigrationSync.Outcome == LibrarySyncOutcome.Published
     && (await migrated.SearchDocumentLibraryAsync(LibraryId, Spec("clavemigrada", DocumentHybridMode.Lexical), embeddings)).Context!.Search.Hits.Count == 1);
@@ -339,8 +339,8 @@ PublishedLibraryResource PublishedOf(Workspace workspace, string path)
     var row = admin.Documents.Single(d => d.Document.Path == path);
     return workspace.ReadPublishedLibraryResource(LibraryId, admin.Library.PublishedId!, row.Document.ResourceId, row.Document.Sha256);
 }
-var legacyResource = PublishedOf(legacyLibrary, "doc-01.md");
-var indexedResource = PublishedOf(indexedLibrary, "doc-01.md");
+var legacyResource = PublishedOf(legacyLibrary, "doc-01.txt");
+var indexedResource = PublishedOf(indexedLibrary, "doc-01.txt");
 Check("published-resource-equivalent", indexedResource.Complete && legacyResource.Complete && indexedResource.Segments.Count > 1
     && indexedResource.Segments.Select(s => (s.Number, s.Sha256, s.Location)).SequenceEqual(legacyResource.Segments.Select(s => (s.Number, s.Sha256, s.Location)))
     && indexedResource.Segments.All(s => indexedLibrary.ResolveDocumentLibraryCitation(LibraryId, s.EvidenceId).Segment.Id == s.Id),
@@ -358,7 +358,7 @@ var readOnlyResult = await readOnly.SearchDocumentLibraryAsync(LibraryId, Spec("
 Check("readonly-query", Shape(readOnlyResult, true) == writableShape);
 var readOnlyEvidence = readOnlyResult.Context!.Citations.First().Evidence.Id;
 Check("readonly-citation", readOnly.ResolveDocumentLibraryCitation(LibraryId, readOnlyEvidence).Segment.EvidenceId == readOnlyEvidence);
-Check("readonly-published-resource", PublishedOf(readOnly, "doc-01.md").Segments.Count == indexedResource.Segments.Count);
+Check("readonly-published-resource", PublishedOf(readOnly, "doc-01.txt").Segments.Count == indexedResource.Segments.Count);
 Check("readonly-leaves-index", new FileInfo(indexFile).Length == indexBytesBefore);
 Workspace.ReleaseLibraryIndexes();
 var missingIndexDir = Path.Combine(life, "sin-indice");
@@ -385,7 +385,7 @@ var reviewWatch = Stopwatch.StartNew();
 var scopeSecond = indexedLibrary.ReadDocumentLibraryReviewScope(LibraryId, scope => scope);
 reviewWatch.Stop();
 Check("review-scope-stable", scopeFirst is not null && scopeFirst == scopeSecond, $"{reviewWatch.Elapsed.TotalMilliseconds:F1} ms con caché");
-var reviewTarget = Path.Combine(source, "doc-07.md");
+var reviewTarget = Path.Combine(source, "doc-07.txt");
 var reviewOriginal = File.ReadAllBytes(reviewTarget);
 File.WriteAllText(reviewTarget, LibraryText(7, "cambio no publicado"));
 try { indexedLibrary.ReadDocumentLibraryReviewScope(LibraryId, scope => scope); Check("review-scope-detects-change", false, "se aceptó"); }

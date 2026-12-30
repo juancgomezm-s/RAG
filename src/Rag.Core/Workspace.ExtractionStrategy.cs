@@ -32,6 +32,10 @@ public sealed partial class Workspace
             128, 8192, 2048, "último espacio en blanco antes del límite; si no hay, el último carácter completo",
             "rango de bytes (desplazamiento y longitud) del original", "documento (ResourceId estable)", "fragmento", "documento", false,
             "sin estructura de tabla", "El texto del fragmento es exactamente el rango de bytes citado; no se normaliza."),
+        new("markdown-secciones", [".md"], DocumentTextExtraction.Version, ["text"], "bytes en la codificación del perfil",
+            128, 8192, 2048, "título de primer o segundo nivel; una sección larga, por subtítulo, párrafo, línea o espacio, en ese orden",
+            "rango de bytes (desplazamiento y longitud) del original", "documento (ResourceId estable)", "fragmento", "documento", false,
+            "sin estructura de tabla", "El texto del fragmento es exactamente el rango de bytes citado; una sección muy corta se une a la siguiente."),
         new("xlsx", [".xlsx"], DocumentXlsxExtraction.Extractor, ["table"], "bytes OOXML", 128, 8192, 2048,
             "una fila por fragmento; cabecera explícita en fila 1", "hoja, parte OOXML, fila y rango", "documento (ResourceId estable)",
             "fila de hoja", "documento", false, "texto, número y fecha sin ejecutar fórmulas", "Rechazo completo de fórmulas, macros, vínculos externos y estructuras no admitidas."),
@@ -118,7 +122,7 @@ public sealed partial class Workspace
     {
         var extension = Path.GetExtension(document.Path).ToLowerInvariant();
         if (extension == ".pdf") return document.PdfExtractor == DocumentPdfExtraction.StructuredExtractor ? "pdf-estructurado" : "pdf-nativo";
-        return extension switch { ".xlsx" => "xlsx", ".csv" => "csv", ".docx" => "docx", _ => "texto-plano" };
+        return extension switch { ".xlsx" => "xlsx", ".csv" => "csv", ".docx" => "docx", _ => document.TextSegmenter is null ? "texto-plano" : "markdown-secciones" };
     }
 
     /// <summary>ING-011: qué recursos cumplen una regla de elegibilidad, con el motivo de cada exclusión.</summary>

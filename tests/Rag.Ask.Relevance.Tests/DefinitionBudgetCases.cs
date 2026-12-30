@@ -24,7 +24,7 @@ internal static class DefinitionBudgetCases
     {
         var instruction=(string)typeof(DocumentClaimGroundingReview).GetField("Instructions",BindingFlags.Static|BindingFlags.NonPublic)!.GetRawConstantValue()!;
         var claims=new[]{Category}.Concat(Details).Take(count).Select((t,i)=>new{id=i+1,text=t,quote=Source});
-        var input=JsonSerializer.Serialize(new{question=Question,claims},new JsonSerializerOptions{Encoder=JavaScriptEncoder.Default});
+        var input=JsonSerializer.Serialize(new{question=Question,claims},new JsonSerializerOptions{Encoder=JavaScriptEncoder.UnsafeRelaxedJsonEscaping});
         return Encoding.UTF8.GetByteCount(instruction)+Encoding.UTF8.GetByteCount(input);
     }
     internal static DocumentGeneration Generator(Fake transport,int budget=6500)=>new(new("http://127.0.0.1:1","fixture:latest",new string('a',64),MaxOutputTokens:512,MaxPromptUtf8Bytes:budget),DocumentAnswerStyle.Synthesis,()=>transport);

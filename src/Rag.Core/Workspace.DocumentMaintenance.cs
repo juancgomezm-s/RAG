@@ -22,6 +22,9 @@ public sealed partial class Workspace
         return ReadMaintenanceSource(library, cancellation);
     }
 
+    /// <summary>The file is the same, but now it is cut in another way and has to be read again.</summary>
+    public const string RereadChange = "Se vuelve a leer por secciones";
+
     public LibraryRefreshPreview PreviewLibraryRefresh(string id, CancellationToken cancellation = default, bool structuredPdf = false)
     {
         var reader = Workspace.OpenReadOnly(_store.DirectoryPath);
@@ -44,7 +47,8 @@ public sealed partial class Workspace
                         && document.PdfExtractor == prior.PdfExtractor && document.DocxExtractor == prior.DocxExtractor
                         && document.CsvExtractor == prior.CsvExtractor && document.XlsxExtractor == prior.XlsxExtractor
                         && EffectiveIngestionBudget(document.IngestionBudget).Id != EffectiveIngestionBudget(prior.IngestionBudget).Id;
-                    changes.Add(new(document.Path, onlyBudgetChanged ? "Presupuesto de ingesta modificado" : "Contenido modificado"));
+                    var reread = document.Sha256 == prior.Sha256 && document.TextSegmenter != prior.TextSegmenter;
+                    changes.Add(new(document.Path, reread ? RereadChange : onlyBudgetChanged ? "Presupuesto de ingesta modificado" : "Contenido modificado"));
                 }
             }
             foreach (var prior in before.Values.Where(item => !after.ContainsKey(item.ResourceId))) changes.Add(new(prior.Path, "Retirada de la publicación"));

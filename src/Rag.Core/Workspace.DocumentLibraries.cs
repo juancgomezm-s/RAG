@@ -18,8 +18,14 @@ public sealed partial class Workspace
         && id.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');
     internal static string LibraryResourceId(string library, string path) => Wire.Id("library-resource/1", library, path);
     internal static string LibraryVersionId(string resource, string hash, string? relocatedPath = null, string? pdfExtractor = null,
-        string? docxExtractor = null, string? csvExtractor = null, LibraryIngestionBudgetProfile? ingestionBudget = null, string? xlsxExtractor = null)
+        string? docxExtractor = null, string? csvExtractor = null, LibraryIngestionBudgetProfile? ingestionBudget = null, string? xlsxExtractor = null, string? textSegmenter = null)
     {
+        if (textSegmenter is not null)
+        {
+            Wire.Require(textSegmenter == DocumentTextExtraction.SectionSegmenter && xlsxExtractor is null && docxExtractor is null && csvExtractor is null
+                && pdfExtractor is null && (ingestionBudget is null || ValidIngestionBudgetProfile(ingestionBudget)), "Corte de texto no admitido.");
+            return Wire.Id("library-version/text/1", resource, hash, relocatedPath ?? "", textSegmenter, ingestionBudget?.Id ?? "utf-8/2048/32");
+        }
         if (xlsxExtractor is not null)
         {
             Wire.Require(xlsxExtractor == DocumentXlsxExtraction.Extractor && pdfExtractor is null && docxExtractor is null && csvExtractor is null
@@ -322,9 +328,9 @@ public sealed partial class Workspace
                 CsvExtractor = csvExtractor,
                 XlsxExtractor = xlsxExtractor,
                 IngestionBudget = ingestionBudget,
-                VersionId = SameIngestionBudget(prior) && relocatedPath is null
+                VersionId = SameIngestionBudget(prior) && relocatedPath is null && prior!.TextSegmenter == source.TextSegmenter
                     ? prior!.VersionId
-                    : LibraryVersionId(source.ResourceId, source.Sha256, relocatedPath, extractor, docxExtractor, csvExtractor, ingestionBudget, xlsxExtractor)
+                    : LibraryVersionId(source.ResourceId, source.Sha256, relocatedPath, extractor, docxExtractor, csvExtractor, ingestionBudget, xlsxExtractor, source.TextSegmenter)
             };
         }
 
@@ -382,13 +388,16 @@ public sealed partial class Workspace
             var docxExtractor = DocumentTextExtraction.IsDocx(unit.Path) ? DocumentDocxExtraction.Extractor : null;
             var csvExtractor = DocumentTextExtraction.IsCsv(unit.Path) ? DocumentCsvExtraction.Extractor : null;
             var xlsxExtractor = DocumentTextExtraction.IsXlsx(unit.Path) ? DocumentXlsxExtraction.Extractor : null;
-            return new LibraryDocument(resource, LibraryVersionId(resource, unit.Sha256!, pdfExtractor: extractor, docxExtractor: docxExtractor, csvExtractor: csvExtractor, xlsxExtractor: xlsxExtractor),
+            // A document can need more fragments than before, and only the library index stores it in parts.
+            var textSegmenter = capacity == LibraryIndexedMaximumDocuments ? DocumentTextExtraction.SegmenterFor(unit.Path, unit.Bytes!.Value) : null;
+            return new LibraryDocument(resource, LibraryVersionId(resource, unit.Sha256!, pdfExtractor: extractor, docxExtractor: docxExtractor, csvExtractor: csvExtractor, xlsxExtractor: xlsxExtractor, textSegmenter: textSegmenter),
                 unit.Path, unit.Bytes!.Value, unit.Sha256!)
             {
                 PdfExtractor = extractor == DocumentPdfExtraction.StructuredExtractor ? extractor : null,
                 DocxExtractor = docxExtractor,
                 CsvExtractor = csvExtractor,
-                XlsxExtractor = xlsxExtractor
+                XlsxExtractor = xlsxExtractor,
+                TextSegmenter = textSegmenter
             };
         }).ToList();
     }
@@ -429,7 +438,8 @@ public sealed partial class Workspace
             PdfExtractor = pdf ? document.PdfExtractor ?? DocumentPdfExtraction.Extractor : null,
             DocxExtractor = docx ? document.DocxExtractor ?? DocumentDocxExtraction.Extractor : null,
             CsvExtractor = csv ? document.CsvExtractor ?? DocumentCsvExtraction.Extractor : null,
-            XlsxExtractor = xlsx ? document.XlsxExtractor ?? DocumentXlsxExtraction.Extractor : null
+            XlsxExtractor = xlsx ? document.XlsxExtractor ?? DocumentXlsxExtraction.Extractor : null,
+            TextSegmenter = document.TextSegmenter
         };
         var carried = ReadRelocatedLibraryCheckpoint(staging, folder, document, name, extension, spec);
         if (carried is not null)

@@ -42,7 +42,7 @@ internal sealed partial class LocalWorkbench
     public async Task<SearchResult> ProductSearchAsync(string question, CancellationToken token, bool web = false)
     {
         if (_codeRelations?.Search(question, token) is {} relation) return relation;
-        var result = QualifyUnansweredPassages(await ProductDocumentSearchAsync(question, token));
+        var result = AnswerAmounts.Note(QualifyUnansweredPassages(await ProductDocumentSearchAsync(question, token)));
         // An inference failure is not permission to send this question to an external fallback.
         if (result.Reason == "InferenceUnavailable" && !web) return result;
         // F8-W: la web solo entra cuando los documentos no tienen coincidencias o no sostienen una respuesta, o si la persona la pide.
@@ -196,7 +196,11 @@ internal sealed partial class LocalWorkbench
     }
 
     private sealed record ProductPlan(string PlanId, List<string> Add, List<string> Update, List<string> Remove, bool Register,
-        long AccessRevision=0,string SourceSha256="");
+        long AccessRevision=0,string SourceSha256="")
+    {
+        /// <summary>De los que se actualizan, los que no cambiaron pero ahora se cortan por páginas y secciones.</summary>
+        public List<string> Reread { get; init; } = [];
+    }
 
     private ProductPlan? TryPlan(CancellationToken token, out string? problem)
     {
@@ -218,7 +222,7 @@ internal sealed partial class LocalWorkbench
         var capacity = LibraryCapacity;
         Wire.Require(files.Count <= capacity,
             $"La carpeta tiene {files.Count} archivos y la biblioteca admite {capacity}. Quita archivos antes de publicar.");
-        List<string> add, update = [], remove = [];
+        List<string> add, update = [], remove = [], reread = [];
         string refreshId = "";
         if (maintenance.Maintenance is null)
         {
@@ -232,6 +236,7 @@ internal sealed partial class LocalWorkbench
             add = refresh.Unregistered.ToList();
             update = refresh.Changes.Where(c => c.Kind != "Añadida" && c.Kind != "Retirada de la publicación").Select(c => c.Path).ToList();
             remove = refresh.Changes.Where(c => c.Kind == "Retirada de la publicación").Select(c => c.Path).ToList();
+            reread = refresh.Changes.Where(c => c.Kind == Workspace.RereadChange).Select(c => c.Path).Order(StringComparer.Ordinal).ToList();
             // Un archivo registrado pero aún no publicado también se publica.
             var addedPaths = add.ToHashSet(StringComparer.Ordinal);
             foreach (var path in refresh.Changes.Where(c => c.Kind == "Añadida").Select(c => c.Path))
@@ -242,7 +247,7 @@ internal sealed partial class LocalWorkbench
         var sourceSha256=Wire.Id(Wire.Encode(files.Select(f=>new[]{f.Path,f.Sha256})));
         var id = Wire.Id("product-documents-plan/2", _library!, accessRevision.ToString(System.Globalization.CultureInfo.InvariantCulture), (maintenance.Maintenance?.Revision ?? -1).ToString(System.Globalization.CultureInfo.InvariantCulture),
             refreshId, Wire.Encode(files.Select(f => new[] { f.Path, f.Sha256 })), Wire.Encode(add), Wire.Encode(update), Wire.Encode(remove));
-        return new(id, add, update, remove, maintenance.Maintenance is null,accessRevision,sourceSha256);
+        return new(id, add, update, remove, maintenance.Maintenance is null,accessRevision,sourceSha256) { Reread = reread };
     }
 
     /// <summary>Registra la fuente si aún no lo está, para poder recibir archivos.</summary>
@@ -271,7 +276,7 @@ internal sealed partial class LocalWorkbench
         var plan = Plan(token);
         return new
         {
-            planId = plan.PlanId, add = plan.Add, update = plan.Update, remove = plan.Remove,
+            planId = plan.PlanId, add = plan.Add, update = plan.Update.Except(plan.Reread).ToList(), remove = plan.Remove, reread = plan.Reread,
             nothing = plan.Add.Count + plan.Update.Count + plan.Remove.Count == 0,
             summary = Summary(plan)
         };
@@ -281,7 +286,10 @@ internal sealed partial class LocalWorkbench
     {
         var parts = new List<string>();
         if (plan.Add.Count > 0) parts.Add(plan.Add.Count == 1 ? "se incorpora 1 documento nuevo" : $"se incorporan {plan.Add.Count} documentos nuevos");
-        if (plan.Update.Count > 0) parts.Add(plan.Update.Count == 1 ? "se actualiza 1 documento" : $"se actualizan {plan.Update.Count} documentos");
+        var changed = plan.Update.Count - plan.Reread.Count;
+        if (changed > 0) parts.Add(changed == 1 ? "se actualiza 1 documento" : $"se actualizan {changed} documentos");
+        if (plan.Reread.Count > 0) parts.Add(plan.Reread.Count == 1 ? "se vuelve a leer por páginas y secciones 1 documento que no cambió"
+            : $"se vuelven a leer por páginas y secciones {plan.Reread.Count} documentos que no cambiaron");
         if (plan.Remove.Count > 0) parts.Add(plan.Remove.Count == 1 ? "se retira 1 documento que ya no está en la carpeta" : $"se retiran {plan.Remove.Count} documentos que ya no están en la carpeta");
         return parts.Count == 0 ? "No hay cambios que publicar: la biblioteca coincide con la carpeta." : char.ToUpperInvariant(parts[0][0]) + string.Join(", ", parts)[1..] + ".";
     }

@@ -102,13 +102,13 @@ public sealed partial class Workspace
             if (!DocumentPdfExtraction.IsPdf(name))
             {
                 // The first pass checks the whole file and counts it, so nothing is stored from a file that fails at the end.
-                var totals = DocumentLargeExtraction.Inspect(path, name, cancellation);
+                var totals = DocumentLargeExtraction.Inspect(path, name, cancellation, document.TextSegmenter);
                 DocumentLargeExtraction.Read(path, name, document.Sha256, totals,
                     number => LibraryPartVersionId(document.VersionId, number), part =>
                     {
                         Put(part);
                         Report(part.Number + 1, totals.Parts);
-                    }, cancellation);
+                    }, cancellation, document.TextSegmenter);
                 Wire.Require(results.Count == totals.Parts && segments == totals.Fragments, "El documento cambió durante la lectura por partes.");
             }
             else await StagePdfWindowsAsync().ConfigureAwait(false);

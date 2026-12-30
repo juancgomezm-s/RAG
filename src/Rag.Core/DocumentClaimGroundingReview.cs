@@ -28,9 +28,9 @@ internal static class DocumentClaimGroundingReview
         """;
 
     private static readonly JsonElement Format = JsonSerializer.Deserialize<JsonElement>(Schema);
-    private static readonly JsonSerializerOptions InputJson = new() { Encoder = JavaScriptEncoder.Default };
+    private static readonly JsonSerializerOptions InputJson = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
-    internal static string PromptSha256 { get; } = Wire.Id("document-claim-grounding-review/3", Instructions, Schema);
+    internal static string PromptSha256 { get; } = Wire.Id("document-claim-grounding-review/4", Instructions, Schema);
 
     internal static async Task<GroundingReviewResult> ReviewAsync(DocumentChat chat, string question,
         IReadOnlyList<DocumentAnswerClaim> claims, int maxPromptUtf8Bytes, CancellationToken cancellation)

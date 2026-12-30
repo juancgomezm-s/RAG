@@ -124,7 +124,7 @@
       else {
         const plan = p.value;
         planBox.append(el("p", { text: plan.summary }));
-        const lists = [["Nuevos", plan.add], ["Actualizados", plan.update], ["Se retiran", plan.remove]];
+        const lists = [["Nuevos", plan.add], ["Actualizados", plan.update], ["Se vuelven a leer", plan.reread ?? []], ["Se retiran", plan.remove]];
         for (const [label, items] of lists) if (items.length) planBox.append(el("p", { class: "compact" }, el("strong", { text: label + ": " }), names(items)));
         const visible = el("input", { type: "checkbox", id: "doc-visible", checked: isAdmin, disabled: !isAdmin });
         if (plan.add.length) planBox.append(el("label", { class: "settings-check", for: "doc-visible" }, visible, "Los documentos nuevos quedan visibles para los lectores al publicar"),

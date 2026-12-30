@@ -30,7 +30,7 @@ public partial class DocumentGeneration
     private const string MultiReviewSchema = """
         {"type":"object","required":["supported","relevant","complete"],"additionalProperties":false,"properties":{"supported":{"type":"array","maxItems":6,"uniqueItems":true,"items":{"type":"integer","minimum":1}},"relevant":{"type":"array","maxItems":6,"uniqueItems":true,"items":{"type":"integer","minimum":1}},"complete":{"type":"boolean"}}}
         """;
-    private static readonly string MultiPromptSha256 = Wire.Id("document-multi-evidence-prompt/1", MultiInstructions, MultiSchema, MultiReviewInstructions, MultiGroundInstructions, MultiReviewSchema);
+    private static readonly string MultiPromptSha256 = Wire.Id("document-multi-evidence-prompt/2", MultiInstructions, MultiSchema, MultiReviewInstructions, MultiGroundInstructions, MultiReviewSchema);
     private static string? RowKey(DocumentContextCitation c)
     {
         var d = c.Fragment.Segment.Location.Docx;

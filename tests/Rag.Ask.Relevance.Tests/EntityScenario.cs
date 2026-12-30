@@ -21,7 +21,7 @@ static class EntityScenario
         var result=await work.ProductSearchAsync("¿Qué es Luminara?",default);
         File.WriteAllText(Path.Combine(root,"answer.json"),Wire.Encode(result));File.WriteAllText(Path.Combine(root,"model-inputs.json"),Wire.Encode(mode.Inputs));
         Check("one-supported-generated-answer-not-three-passages",result.Answer==Fact&&result.Citations.Count==1&&result.Citations[0].UnitPath=="guide.md");
-        Check("synthesis-keeps-authorized-candidates-for-review",mode.Inputs.Any(i=>i.Contains("passages")&&i.Contains("engranaje")&&i.Contains("Neblina")));
+        Check("synthesis-reads-only-passages-that-name-the-product",mode.Inputs.Any(i=>i.Contains("passages")&&i.Contains("Nubelia",StringComparison.OrdinalIgnoreCase))&&mode.Inputs.All(i=>!i.Contains("mecanismo ficticio")&&!i.Contains("Neblina")));
         Check("mixed-first-passage-and-other-results-not-promoted-to-support",!result.Answer!.Contains("Nubelia")&&!result.Answer.Contains("99")&&result.Claims is {Count:1}&&result.Claims[0].Quote.Contains(Fact,StringComparison.Ordinal)&&!result.Claims[0].Quote.Contains("Nubelia")&&!result.Claims[0].Quote.Contains("engranaje"));
         mode.Value="mixed";var mixed=await work.ProductSearchAsync("Describe Luminara",default);Check("review-excludes-claims-from-mixed-passage-and-other-results",mixed.Answer==Fact&&mixed.Citations.Count==1&&mixed.Claims is {Count:1});mode.Value="overfull";var overfull=await work.ProductSearchAsync("¿Qué es Luminara?",default);Check("definition-rejects-overfull-provider-draft",overfull.Answer is null);mode.Value="misbound";var misbound=await work.ProductSearchAsync("¿Qué es Luminara?",default);Check("definition-rejects-wrong-entity-passage",misbound.Answer is null);mode.Value="generic";var beforeGeneric=mode.Calls;var generic=await work.ProductSearchAsync("¿Qué es Luminara?",default);Check("generic-notice-is-rejected-before-detail-selection",generic.Answer is null&&mode.Calls==beforeGeneric+1);mode.Value="details";var detailed=await work.ProductSearchAsync("¿Qué es Luminara?",default);Check("definition-keeps-independent-detail-with-own-literal-quote",detailed.Claims is {Count:2}&&detailed.Answer!.Contains(Detail)&&detailed.Claims.Any(c=>c.Quote.Contains(Detail)));
         mode.Value="overdetails";var oversizedDetails=await work.ProductSearchAsync("¿Qué es Luminara?",default);Check("over-budget-detail-batch-preserves-reviewed-definition",oversizedDetails.Answer==Fact&&oversizedDetails.Claims is {Count:1});
@@ -83,13 +83,13 @@ if(Directory.Exists(root))throw new Exception("Fresh fixture required");
             if(x.TryGetProperty("passages",out var passages)){
                 var p=passages.EnumerateObject().FirstOrDefault(p=>p.Value.GetString()?.Contains(Fact)==true);
                 if(mode.Value=="refusal"||p.Name is null||!x.GetProperty("question").GetString()!.Contains("Luminara",StringComparison.OrdinalIgnoreCase))return Task.FromResult("{\"state\":\"insufficient\",\"claims\":[]}");
-                var proposed=new List<object>{new{text=mode.Value=="generic"?"Luminara es un producto que no es un medicamento.":Fact,citation=mode.Value=="misbound"?passages.EnumerateObject().First(i=>i.Value.GetString()!.Contains("engranaje")).Name:p.Name}};
+                // The passages about something else are not in the context: a misbound claim talks about another entity and cites this one.
+                var proposed=new List<object>{new{text=mode.Value=="generic"?"Luminara es un producto que no es un medicamento.":mode.Value=="misbound"?"El engranaje es un mecanismo ficticio.":Fact,citation=p.Name}};
                 if(x.TryGetProperty("definition",out _)){proposed.Clear();if(mode.Value=="overdetails")for(var i=0;i<6;i++)proposed.Add(new{text=Detail,citation=p.Name});if(mode.Value=="duplicate"){proposed.Add(new{text=Fact.TrimEnd('.'),citation=p.Name});proposed.Add(new{text=Detail,citation=p.Name});}if(mode.Value is "details" or "badquote" or "dropcategory")proposed.Add(new{text=Detail,citation=p.Name});return Task.FromResult(Wire.Encode(new{state=proposed.Count>0?"partial":"insufficient",claims=proposed}));}
                 if(mode.Value is "mixed" or "overfull"){
                     var within=passages.EnumerateObject().First(i=>i.Value.GetString()!.Contains("Nubelia es otro"));
-                    var outside=passages.EnumerateObject().First(i=>i.Value.GetString()!.Contains("engranaje"));
                     proposed.Add(new{text="Nubelia es otro producto ficticio y contiene 99 tabletas.",citation=within.Name});
-                    proposed.Add(new{text="El engranaje es un mecanismo ficticio.",citation=outside.Name});
+                    proposed.Add(new{text="El engranaje es un mecanismo ficticio.",citation=p.Name});
                 }
                 if(mode.Value=="overfull"){proposed.Add(new{text=Fact,citation=p.Name});proposed.Add(new{text=Fact,citation=p.Name});}
                 return Task.FromResult(Wire.Encode(new{state="answered",claims=proposed}));

@@ -397,15 +397,16 @@ public sealed partial class Workspace
             .Where(id => !visibleVersions.Contains(id)).ToHashSet(StringComparer.Ordinal);
         var result = store.Search(publication.Manifest.Id, excluded, spec.Query, spec.Match, spec.LexicalWindow, spec.QueryVector,
             spec.VectorWindow, spec.MinCosine, lexical: spec.Mode != DocumentHybridMode.Vector,
-            vector: spec.Mode != DocumentHybridMode.Lexical, cancellation);
+            vector: spec.Mode != DocumentHybridMode.Lexical, cancellation, informative: spec.TermRanking is not null);
 
         var lexicalWindow = result.Lexical.Select((hit, i) =>
-            new DocumentHybridSignalHit(i + 1, hit.SegmentId, hit.MatchedTerms.Count, hit.MatchedTerms)).ToList();
+            new DocumentHybridSignalHit(i + 1, hit.SegmentId, result.TermWeights is null ? hit.MatchedTerms.Count : hit.Score, hit.MatchedTerms)).ToList();
         var vectorWindow = result.Vector.Select((hit, i) => new DocumentHybridSignalHit(i + 1, hit.SegmentId, hit.Score, [])).ToList();
         var located = result.Lexical.Concat(result.Vector).GroupBy(hit => hit.SegmentId, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
         var lexicalRanks = lexicalWindow.ToDictionary(h => h.SegmentId, h => h.Rank, StringComparer.Ordinal);
         var vectorRanks = vectorWindow.ToDictionary(h => h.SegmentId, h => h.Rank, StringComparer.Ordinal);
+        var covering = InformativeRanking.Covering(result.TermWeights, lexicalWindow);
         // The snapshot source of a library version is its version ID, the legacy tie-breaker.
         var ranked = lexicalRanks.Keys.Union(vectorRanks.Keys, StringComparer.Ordinal).Select(id =>
         {
@@ -413,13 +414,17 @@ public sealed partial class Workspace
             int? vectorRank = vectorRanks.TryGetValue(id, out var v) ? v : null;
             return (Hit: located[id], LexicalRank: lexicalRank, VectorRank: vectorRank,
                 Score: RankContribution(lexicalRank) + RankContribution(vectorRank));
-        }).OrderByDescending(x => x.Score).ThenBy(x => x.Hit.VersionId, StringComparer.Ordinal)
+        }).OrderByDescending(x => covering.Contains(x.Hit.SegmentId)).ThenByDescending(x => x.Score).ThenBy(x => x.Hit.VersionId, StringComparer.Ordinal)
             .ThenBy(x => x.Hit.UnitPath, StringComparer.Ordinal).ThenBy(x => x.Hit.Number).ToList();
         if (spec.PreferredLexicalTerm is { } preferred)
         {
             var ids=lexicalWindow.Where(h=>h.MatchedTerms.Contains(preferred,StringComparer.OrdinalIgnoreCase)).Select(h=>h.SegmentId).ToHashSet(StringComparer.Ordinal);
             if(ids.Count>0)ranked=ranked.Where(x=>ids.Contains(x.Hit.SegmentId)).ToList();
         }
+        var names = result.TermWeights is null || !spec.FocusTerms ? [] : InformativeRanking.Names(result.TermWeights, result.SearchedSegments,
+            result.Lexical.Select(hit => (hit.MatchedTerms, hit.NamedTerms)).ToList());
+        if (spec.FocusTerms && InformativeRanking.Focus(names, covering, lexicalWindow) is { } focus)
+            ranked = ranked.Where(x => focus.Contains(x.Hit.SegmentId)).ToList();
         var top = ranked.Take(spec.TopK).ToList();
         var bundles = store.ReadVersions(top.Select(x => x.Hit.VersionId), cancellation);
         var state = LibraryIndexState(bundles.Values);
@@ -443,7 +448,8 @@ public sealed partial class Workspace
             publication.Manifest.Space, spec.Query, spec.Mode, spec.Match, result.Terms, spec.LexicalWindow, spec.VectorWindow,
             spec.TopK, spec.MinCosine, result.LexicalMatches, result.VectorMatches, result.BelowCosine, lexicalWindow, vectorWindow,
             total, ranked.Count, hits, total == 0 || result.LexicalCapped || result.LexicalMatches > lexicalWindow.Count
-                || result.VectorMatches > vectorWindow.Count || ranked.Count > hits.Count);
+                || result.VectorMatches > vectorWindow.Count || ranked.Count > hits.Count)
+            { TermWeights = result.TermWeights, Names = names.Count == 0 ? null : names };
         cancellation.ThrowIfCancellationRequested();
         return new(spec, report, state, scope with { CorpusResultIds = corpora.Select(c => c.ResultId).ToList() });
     }

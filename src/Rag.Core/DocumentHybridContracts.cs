@@ -15,6 +15,15 @@ public sealed record DocumentHybridSearchSpec(string Query, DocumentHybridMode M
     public string? PreferredLexicalTerm { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public int? MaxQueryTerms { get; init; }
+    /// <summary>Null keeps the order by number of matched words; <see cref="InformativeRanking.Version"/> weighs them.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? TermRanking { get; init; }
+    /// <summary>
+    /// Leaves out the passages about something else when there are passages that name what was asked. For a direct question;
+    /// a search that shows its candidates keeps them all.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool FocusTerms { get; init; }
 }
 public sealed record DocumentHybridContextSpec(DocumentHybridSearchSpec Search, int NeighborRadius = 1,
     int MaxResources = 5, int MaxSegments = 24, int MaxUtf8Bytes = 32768)
@@ -29,7 +38,15 @@ public sealed record DocumentHybridReport(string Version, string IndexSha256, st
     List<DocumentContextCorpus> Corpora, DocumentVectorSpace Space, string Query, DocumentHybridMode Mode, string Match,
     List<string> Terms, int LexicalWindow, int VectorWindow, int TopK, double MinCosine,
     int LexicalMatches, int VectorMatches, int BelowCosine, List<DocumentHybridSignalHit> Lexical, List<DocumentHybridSignalHit> Vector,
-    int TotalCandidates, int CandidatesInWindows, List<DocumentHybridHit> Hits, bool Limited);
+    int TotalCandidates, int CandidatesInWindows, List<DocumentHybridHit> Hits, bool Limited)
+{
+    /// <summary>Weight of each query word, only when the words were weighed.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<DocumentTermWeight>? TermWeights { get; init; }
+    /// <summary>Names in the question that limited the passages, only when there were any.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? Names { get; init; }
+}
 public sealed record DocumentHybridContextReport(DocumentHybridReport Search, DocumentContextReport Context,
     List<DocumentContextCitation> Citations, bool Limited, string RequestSha256,
     int NeighborRadius, int MaxResources, int MaxSegments, int MaxUtf8Bytes)

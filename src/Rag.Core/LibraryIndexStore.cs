@@ -13,11 +13,18 @@ internal sealed record LibraryVersionBundle(string VersionId, DocumentCorpusResu
     Snapshot Snapshot, List<EvidenceRecord> Evidence);
 
 internal sealed record LibraryIndexSegmentHit(long Sequence, string SegmentId, string VersionId, string UnitPath, int Number,
-    double Score, List<string> MatchedTerms);
+    double Score, List<string> MatchedTerms)
+{
+    /// <summary>The matched words that this passage writes as a name; only when the words are weighed.</summary>
+    internal List<string> NamedTerms { get; init; } = [];
+}
 
 internal sealed record LibraryIndexSearchResult(string PublicationId, List<string> Terms, int LexicalMatches, bool LexicalCapped,
     List<LibraryIndexSegmentHit> Lexical, int VectorMatches, int BelowCosine, List<LibraryIndexSegmentHit> Vector,
-    int SearchedSegments);
+    int SearchedSegments)
+{
+    internal List<DocumentTermWeight>? TermWeights { get; init; }
+}
 
 internal sealed record LibraryIndexPublication(string Id, DocumentVectorSpace Space, int Versions, int Segments, string Digest,
     DateTimeOffset CreatedUtc);
@@ -571,7 +578,7 @@ internal sealed partial class LibraryIndexStore : IDisposable
     /// </summary>
     internal LibraryIndexSearchResult Search(string publicationId, IReadOnlySet<string> excludedVersions, string query, string match,
         int lexicalWindow, double[]? queryVector, int vectorWindow, double minCosine, bool lexical, bool vector,
-        CancellationToken cancellation = default)
+        CancellationToken cancellation = default, bool informative = false)
     {
         Wire.Require(match is "all" or "any" && lexicalWindow is >= 1 and <= 50 && vectorWindow is >= 1 and <= 50
             && double.IsFinite(minCosine) && minCosine is >= -1 and <= 1 && (lexical || vector), "Búsqueda de índice inválida.");
@@ -587,7 +594,10 @@ internal sealed partial class LibraryIndexStore : IDisposable
         var lexicalHits = new List<LibraryIndexSegmentHit>();
         var lexicalTotal = 0;
         var capped = false;
-        if (lexical) (lexicalHits, lexicalTotal, capped) = SearchLexical(map, excluded, terms, match, lexicalWindow, cancellation);
+        List<DocumentTermWeight>? weights = null;
+        if (lexical && informative && match == "any")
+            (lexicalHits, lexicalTotal, capped, weights) = SearchInformative(map, excluded, searchable, terms, lexicalWindow, cancellation);
+        else if (lexical) (lexicalHits, lexicalTotal, capped) = SearchLexical(map, excluded, terms, match, lexicalWindow, cancellation);
         var vectorHits = new List<LibraryIndexSegmentHit>();
         var vectorTotal = 0;
         if (vector)
@@ -597,7 +607,7 @@ internal sealed partial class LibraryIndexStore : IDisposable
             (vectorHits, vectorTotal) = SearchVector(map, excluded, queryVector, vectorWindow, minCosine, cancellation);
         }
         return new(publicationId, terms, lexicalTotal, capped, lexicalHits, vectorTotal,
-            vector ? searchable - vectorTotal : 0, vectorHits, searchable);
+            vector ? searchable - vectorTotal : 0, vectorHits, searchable) { TermWeights = weights };
     }
 
     private static string FtsPhrase(string term) => "\"" + term.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";

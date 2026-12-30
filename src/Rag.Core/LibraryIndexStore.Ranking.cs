@@ -476,6 +476,118 @@ internal sealed partial class LibraryIndexStore
         return (hits.OrderByDescending(x => x.Hit.MatchedTerms.Count).ThenBy(x => x.Position).Select(x => x.Hit).ToList(), total, capped);
     }
 
+    /// <summary>
+    /// The passages whose matched words are the most informative first, then version, path and segment number. Reads the text
+    /// of a candidate only to confirm it, like <see cref="SearchLexical"/>. The weights count only what this reader can see.
+    /// </summary>
+    private (List<LibraryIndexSegmentHit> Hits, int Total, bool Capped, List<DocumentTermWeight> Weights) SearchInformative(RankingMap map,
+        bool[]? excluded, int searchable, List<string> terms, int window, CancellationToken cancellation)
+    {
+        var query = new InformativeQuery(terms);
+        var weights = new int[query.Ranking.Count];
+        var passages = new int[query.Ranking.Count];
+        var scores = WeighTerms(map, excluded, searchable, query, weights, passages, cancellation);
+        var weightOf = query.Ranking.Select((term, i) => (term, weights[i])).ToDictionary(x => x.term, x => x.Item2, StringComparer.Ordinal);
+        var perScore = new int[weights.Sum() + 1];
+        foreach (var score in scores) perScore[score]++;
+        var total = map.Total - perScore[0];
+
+        var hits = new List<(int Score, int Position, LibraryIndexSegmentHit Hit)>();
+        // Candidates with fewer exact words than the text index announced wait for the turn of their real score.
+        var waiting = new PriorityQueue<LibraryIndexSegmentHit, (int Below, int Position)>();
+        var examined = 0; var capped = false;
+        using var connection = Connect();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT s.seq, s.segment_id, s.text, v.unit_path FROM segments s CROSS JOIN versions v ON v.version_id=s.version_id
+            WHERE s.version_id=$v AND s.number=$n
+            """;
+        var version = command.Parameters.Add("$v", SqliteType.Text);
+        var number = command.Parameters.Add("$n", SqliteType.Integer);
+        var level = perScore.Length - 1; var next = -1;
+        while (hits.Count < window)
+        {
+            while (level > 0 && next < 0)
+            {
+                if (perScore[level] == 0) { level--; continue; }
+                next = Array.IndexOf(scores, (ushort)level);
+            }
+            if (waiting.TryPeek(out var held, out var turn) && (level == 0 || (turn.Below, turn.Position).CompareTo((-level, next)) < 0))
+            {
+                hits.Add((-turn.Below, turn.Position, held));
+                waiting.Dequeue();
+                continue;
+            }
+            if (level == 0) break;
+            cancellation.ThrowIfCancellationRequested();
+            if (++examined > MaxLexicalCandidates) { capped = true; break; }
+            var position = next;
+            next = position + 1 < scores.Length ? Array.IndexOf(scores, (ushort)level, position + 1) : -1;
+            var owner = map.VersionAt(position);
+            version.Value = map.Versions[owner]; number.Value = position - map.Offsets[owner];
+            using (var reader = command.ExecuteReader())
+            {
+                Wire.Require(reader.Read(), "El índice no contiene un fragmento publicado.");
+                var text = reader.GetString(2);
+                var matched = query.Matched(DocumentLexicalSearch.Terms(text).ToHashSet(StringComparer.OrdinalIgnoreCase));
+                var score = matched.Sum(t => weightOf.GetValueOrDefault(t));
+                if (score == 0) total--;
+                else
+                {
+                    var hit = new LibraryIndexSegmentHit(reader.GetInt64(0), reader.GetString(1), map.Versions[owner], reader.GetString(3),
+                        position - map.Offsets[owner], (double)score / InformativeRanking.Scale, matched) { NamedTerms = query.Named(text, matched) };
+                    if (score >= level) hits.Add((score, position, hit));
+                    else waiting.Enqueue(hit, (-score, position));
+                }
+            }
+            if (next < 0) level--;
+        }
+        return (hits.OrderByDescending(x => x.Score).ThenBy(x => x.Position).Select(x => x.Hit).ToList(), total, capped,
+            query.Ranking.Select((term, i) => new DocumentTermWeight(term, passages[i], (double)weights[i] / InformativeRanking.Scale)).ToList());
+    }
+
+    /// <summary>The added weight of the query words of each position. The rarity of a word is known only after reading its matches.</summary>
+    private ushort[] WeighTerms(RankingMap map, bool[]? excluded, int searchable, InformativeQuery query, int[] weights, int[] passages,
+        CancellationToken cancellation)
+    {
+        var workers = map.Total < ParallelSegments ? 1 : Math.Clamp(Math.Min(weights.Length, Environment.ProcessorCount / 2), 1, MaximumWorkers);
+        var connections = new List<SqliteConnection>();
+        try
+        {
+            for (var i = 0; i < workers; i++) connections.Add(Connect());
+            var scores = Enumerable.Range(0, workers).Select(_ => new ushort[map.Total]).ToArray();
+            var next = -1;
+            InParallel(workers, worker =>
+            {
+                var target = scores[worker];
+                var marks = new Marks(new ulong[(map.Total + 63) / 64]);
+                for (var term = Interlocked.Increment(ref next); term < weights.Length; term = Interlocked.Increment(ref next))
+                {
+                    Array.Clear(marks.Bits); marks.Count = 0;
+                    WalkTerm(connections[worker], map, excluded, string.Join(" OR ", query.Spellings(query.Ranking[term]).Select(FtsPhrase)), ref marks, cancellation);
+                    passages[term] = marks.Count;
+                    var weight = weights[term] = InformativeRanking.Weight(marks.Count, searchable);
+                    for (var word = 0; word < marks.Bits.Length; word++)
+                        for (var bits = marks.Bits[word]; bits != 0; bits &= bits - 1)
+                            target[word * 64 + BitOperations.TrailingZeroCount(bits)] += (ushort)weight;
+                }
+            });
+            for (var i = 1; i < workers; i++)
+                for (var position = 0; position < scores[0].Length; position++) scores[0][position] += scores[i][position];
+            return scores[0];
+        }
+        finally { foreach (var connection in connections) connection.Dispose(); }
+    }
+
+    private interface IPositions { void Add(int position); }
+    private readonly struct Counts(byte[] values) : IPositions { public void Add(int position) => values[position]++; }
+    private struct Marks(ulong[] bits) : IPositions
+    {
+        internal readonly ulong[] Bits = bits;
+        internal int Count;
+        public void Add(int position) { Bits[position >> 6] |= 1UL << position; Count++; }
+    }
+
     /// <summary>How many query terms each position has, one byte per published segment.</summary>
     private byte[] CountTerms(RankingMap map, bool[]? excluded, List<string> terms, CancellationToken cancellation)
     {
@@ -500,10 +612,17 @@ internal sealed partial class LibraryIndexStore
 
     private static void CountTerm(SqliteConnection connection, RankingMap map, bool[]? excluded, string term, byte[] counts, CancellationToken cancellation)
     {
+        var target = new Counts(counts);
+        WalkTerm(connection, map, excluded, FtsPhrase(term), ref target, cancellation);
+    }
+
+    private static void WalkTerm<T>(SqliteConnection connection, RankingMap map, bool[]? excluded, string expression, ref T target,
+        CancellationToken cancellation) where T : struct, IPositions
+    {
         var code = raw.sqlite3_prepare_v2(connection.Handle, "SELECT rowid FROM segments_fts WHERE segments_fts MATCH ?1 ORDER BY rowid", out var statement);
         using (statement)
         {
-            if (code == raw.SQLITE_OK) code = raw.sqlite3_bind_text(statement, 1, FtsPhrase(term));
+            if (code == raw.SQLITE_OK) code = raw.sqlite3_bind_text(statement, 1, expression);
             if (code != raw.SQLITE_OK) throw new SqliteException("No se pudo consultar el índice de texto.", code);
             var runs = map.Runs; var run = 0; var rows = 0;
             while ((code = raw.sqlite3_step(statement)) == raw.SQLITE_ROW)
@@ -514,7 +633,7 @@ internal sealed partial class LibraryIndexStore
                 while (run < runs.Length && seq >= runs[run].FirstSeq + runs[run].Count) run++;
                 if (run == runs.Length) return;
                 if (seq < runs[run].FirstSeq || excluded is not null && excluded[runs[run].Version]) continue;
-                counts[runs[run].Position + (int)(seq - runs[run].FirstSeq)]++;
+                target.Add(runs[run].Position + (int)(seq - runs[run].FirstSeq));
             }
             if (code != raw.SQLITE_DONE) throw new SqliteException("No se pudo consultar el índice de texto.", code);
         }

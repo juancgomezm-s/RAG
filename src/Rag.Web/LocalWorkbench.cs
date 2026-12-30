@@ -415,9 +415,10 @@ internal sealed partial class LocalWorkbench
 
         Wire.Require(_embeddings is not null, "La consulta híbrida necesita un perfil local de embeddings.");
         using var embeddings = _embeddings.Create();
-        // Preserve the bounded authorized candidate context for generation and its reviews.
-        // Literal preference is only for presenting retrieved passages, never a proof of sufficiency.
-        var context = Context(query, DocumentHybridMode.Hybrid, input.ProductSupport && input.Mode == "hybrid");
+        // A written answer reads the bounded authorized candidates, without the passages about something else when some name
+        // what was asked. That is only which passages it reads, never a proof that they are enough.
+        var context = Context(query, DocumentHybridMode.Hybrid, input.ProductSupport && input.Mode == "hybrid",
+            focus: input.ProductSupport || input.Mode != "hybrid", written: input.Mode != "hybrid");
         if (input.Mode == "hybrid")
         {
             var found = await _workspace.BuildDocumentEmbeddingContextAsync(_index, context, embeddings, cancellation);
@@ -460,8 +461,9 @@ internal sealed partial class LocalWorkbench
             return Ranked(mode, null, []);
         using var embeddings = _snapshotFixtures is null ? _embeddings!.Create() : _snapshotFixtures.CreateEmbeddings();
         var context = Context(query, mode == "lexical" ? DocumentHybridMode.Lexical : DocumentHybridMode.Hybrid,
-            options?.ProductSupport == true && mode is ("lexical" or "hybrid"))
-            with { ExpandDocxTableRows = expandDocxTableRows, MaxSegments = docxRowMaxSegments, MaxUtf8Bytes = docxRowMaxUtf8Bytes };
+            options?.ProductSupport == true && mode is ("lexical" or "hybrid"), focus: options?.ProductSupport == true || mode is "answer" or "synthesis",
+            written: mode is "answer" or "synthesis")
+            with { ExpandDocxTableRows = expandDocxTableRows, MaxSegments = expandDocxTableRows || mode is not ("answer" or "synthesis") ? docxRowMaxSegments : WrittenPassages, MaxUtf8Bytes = docxRowMaxUtf8Bytes };
         context = context with { Search = context.Search with { MaxQueryTerms = maxQueryTerms == 16 ? null : maxQueryTerms } };
         DocumentLibraryQuery result;
         if (mode is "answer" or "synthesis")
@@ -497,8 +499,15 @@ internal sealed partial class LocalWorkbench
         return Ranked(mode, result.Context?.Search.IndexSha256, citations, retrievalTrace);
     }
 
-    private static DocumentHybridContextSpec Context(string query, DocumentHybridMode mode, bool productSupport = false) =>
-        new(new(query, mode, Match: "any", TopK: 3) { PreferredLexicalTerm = productSupport ? DocumentQuerySupport.SingleContentTerm(query) : null }, NeighborRadius: 0, MaxResources: 3, MaxSegments: 3, MaxUtf8Bytes: 6500);
+    /// <summary>Passages a written answer can read. A page can be much shorter than the largest passage; the text limit does not change.</summary>
+    private const int WrittenPassages = 6;
+
+    private static DocumentHybridContextSpec Context(string query, DocumentHybridMode mode, bool productSupport = false, bool focus = false, bool written = false) =>
+        new(new(query, mode, Match: "any", TopK: written ? WrittenPassages : 3)
+        {
+            PreferredLexicalTerm = productSupport ? DocumentQuerySupport.SingleContentTerm(query) : null,
+            TermRanking = InformativeRanking.Version, FocusTerms = focus
+        }, NeighborRadius: 0, MaxResources: 3, MaxSegments: written ? WrittenPassages : 3, MaxUtf8Bytes: 6500);
 
     private DocumentGeneration CreateGenerator(string mode) =>
         _generator!.Create(mode == "synthesis" ? DocumentAnswerStyle.Synthesis : DocumentAnswerStyle.Extractive);

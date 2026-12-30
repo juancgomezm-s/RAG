@@ -177,12 +177,13 @@ public sealed partial class WorkspaceStore
                 && (DocumentTextExtraction.IsDocx(document.Path)
                     ? document.DocxExtractor == DocumentDocxExtraction.Extractor && document.PdfExtractor is null
                     : document.DocxExtractor is null)
+                && (document.TextSegmenter is null || indexed && DocumentTextExtraction.ValidSegmenter(document.TextSegmenter, document.Path))
                 && (document.IngestionBudget is null || Workspace.ValidIngestionBudgetProfile(document.IngestionBudget)
                     && document.IngestionBudget.MaxSegmentsPerDocument != Workspace.LibraryDefaultMaxSegmentsPerDocument)
                 && document.IngestionBudget?.Id == sync.IngestionBudget?.Id
                 && document.VersionId == Workspace.LibraryVersionId(document.ResourceId, document.Sha256,
                     document.IdentityPath is null ? null : document.Path, document.PdfExtractor, document.DocxExtractor,
-                    document.CsvExtractor, document.IngestionBudget, document.XlsxExtractor)
+                    document.CsvExtractor, document.IngestionBudget, document.XlsxExtractor, document.TextSegmenter)
                 && documents.TryAdd(document.ResourceId, document), "Documento duplicado o ajeno a la biblioteca.");
         }
         var completed = new HashSet<string>(StringComparer.Ordinal);

@@ -54,12 +54,13 @@ internal static class DocumentLargeExtraction
     internal static DocumentCorpusSpec Spec(LibraryDocument document, string name, DocumentCorpusPart part) =>
         new(document.VersionId, [name], MaxFileBytes: checked((int)FileLimit(name)), MaxTotalBytes: 4 * 1024 * 1024,
             MaxSegmentBytes: DocumentTextExtraction.IsCsv(name) || DocumentTextExtraction.IsXlsx(name) ? MaxRowSegmentBytes : MaxTextSegmentBytes,
-            MaxSegments: PartFragmentLimit(name))
+            MaxSegments: PartFragmentLimit(name, document.TextSegmenter))
         {
             PdfExtractor = DocumentPdfExtraction.IsPdf(name) ? document.PdfExtractor ?? DocumentPdfExtraction.Extractor : null,
             DocxExtractor = DocumentTextExtraction.IsDocx(name) ? document.DocxExtractor ?? DocumentDocxExtraction.Extractor : null,
             CsvExtractor = DocumentTextExtraction.IsCsv(name) ? document.CsvExtractor ?? DocumentCsvExtraction.Extractor : null,
             XlsxExtractor = DocumentTextExtraction.IsXlsx(name) ? document.XlsxExtractor ?? DocumentXlsxExtraction.Extractor : null,
+            TextSegmenter = document.TextSegmenter,
             Part = part
         };
 
@@ -89,7 +90,7 @@ internal static class DocumentLargeExtraction
     };
 
     /// <summary>Reads the whole document without keeping it and returns its totals; throws when it cannot be read.</summary>
-    internal static DocumentLargeTotals Inspect(string path, string name, CancellationToken cancellation)
+    internal static DocumentLargeTotals Inspect(string path, string name, CancellationToken cancellation, string? textSegmenter = null)
     {
         int parts = 0, fragments = 0, rows = 0, sheets = 0, blocks = 0;
         Read(path, name, "", null, _ => "", part =>
@@ -99,7 +100,7 @@ internal static class DocumentLargeExtraction
             rows = Math.Max(rows, part.Csv?.DataRowCount ?? part.Xlsx?.DataRowCount ?? 0);
             sheets = Math.Max(sheets, part.Xlsx?.SheetCount ?? 0);
             blocks = Math.Max(blocks, part.Docx?.BlockCount ?? 0);
-        }, cancellation);
+        }, cancellation, textSegmenter);
         if (fragments == 0) throw new DocumentUnreadableException("NO_TEXT", Reason("NO_TEXT"));
         return new(parts, fragments, rows, sheets, blocks);
     }
@@ -109,7 +110,7 @@ internal static class DocumentLargeExtraction
     /// PDF files are read by the Docling worker instead.
     /// </summary>
     internal static void Read(string path, string name, string sourceSha256, DocumentLargeTotals? totals, Func<int, string> partSource,
-        Action<DocumentPart> sink, CancellationToken cancellation)
+        Action<DocumentPart> sink, CancellationToken cancellation, string? textSegmenter = null)
     {
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 128 * 1024, FileOptions.SequentialScan);
         if (stream.Length > FileLimit(name))
@@ -127,13 +128,13 @@ internal static class DocumentLargeExtraction
         if (DocumentTextExtraction.IsCsv(name)) DocumentCsvExtraction.ReadParts(stream, name, Source, sourceSha256, totals, Emit, cancellation);
         else if (DocumentTextExtraction.IsXlsx(name)) DocumentXlsxExtraction.ReadParts(stream, name, Source, sourceSha256, totals, Emit, cancellation);
         else if (DocumentTextExtraction.IsDocx(name)) DocumentDocxExtraction.ReadParts(stream, name, Source, sourceSha256, totals, Emit, cancellation);
-        else if (Path.GetExtension(name).ToLowerInvariant() is ".txt" or ".md") ReadText(stream, Emit, cancellation);
+        else if (Path.GetExtension(name).ToLowerInvariant() is ".txt" or ".md") ReadText(stream, textSegmenter, Emit, cancellation);
         else throw new DocumentUnreadableException("UNSUPPORTED_FORMAT", "Formato no admitido.");
     }
 
-    private static void ReadText(Stream stream, Action<DocumentPart> emit, CancellationToken cancellation)
+    private static void ReadText(Stream stream, string? textSegmenter, Action<DocumentPart> emit, CancellationToken cancellation)
     {
-        var spec = new DocumentCorpusSpec("window", ["window.txt"], MaxSegmentBytes: MaxTextSegmentBytes);
+        var spec = new DocumentCorpusSpec("window", ["window.txt"], MaxSegmentBytes: MaxTextSegmentBytes) { TextSegmenter = textSegmenter };
         var buffer = new byte[PartBytes];
         long start = 0;
         int held = 0;
@@ -228,7 +229,8 @@ internal static class DocumentLargeExtraction
         return bundle;
     }
 
-    private static int PartFragmentLimit(string name) => DocumentPdfExtraction.IsPdf(name) ? 5000 : 2 * PartBytes / MaxTextSegmentBytes;
+    private static int PartFragmentLimit(string name, string? textSegmenter) => DocumentPdfExtraction.IsPdf(name) ? 5000
+        : textSegmenter is null ? 2 * PartBytes / MaxTextSegmentBytes : PartBytes / DocumentTextExtraction.MinimumSectionBytes + 2;
 
     private static bool ValidLocation(EvidenceLocation location, string name, long bytes)
     {
