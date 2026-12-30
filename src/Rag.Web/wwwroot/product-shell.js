@@ -5,6 +5,7 @@
   const management = [
     { href: "/settings.html", label: "Configuración", capability: "configure", description: "Ajustar la aplicación y revisar los cambios antes de guardarlos." },
     { href: "/upkeep.html", label: "Uso y mantenimiento", capability: "maintain", description: "Ver el espacio y la memoria que se usan, comprobar la biblioteca y preparar respaldos." },
+    { href: "/quality.html", label: "Calidad", capability: "quality", description: "Comprobar si las respuestas mejoran o empeoran y qué documentos conviene revisar." },
     { href: "/connect.html", label: "Conectar un cliente MCP", capability: "connect", description: "Consultar la conexión MCP y emitir una credencial de lectura cuando esté habilitada." },
     { href: "/index.html", label: "Herramientas avanzadas", capability: "advanced", description: "Revisar Código, fuentes, mantenimientos, automatizaciones y operación." }
   ];
@@ -29,13 +30,15 @@
     return node;
   }
 
-  /** Junto a la memoria del equipo, cuántas propuestas esperan una decisión. */
-  function waiting(count) {
-    const link = document.querySelector('#product-rail [data-page="/memory.html"]');
+  /** Junto a un acceso, cuántas cosas esperan a la persona. */
+  function counted(link, count, title, one, many) {
     link?.querySelector(".rail-count")?.remove();
-    if (link && count > 0) link.append(el("span", { class: "rail-count", title: "Propuestas por decidir" }, String(count), el("span", { class: "visually-hidden", text: count === 1 ? " propuesta por decidir" : " propuestas por decidir" })));
+    if (link && count > 0) link.append(el("span", { class: "rail-count", title }, String(count), el("span", { class: "visually-hidden", text: " " + (count === 1 ? one : many) })));
   }
+  const waiting = (count) => counted(document.querySelector('#product-rail [data-page="/memory.html"]'), count, "Propuestas por decidir", "propuesta por decidir", "propuestas por decidir");
+  const reviewing = (count) => { for (const link of document.querySelectorAll('#product-rail [data-page="/admin.html"], .admin-directory [href="/quality.html"] h2')) counted(link, count, "Avisos de Calidad", "aviso de Calidad", "avisos de Calidad"); };
   document.addEventListener("rag:waiting", (event) => waiting(event.detail));
+  document.addEventListener("rag:reviewing", (event) => reviewing(event.detail));
 
   async function load() {
     const ask = () => fetch("/api/product", { cache: "no-store" });
@@ -69,6 +72,7 @@
       if (links.children.length) options.append(links);
       else options.append(el("p", { class: "product-notice", role: "status", text: product ? "No tienes opciones de administración habilitadas. Puedes volver a Preguntar." : "No se pudo comprobar el acceso. Vuelve a Preguntar e inténtalo de nuevo." }));
     }
+    reviewing(product?.waiting?.quality ?? 0);
     const footer = el("div", { class: "rail-footer" });
     if (product?.user?.identity && product.user.name) footer.append(el("p", { text: product.user.name }));
     footer.append(el("p", {}, el("span", { class: "local-dot", "aria-hidden": "true" }), product?.user?.identity ? "Acceso con tu cuenta de Windows" : "Solo en este equipo"));

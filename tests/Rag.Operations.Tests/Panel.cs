@@ -67,7 +67,7 @@ internal static class Panel
 
             // Comprobar y reconstruir.
             await Send(HttpMethod.Post, "/api/upkeep/start", new { task = "comprobar" }); var checkedJob = await Finish("comprobar");
-            Check("comprobar-desde-la-pantalla", checkedJob.GetProperty("findings").EnumerateArray().Select(f => f.GetProperty("part").GetString() + f.GetProperty("ok").GetBoolean()).SequenceEqual(["estadoTrue", "indiceTrue", "vectoresTrue", "originalesTrue", "memoriaTrue"]), checkedJob.GetProperty("message").GetString());
+            Check("comprobar-desde-la-pantalla", checkedJob.GetProperty("findings").EnumerateArray().Select(f => f.GetProperty("part").GetString() + f.GetProperty("ok").GetBoolean()).SequenceEqual(["estadoTrue", "indiceTrue", "vectoresTrue", "originalesTrue", "memoriaTrue", "calidadTrue"]), checkedJob.GetProperty("message").GetString());
             await Send(HttpMethod.Post, "/api/upkeep/start", new { task = "reconstruir-vectores" }); Check("reconstruir-desde-la-pantalla", (await Finish("reconstruir-vectores")).GetProperty("state").GetString() == "Done");
 
             // Uno a la vez y cancelable: con el estado ocupado, el trabajo espera.

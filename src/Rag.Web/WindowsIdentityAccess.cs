@@ -175,6 +175,9 @@ internal static class AccessRouteClassifier
         "/api/team-memory/entries/{id}/erase",
         // Bloque 6: uso de espacio y memoria, comprobación y mantenimiento de la biblioteca.
         "/api/upkeep", "/api/upkeep/start", "/api/upkeep/cancel",
+        // Banco de preguntas y revisión de los documentos: enseñan preguntas y nombres de toda la biblioteca.
+        "/api/quality", "/api/quality/status", "/api/quality/start", "/api/quality/cancel", "/api/quality/questions/save", "/api/quality/questions/delete",
+        "/api/quality/findings/accept", "/api/quality/schedule",
         // F8-W: mantenimiento de la búsqueda web (estado y prueba real del proveedor).
         "/api/web-search", "/api/web-search/test",
         "/api/library/access", "/api/library/read-audiences", "/api/library/tag-sets/define", "/api/library/schema/preview", "/api/library/schema/apply", "/api/connectors", "/api/connectors/{id}", "/api/connectors/{id}/state", "/api/connectors/{id}/documents/access",

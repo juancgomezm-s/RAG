@@ -230,6 +230,16 @@
       again.addEventListener("click", () => { if (!sending) void ask(newRequestId(), turn.question, true); });
       body.append(el("p", { class: "compact" }, again));
     }
+    if (product.can.quality && turn.state === "Completed" && !turn.withheld) {
+      // La pregunta viaja por la sesión del navegador, no por la dirección.
+      const keep = el("button", { type: "button", class: "link-button", text: "Guardar en el banco de preguntas" });
+      keep.addEventListener("click", () => {
+        const cited = view.state === "unverified" ? [] : view.citations.filter((c) => !c.withheld && !c.code && c.queryWordMatch !== false);
+        sessionStorage.setItem("rag.quality.draft", JSON.stringify({ question: turn.question, documents: [...new Set(cited.map((c) => c.document))].slice(0, 10) }));
+        location.assign("/quality.html");
+      });
+      body.append(el("p", { class: "compact ask-keep" }, keep));
+    }
     box.append(body);
     return box;
   }
@@ -339,6 +349,8 @@
       ? "Deteniendo el envío; esperando la confirmación de la conversación." : "Comprobando el resultado de la consulta interrumpida.";
   });
   fresh.addEventListener("click", () => { if (sending) return; ++navigation; current = null; renderSession(); void loadSessions(); phase.textContent = ""; question.focus(); });
+  const draft = sessionStorage.getItem("rag.ask.draft");
+  if (draft !== null) { sessionStorage.removeItem("rag.ask.draft"); question.value = draft; }
   await loadSessions();
   if (document.activeElement === document.body) question.focus();
 })();

@@ -24,7 +24,7 @@ internal static class Maintenance
         // Todo bien.
         new TeamMemoryStore(state).Add(new("Pruebas", "hallazgo", "Una nota", "Texto.", "vigente", new("proyecto", null), []), new("ana", false), null, null);
         var seen = new List<LibraryUpkeepProgress>(); var good = core.CheckLibrary(Id, p => { lock (seen) seen.Add(p); });
-        Check("comprueba-cada-parte", Parts(good) == "estado+ indice+ vectores+ originales+ memoria+" && good.Single(f => f.Part == "originales").Items == Documents, Parts(good));
+        Check("comprueba-cada-parte", Parts(good) == "estado+ indice+ vectores+ originales+ memoria+ calidad+" && good.Single(f => f.Part == "originales").Items == Documents, Parts(good));
         Check("informa-del-avance", seen.Any(p => p is { Part: "originales", Done: Documents, Total: Documents }) && seen.Any(p => p.Part == "indice"));
 
         // Reconstruir: mismos resultados, sin restos de otros modelos y sin repetir identificadores.
@@ -52,9 +52,9 @@ internal static class Maintenance
         LibraryVectorMemory.LimitMebibytes = limit;
 
         // Copia dañada: se detecta, no afecta a lo demás y se repara. Un índice dañado también se detecta.
-        Damage(copy); Check("detecta-una-copia-de-vectores-danada", Checked() == "estado+ indice+ vectores- originales+ memoria+", Checked());
+        Damage(copy); Check("detecta-una-copia-de-vectores-danada", Checked() == "estado+ indice+ vectores- originales+ memoria+ calidad+", Checked());
         core.RebuildLibraryVectorCopy(Id); same = true; for (var i = 0; i < queries.Count; i++) same &= await Ask(queries[i]) == expected[i];
-        Check("reconstruir-repara-la-copia", same && Checked() == "estado+ indice+ vectores+ originales+ memoria+", Checked());
+        Check("reconstruir-repara-la-copia", same && Checked() == "estado+ indice+ vectores+ originales+ memoria+ calidad+", Checked());
         var original = Directory.GetFiles(Path.Combine(state, "document-library", "originals"), "doc-007.md", SearchOption.AllDirectories).Single(); var text = File.ReadAllBytes(original); File.WriteAllText(original, "otro contenido");
         File.Delete(Directory.GetFiles(Path.Combine(state, "document-library", "originals"), "doc-011.md", SearchOption.AllDirectories).Single());
         var originals = core.CheckLibrary(Id).Single(f => f.Part == "originales"); Check("detecta-copias-cambiadas-o-ausentes", !originals.Ok && originals.Detail!.StartsWith("2 de 60", StringComparison.Ordinal) && originals.Detail.Contains("doc-007.md") && originals.Detail.Contains("doc-011.md"), originals.Detail);
@@ -69,14 +69,14 @@ internal static class Maintenance
             using var late = new CancellationTokenSource(); var half = await Library(Path.Combine(root, "fuente-2"), Path.Combine(root, "estado-2"), embeddings);
             try { half.CheckLibrary(Id, p => { if (p.Part == "indice") late.Cancel(); }, late.Token); } catch (OperationCanceledException) { cancelled++; }
             try { half.RebuildLibraryVectorCopy(Id, late.Token); } catch (OperationCanceledException) { cancelled++; }
-            Check("se-puede-detener", cancelled == 3 && Parts(half.CheckLibrary(Id)) == "estado+ indice+ vectores+ originales+ memoria+", cancelled + " " + Parts(half.CheckLibrary(Id)));
+            Check("se-puede-detener", cancelled == 3 && Parts(half.CheckLibrary(Id)) == "estado+ indice+ vectores+ originales+ memoria+ calidad+", cancelled + " " + Parts(half.CheckLibrary(Id)));
         }
 
         // El almacenamiento anterior: se comprueba y no tiene copia de vectores.
         var small = Directory.CreateDirectory(Path.Combine(root, "fuente-3")).FullName; File.WriteAllText(Path.Combine(small, "a.md"), "# Uno\n\nTexto."); var legacy = new Workspace(Path.Combine(root, "estado-3")); legacy.Initialize();
         while ((await legacy.SyncDocumentLibraryAsync("anterior", small, embeddings)).Outcome == LibrarySyncOutcome.Pending) { }
         var refused = false; try { legacy.RebuildLibraryVectorCopy("anterior"); } catch (ArgumentException) { refused = true; } catch (InvalidOperationException) { refused = true; }
-        Check("almacenamiento-anterior", Parts(legacy.CheckLibrary("anterior")) == "estado+ originales+ memoria+" && refused, Parts(legacy.CheckLibrary("anterior")));
+        Check("almacenamiento-anterior", Parts(legacy.CheckLibrary("anterior")) == "estado+ originales+ memoria+ calidad+" && refused, Parts(legacy.CheckLibrary("anterior")));
     }
 
     internal static async Task<Workspace> Library(string input, string state, IDocumentEmbeddings embeddings)

@@ -57,6 +57,7 @@ public sealed partial class Workspace
                 return ($"{damaged.Count} de {documents.Count} copias faltan o no coinciden con lo publicado: {string.Join(", ", first)}{(damaged.Count > first.Count ? "…" : "")}", documents.Count);
             });
         Part("memoria", () => (CheckDatabaseFile(Path.Combine(_store.DirectoryPath, TeamMemoryStore.FileName), cancellation), 0));
+        Part("calidad", () => (CheckDatabaseFile(Path.Combine(_store.DirectoryPath, QualityStore.FileName), cancellation), 0));
         return findings;
     }
 

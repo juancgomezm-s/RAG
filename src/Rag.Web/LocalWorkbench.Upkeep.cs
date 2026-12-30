@@ -49,6 +49,7 @@ internal sealed partial class LocalWorkbench
             _ when Under(relative, "document-library/originals") => "originales",
             _ when Under(relative, "document-library/publication-proofs") => "comprobantes",
             _ when relative.StartsWith("team-memory.sqlite", StringComparison.OrdinalIgnoreCase) => "memoria",
+            _ when relative.StartsWith(QualityStore.FileName, StringComparison.OrdinalIgnoreCase) => "calidad",
             _ when relative.StartsWith("workspace", StringComparison.OrdinalIgnoreCase) && !relative.Contains('/') => "estado",
             _ => "otros"
         });

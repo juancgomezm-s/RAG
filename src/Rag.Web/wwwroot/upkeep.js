@@ -3,7 +3,7 @@
 // su último resultado. Medir y comprobar no cambian nada; reconstruir rehace una copia que se deduce del índice.
 const upkeepParts = {
   indice: "Índice de búsqueda", vectores: "Copia de vectores para buscar más rápido", originales: "Copia de los documentos publicados",
-  comprobantes: "Comprobantes de publicaciones anteriores", memoria: "Memoria del equipo", estado: "Estado y catálogo", otros: "Otros",
+  comprobantes: "Comprobantes de publicaciones anteriores", memoria: "Memoria del equipo", calidad: "Banco de preguntas y revisiones", estado: "Estado y catálogo", otros: "Otros",
   documentos: "Documentos", cargas: "Cargas sin terminar", reemplazados: "Archivos reemplazados al cargar", espacio: "Archivos"
 };
 const upkeepTasks = { medir: "Medir el espacio", comprobar: "Comprobar la biblioteca", "reconstruir-vectores": "Reconstruir la copia de vectores" };
@@ -131,7 +131,7 @@ if (typeof document !== "undefined") (async function () {
       el("p", { text: b.bytes === null ? "Mide el espacio para saber cuánto ocuparía." : "Contenido por respaldar: " + upkeepBytes(b.bytes) + " en " + count(b.files) + " archivos. El paquete se comprime." }),
       tight ? el("p", { class: "product-notice warning", text: "Este disco no tiene sitio para otro tanto. Guarda el paquete en otro disco." }) : null,
       b.files > b.maximumFiles ? el("p", { class: "product-notice warning", text: "Son más archivos de los que admite un paquete (" + count(b.maximumFiles) + "). Copia la carpeta con RAG detenido." }) : null,
-      el("p", { class: "compact", text: "Incluye la copia de los documentos publicados, permisos, historial y memoria del equipo. No incluye la carpeta de documentos ni la copia de vectores, que se rehace sola." }),
+      el("p", { class: "compact", text: "Incluye la copia de los documentos publicados, permisos, historial, memoria del equipo y banco de preguntas. No incluye la carpeta de documentos ni la copia de vectores, que se rehace sola." }),
       el("ol", {}, el("li", { text: "Detén RAG: el respaldo necesita que nadie escriba mientras tanto." }), el("li", {}, command("Crea el paquete en otra carpeta o en otro disco:", b.commands.create)),
         el("li", {}, command("Compruébalo:", b.commands.verify)), el("li", { text: "Vuelve a iniciar RAG." })),
       el("p", { class: "compact muted", text: "Los paquetes de hasta " + upkeepBytes(b.screenLimitBytes) + " también se comprueban en Herramientas avanzadas. Para llevar la biblioteca a otro equipo con sus documentos, usa «pilot portable-create»." }));

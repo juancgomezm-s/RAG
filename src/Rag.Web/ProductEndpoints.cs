@@ -28,6 +28,8 @@ internal sealed class ProductContext
     public required bool ActivityJournal { get; init; }
     /// <summary>Memoria del equipo; null en los anfitriones que no la ofrecen.</summary>
     public TeamMemoryService? Memory { get; init; }
+    /// <summary>Banco de preguntas y revisión de documentos; null en los anfitriones sin biblioteca.</summary>
+    public QualityService? Quality { get; init; }
     public string LocalMcpUrl => $"http://{Authority}/mcp";
     public string? NetworkMcpUrl => NetworkAuthority is null ? null : $"https://{NetworkAuthority}/mcp";
 }
@@ -282,8 +284,8 @@ internal static class ProductEndpoints
                 web = workbench.WebSearch is { } webSearch
                     ? new { enabled = workbench.WebSearchAllowed, provider = webSearch.Provider, label = webSearch.Label, external = webSearch.External, description = admin ? webSearch.Describe() : null }
                     : (object)new { enabled = false },
-                can = new { remember = contribute && ctx.Memory is not null, ask = workbench.HasLibrary, documents = contribute && workbench.ManagesLibrary, configure = admin, connect = admin && ctx.McpEnabled, maintain = admin && workbench.HasLibrary, advanced = admin, memory = ctx.Memory is not null },
-                waiting = new { proposals = contribute ? ctx.Memory?.WaitingProposals() ?? 0 : 0 },
+                can = new { remember = contribute && ctx.Memory is not null, ask = workbench.HasLibrary, documents = contribute && workbench.ManagesLibrary, configure = admin, connect = admin && ctx.McpEnabled, maintain = admin && workbench.HasLibrary, quality = admin && ctx.Quality is not null, advanced = admin, memory = ctx.Memory is not null },
+                waiting = new { proposals = contribute ? ctx.Memory?.WaitingProposals() ?? 0 : 0, quality = admin ? ctx.Quality?.Waiting() ?? 0 : 0 },
                 settings = new { pendingRestart = ctx.Settings.Applies && current != ctx.Settings.LoadedSha256, issues = admin ? ctx.Settings.StartupIssues : [] }
             });
         });
@@ -302,6 +304,7 @@ internal static class ProductEndpoints
         DocumentUploadEndpoints.Map(app, ctx);
         if (ctx.Memory is { } memory) TeamMemoryEndpoints.Map(app, ctx, memory);
         UpkeepEndpoints.Map(app, ctx);
+        QualityEndpoints.Map(app, ctx);
         app.MapGet("/api/documents", (HttpContext http, CancellationToken token, int? offset, int? limit, string? filter, bool? list, bool? unreadable) =>
             ctx.CanContribute(http) ? Results.Ok(workbench.ProductDocuments(token, offset ?? 0, limit ?? 200, filter?.Length > 240 ? filter[..240] : filter, list == true, unreadable == true))
                 : Forbidden("Solo quien aporta documentos ve esta pantalla."));

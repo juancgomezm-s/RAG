@@ -45,6 +45,8 @@ implementar todo ABL ni convierte omisiones de un subconjunto en defectos.
 
 **Bloque 6, operación y escala:** construido y validado localmente con datos sintéticos, hasta 100.000 documentos. Quedan pendientes PostgreSQL, la limpieza de versiones antiguas en índices de más de 32 MiB y los ensayos con un modelo real. [Detalle y límites](F7_OPERACION_ESCALA.md).
 
+**Calidad:** banco de preguntas para saber si RAG mejora o empeora, y revisión semanal de los documentos. Construido y validado localmente con datos sintéticos; falta medir con un modelo real y preguntas de la organización. [Detalle y límites](F7_CALIDAD.md).
+
 Contraste actualizado de F2: [FIELD LIKE escalar y frontera de aceptación](F2_LIKE_ESCALARES.md).
 
 Caso público posterior medido: [ProDataSet de pedidos](F2_PRODATASET_PUBLICO.md).

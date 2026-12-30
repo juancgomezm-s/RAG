@@ -739,13 +739,15 @@ if (profileStateDirectory is not null && productSettings is not null)
 {
     Func<HttpContext, bool> productContributor = http => accessPolicy is null || OperatingSystem.IsWindows()
         && RequestIdentity.Principal(http) is { } principal && accessPolicy.RoleFor(principal, identityLibrarySpace ?? "*") >= AccessRole.Contributor;
+    var teamMemory = new TeamMemoryStore(profileStateDirectory);
     var product = new ProductContext
     {
         Workbench = workbench, Settings = productSettings, Authority = authority, Port = port, Gate = queryGate,
         IsAdmin = studioAdmin, CanContribute = productContributor, IdentityEnabled = accessPolicy is not null, Ui = productUi,
         McpEnabled = mcpEnabled, NetworkAuthority = exposure is { OpenHttp: false } ? exposure.PublicAuthority : null, BusinessExample = businessOperations is not null,
         ActivityJournal = activityJournal is not null,
-        Memory = new(new TeamMemoryStore(profileStateDirectory), workbench, accessPolicy is not null,
+        Quality = workbench.HasLibrary ? new(new QualityStore(profileStateDirectory), workbench, queryGate, teamMemory) : null,
+        Memory = new(teamMemory, workbench, accessPolicy is not null,
             // Cada fuente de código tiene su propio permiso: sin él, la evidencia se ve como «sin comprobar».
             new(code?.Root, managedCode, repositoryCode, (http, source) => accessPolicy is null || OperatingSystem.IsWindows()
                 && RequestIdentity.Principal(http) is { } reader && accessPolicy.RoleFor(reader, "code:" + source) is not null))

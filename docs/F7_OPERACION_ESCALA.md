@@ -13,6 +13,8 @@ En **Administración › Uso y mantenimiento**, solo para administradores:
 - **Reconstruir la copia de vectores.** Es la única reparación desde la pantalla, porque esa copia sale siempre del índice. Las preguntas que coincidan con ella siguen funcionando.
 - **Respaldo.** Da las órdenes ya escritas con la ruta de la instalación. El respaldo se hace con RAG detenido.
 
+Qué documentos conviene revisar y si las respuestas mejoran o empeoran está aparte, en [Calidad](F7_CALIDAD.md).
+
 Se ejecuta un trabajo a la vez. Las rutas son `/api/upkeep`, `/api/upkeep/start` y `/api/upkeep/cancel`.
 
 El máximo de memoria se puede fijar también con `--vector-memory-mib` o con `RAG_VECTOR_MEMORY_MIB`; lo indicado al arrancar manda sobre la pantalla. El ajuste solo se escribe en `rag-settings.json` si es distinto de 256 MiB. Una versión anterior de RAG no reconoce ese apartado y descarta el archivo entero de configuración: antes de volver a ella, deja el valor en 256.

@@ -55,7 +55,7 @@ async function stop(p) { if (p && p.exitCode === null && p.signalCode === null) 
     check('memoria-y-limite', await ev(says('de un máximo de 256 MiB')) && await ev(says('No hay publicaciones ni cargas pendientes.')));
     check('orden-de-respaldo-lista-para-copiar', await ev(`document.querySelector('#upkeep-backup pre').textContent.includes(${JSON.stringify("--state '" + state + "'")})`));
     await press('Comprobar ahora'); await until(says('Todo lo comprobado está bien.'), 'comprobación');
-    check('comprueba-la-biblioteca', await ev(`document.querySelectorAll('#upkeep-check li').length === 5`) && await ev(says('(30 documentos)')) && await fits(1440));
+    check('comprueba-la-biblioteca', await ev(`document.querySelectorAll('#upkeep-check li').length === 6`) && await ev(says('(30 documentos)')) && await fits(1440));
     await shot('1-uso');
 
     // Falta la copia de un documento publicado: se dice cuál y qué hacer.
