@@ -54,6 +54,25 @@ internal static class PriceCases
         Kept("el-codigo-no-se-toca", "echo $1 $20 00x", "Se usa `echo $1 $2`.", "Se usa 1,20 como valor.");
     }
 
+    /// <summary>El modelo da bien el precio y cita otra página del mismo producto, que no lo trae: el revisor lo rechazaba.</summary>
+    internal static async Task Citations(Action<string, bool, string> check)
+    {
+        const string facts = "Solvara favorece la hidratación.", other = "PERLANA® Crema para manos\n$310 00";
+        async Task Goes(string name, string text, string first, string second, string? expected, params string[] names)
+        {
+            var answer = await WritingCases.Ask(new(0) { Drafts = [(text, "C2.1")] }, "¿Cuánto cuesta Solvara?", first, second: second, names: [.. names]);
+            var got = answer.Claims is [{ } claim] ? claim.Citation + ": " + claim.Quote : "sin afirmación";
+            check(name, expected is null ? answer.Claims is null or [] || !got.StartsWith("C1", StringComparison.Ordinal) : got.StartsWith("C1", StringComparison.Ordinal) && got.Contains(expected) && answer.Citations is ["C1"], got);
+        }
+        await Goes("el-precio-se-cita-donde-esta", "Solvara cuesta $520 00.", Card, facts, "$520 00", "solvara");
+        await Goes("aunque-lo-escriba-de-otra-forma", "Cada cápsula de Solvara cuesta $520.", Card, facts, "$520 00", "solvara");
+        await Goes("nunca-en-la-ficha-de-otro-producto", "Solvara cuesta $310 00.", other, facts, null, "solvara");
+        await Goes("si-la-cita-ya-lo-trae-no-se-mueve", "Solvara cuesta $520 00.", Card, "Solvara en oferta\n$520 00", null, "solvara");
+        await Goes("sin-saber-el-producto-no-se-mueve", "Cuesta $520 00.", Card, facts, null, "solvara");
+        await Goes("una-cifra-que-nadie-da-no-se-mueve", "Solvara cuesta $999 00.", Card, facts, null, "solvara");
+        await Goes("lo-que-no-es-un-precio-no-se-mueve", "Solvara trae 30 cápsulas.", Card, facts, null, "solvara");
+    }
+
     /// <summary>Con el modelo simulado que comete el fallo, por el mismo camino que usa Preguntar.</summary>
     internal static async Task Answer(string root, IDocumentEmbeddings embeddings, Action<string, bool, string> check)
     {
@@ -72,6 +91,12 @@ internal static class PriceCases
         using var other = new DocumentGeneration(new("http://127.0.0.1:1", "ficticio:latest", new string('a', 64), MaxOutputTokens: 512, MaxPromptUtf8Bytes: 32768), DocumentAnswerStyle.Synthesis, () => model);
         var asked = (await workspace.AnswerDocumentLibraryAsync("precio", spec with { Search = spec.Search with { Query = "¿Cuánto cuesta cada cápsula de Solvara?" } }, embeddings, other)).Answer!;
         check("si-la-pide-se-da-el-del-producto-y-se-avisa", asked is { Answer: "Solvara cuesta $520.00.", UnpricedUnit: "cápsula" }, asked.Answer + " " + asked.UnpricedUnit);
+        // El revisor real rechaza a veces «cada cápsula cuesta $520», con razón: la frase se corrige antes de que la lea.
+        model = new WritingCases.Model(0) { Drafts = [("Cada cápsula de Solvara cuesta $520 00.", "C1.1")], Refused = "cápsula de Solvara" };
+        using var strict = new DocumentGeneration(new("http://127.0.0.1:1", "ficticio:latest", new string('a', 64), MaxOutputTokens: 512, MaxPromptUtf8Bytes: 32768), DocumentAnswerStyle.Synthesis, () => model);
+        var kept = (await workspace.AnswerDocumentLibraryAsync("precio", spec with { Search = spec.Search with { Query = "¿Cuánto cuesta cada cápsula de Solvara?" } }, embeddings, strict)).Answer!;
+        check("un-revisor-estricto-no-deja-sin-respuesta", kept is { Answer: "Solvara cuesta $520.00.", UnpricedUnit: "cápsula" }, kept.Answer);
+        check("el-revisor-lee-los-centavos-del-documento", model.Calls.Where(c => c.Claims > 0).ToList() is { Count: > 0 } reviews && reviews.All(c => c.Input.Contains("Solvara cuesta $520 00.")), string.Join(" | ", model.Calls.Select(c => c.Input)));
         var noted = AnswerAmounts.Note(new("synthesis", "Answered", "", null, [], Answer: asked.Answer, Claims: [new(asked.Answer, "e1", "$520 00")]) { UnpricedUnit = asked.UnpricedUnit }).Answer!;
         check("el-aviso-se-lee-en-la-respuesta", noted.StartsWith("Solvara cuesta $520.00.\n\nNota:", StringComparison.Ordinal) && noted.Contains("«cápsula»"), noted);
         check("la-cita-queda-como-en-el-documento", answer.Claims is [{ Quote: var quote }] && Card.ReplaceLineEndings(" ").Contains(quote.Trim()) && quote.Contains("$520 00"), answer.Claims?.FirstOrDefault()?.Quote ?? "");

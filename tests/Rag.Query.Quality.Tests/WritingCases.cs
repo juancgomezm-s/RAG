@@ -92,7 +92,7 @@ internal static class WritingCases
         Check("dos-nombres-no-se-tocan", "solvara perlana", ["solvara", "perlana"], "solvara perlana");
     }
 
-    private static async Task<DocumentGeneration.Selection> Ask(Model model, string question, string text, int tokens = 512, string? provider = null,
+    internal static async Task<DocumentGeneration.Selection> Ask(Model model, string question, string text, int tokens = 512, string? provider = null,
         string? second = null, List<string>? names = null)
     {
         DocumentContextCitation Cite(string id, string passage)
@@ -115,6 +115,7 @@ internal static class WritingCases
         internal List<Call> Calls { get; } = [];
         internal bool Reject { get; init; }
         internal string Rejected { get; init; } = "";
+        internal string? Refused { get; init; }
         internal string Evidence { get; init; } = Fact;
         internal (string Text, string Citation)[]? Drafts { get; init; }
         public Task<T> RunAsync<T>(Func<DocumentChat, CancellationToken, Task<T>> operation, CancellationToken cancellation) => operation((instructions, input, format, _) => Task.FromResult(Reply(instructions, input, format)), cancellation);
@@ -131,7 +132,7 @@ internal static class WritingCases
             var items = proposed.EnumerateArray().ToList();
             var excerpts = fields.GetProperty("supported").GetProperty("items").GetProperty("type").GetString() == "object";
             Calls.Add(new(input, excerpts, items.Count));
-            var ids = items.Where(i => !Reject && (Rejected.Length == 0 || !i.GetProperty("text").GetString()!.Contains("dato " + Rejected))).Select(i => i.GetProperty("id").GetInt32()).ToList();
+            var ids = items.Where(i => !Reject && (Refused is null || !i.GetProperty("text").GetString()!.Contains(Refused, StringComparison.OrdinalIgnoreCase)) && (Rejected.Length == 0 || !i.GetProperty("text").GetString()!.Contains("dato " + Rejected))).Select(i => i.GetProperty("id").GetInt32()).ToList();
             if (fields.TryGetProperty("relevant", out _)) return Wire.Encode(new { supported = ids, relevant = ids, complete = ids.Count > 0 });
             var coverage = ids.Count > 0 ? "complete" : "none";
             return excerpts ? Wire.Encode(new { supported = ids.Select(id => new { id, evidence = items.Single(i => i.GetProperty("id").GetInt32() == id).GetProperty("whole").GetBoolean() ? "" : Evidence }), coverage }) : Wire.Encode(new { supported = ids, coverage });

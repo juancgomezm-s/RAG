@@ -39,18 +39,14 @@ internal static class DocumentPrices
     private static readonly Regex Amount = new(Money, Options);
     private static readonly Regex Priced = new(Money + "|" + PriceWord, Options);
     private static readonly Regex Cents = new(@"(?<sign>[$€][^\S\r\n]?)(?<whole>\d{1,3}(?:[.,]\d{3})+|\d+)(?<mark>[^\S\r\n]|,)(?<cents>\d{2})(?![\d])(?![.,]\d)", Options);
-    internal static string Fingerprint { get; } = Wire.Id("document-prices/1", AfterPrice.ToString(), BeforePrice.ToString(), OfPrice.ToString(), Subject.ToString(), AskedUnit.ToString(), Clause.ToString(), Priced.ToString(), Cents.ToString());
+    private static readonly Regex Figure = new(@"[$€]\s?(?<whole>\d{1,3}(?:[.,]\d{3})+|\d+)(?:[ .,](?<cents>\d{2})(?!\d))?", Options);
+    internal static string Fingerprint { get; } = Wire.Id("document-prices/3", AfterPrice.ToString(), BeforePrice.ToString(), OfPrice.ToString(), Subject.ToString(), AskedUnit.ToString(), Clause.ToString(), Priced.ToString(), Cents.ToString(), Figure.ToString());
 
     /// <summary>The text with its prices as the source gives them: without a unit that the source does not price, and with a point before the cents.</summary>
     internal static string AsWritten(string text, string source)
     {
         if (!text.Any(char.IsDigit)) return text;
-        text = AfterPrice.Replace(text, match => Prices(source, match.Groups["unit"].Value) ? match.Value : match.Groups["price"].Value);
-        text = BeforePrice.Replace(text, match => Prices(source, match.Groups["unit"].Value) ? match.Value : "");
-        text = OfPrice.Replace(text, match => Prices(source, match.Groups["unit"].Value) ? match.Value : match.Groups["name"].Success ? match.Groups["name"].Value + " " : "");
-        text = Subject.Replace(text, match => Prices(source, match.Groups["unit"].Value) ? match.Value
-            : match.Index == 0 ? match.Groups["next"].Value.ToUpperInvariant() : match.Groups["next"].Value);
-        return Cents.Replace(text, match =>
+        return Cents.Replace(WithoutForeignUnit(text, source), match =>
         {
             var (sign, whole, cents) = (match.Groups["sign"].Value, match.Groups["whole"].Value, match.Groups["cents"].Value);
             var dotted = whole.Contains('.');
@@ -61,6 +57,23 @@ internal static class DocumentPrices
             return same ? match.Value : sign + whole + (dotted ? "," : ".") + cents;
         });
     }
+
+    /// <summary>
+    /// Only the first part, for a draft. The reviewer is right to reject «each capsule costs $520», and then the person has no
+    /// answer, so it reads what the page does say. The cents stay as the page writes them until it has read them.
+    /// </summary>
+    internal static string WithoutForeignUnit(string text, string source)
+    {
+        text = AfterPrice.Replace(text, match => Prices(source, match.Groups["unit"].Value) ? match.Value : match.Groups["price"].Value);
+        text = BeforePrice.Replace(text, match => Prices(source, match.Groups["unit"].Value) ? match.Value : "");
+        text = OfPrice.Replace(text, match => Prices(source, match.Groups["unit"].Value) ? match.Value : match.Groups["name"].Success ? match.Groups["name"].Value + " " : "");
+        return Subject.Replace(text, match => Prices(source, match.Groups["unit"].Value) ? match.Value
+            : match.Index == 0 ? match.Groups["next"].Value.ToUpperInvariant() : match.Groups["next"].Value);
+    }
+
+    /// <summary>The prices of a text, however it writes them: «$520», «$520 00» and «$520.00» are one.</summary>
+    internal static HashSet<string> Figures(string text) => Figure.Matches(text).Select(match =>
+        string.Concat(match.Groups["whole"].Value.Where(char.IsDigit)) + "." + (match.Groups["cents"].Success ? match.Groups["cents"].Value : "00")).ToHashSet(StringComparer.Ordinal);
 
     /// <summary>The unit whose price is asked for when the answer gives a price and the source has none for that unit.</summary>
     internal static string? UnpricedUnit(string question, IEnumerable<string> answers, string source) =>

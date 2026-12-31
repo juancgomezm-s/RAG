@@ -621,6 +621,33 @@ public partial class DocumentGeneration : IDisposable
             return passages.Count == 0 ? null : input.ToJsonString(SynthesisInputJson);
         }
 
+        // What the model wrote, with its prices cited where they are and for what the page prices.
+        Selection Draft(string reply, IEnumerable<SynthesisPassage> passages)
+        {
+            var available = passages.ToList();
+            var draft = ParseSynthesis(reply, available);
+            if (draft.Claims is not { Count: > 0 } claims) return draft;
+            claims = claims.Select(WherePriced).Select(claim => claim with { Text = DocumentPrices.WithoutForeignUnit(claim.Text, Page(claim.Citation)) }).ToList();
+            return draft with { Citations = claims.Select(claim => claim.Citation).Distinct(StringComparer.Ordinal).ToList(), Claims = claims };
+
+            string Page(string citation) => prepared.Citations.Single(c => c.Fragment.CitationId == citation).Fragment.Segment.Text;
+
+            // A small model gives the right price and cites at times another page of the product, without it: the review has to
+            // reject it. Only one page may have the price, and it has to name the product: that of another one is not evidence.
+            DocumentAnswerClaim WherePriced(DocumentAnswerClaim claim)
+            {
+                var prices = DocumentPrices.Figures(claim.Text);
+                if (prices.Count == 0 || prepared.Names is not { Count: > 0 } names || prices.IsSubsetOf(DocumentPrices.Figures(claim.Quote))) return claim;
+                var query = new InformativeQuery(names);
+                List<string> Mentioned(string text) => query.Matched(DocumentLexicalSearch.Terms(text).ToHashSet(StringComparer.OrdinalIgnoreCase));
+                var own = Mentioned(claim.Text);
+                var found = own.Count == 0 ? [] : available.Where(passage => prices.IsSubsetOf(DocumentPrices.Figures(passage.Text))
+                    && !own.Except(Mentioned(Page(passage.FragmentId)), StringComparer.Ordinal).Any()).ToList();
+                if (found.Find(passage => passage.FragmentId == claim.Citation) is { } same) return claim with { Quote = same.Text };
+                return found.Select(passage => passage.FragmentId).Distinct(StringComparer.Ordinal).Count() == 1 ? claim with { Citation = found[0].FragmentId, Quote = found[0].Text } : claim;
+            }
+        }
+
         // Asked about two products, a claim that names one its passage does not mention gives it the data of the other.
         // The reviewer model does not always see it; the names do not need a model.
         Selection OnlyOwnNames(Selection synthesis)
@@ -656,7 +683,7 @@ public partial class DocumentGeneration : IDisposable
             { content = WholeClaims(cut.Unfinished)!; }
             if (!Synthesizes)
                 return ParseSelection(content, prepared.Citations.Select(c => c.Fragment.CitationId).ToHashSet(StringComparer.Ordinal));
-            var synthesis = WithExactNames(OnlyFacts(OnlyOwnNames(ParseSynthesis(content, QuestionPassages(question, prepared.Citations)))));
+            var synthesis = WithExactNames(OnlyFacts(OnlyOwnNames(Draft(content, QuestionPassages(question, prepared.Citations)))));
             if (definition && synthesis.Claims is { } proposed && (proposed.Count > 1 || proposed.Any(c => c.Text.Length > 200
                     || IsGenericDefinition(c.Text, DocumentQuerySupport.SingleContentTerm(question)!)
                     || !ContainsDefinitionEntity(c.Quote, DocumentQuerySupport.SingleContentTerm(question)!))))
@@ -694,7 +721,7 @@ public partial class DocumentGeneration : IDisposable
                     return new Selection("unverified", [], []);
                 inputs.Add(repairInput);
                 var repairReply = await chat(ConditionalRepairInstructions, repairInput, SynthesisFormat, token).ConfigureAwait(false);
-                synthesis = ParseSynthesis(repairReply, repairPassages);
+                synthesis = Draft(repairReply, repairPassages);
                 if (synthesis.Claims is not { Count: > 0 } repaired || repaired.Count != claims.Count
                     || repaired.Any(c => DocumentConditionalEvidenceGuard.RequiresRepair(c.Text, c.Quote)))
                     return new Selection("unverified", [], []);
@@ -722,7 +749,7 @@ public partial class DocumentGeneration : IDisposable
                 return first;
             inputs.Add(input);
             var reply = await chat(DefinitionDetailsInstructions, input, DefinitionDetailsFormat, token).ConfigureAwait(false);
-            var extra = ParseSynthesis(reply, passages);
+            var extra = Draft(reply, passages);
             if (extra.Claims is not {Count: >= 1 and <= 4} details || details.Any(c => c.Text.Length > 200))
                 return first;
             details = details.Where(c => !first.Claims!.Any(f => NormalizeClaim(f.Text.TrimEnd('.', '!', '?')) == NormalizeClaim(c.Text.TrimEnd('.', '!', '?')))).ToList();
@@ -782,7 +809,7 @@ public partial class DocumentGeneration : IDisposable
                 return first;
             inputs.Add(rewrite);
             var reply = await chat(instructions, rewrite, format, token).ConfigureAwait(false);
-            var candidate = OnlyFacts(OnlyOwnNames(ParseSynthesis(reply, passages)));
+            var candidate = OnlyFacts(OnlyOwnNames(Draft(reply, passages)));
             if (candidate.Claims is not { Count: > 0 } claims) return first;
             if (supplement)
             {

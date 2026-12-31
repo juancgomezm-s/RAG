@@ -36,6 +36,7 @@ Lo que se corrigió, sin que dependa del modelo salvo donde se dice:
 - **Una ficha en dos páginas.** Si la página siguiente sigue con lo mismo y no tiene nombre ni precio propios, también se lee.
 - **Dos productos en una pregunta.** Se leen las fichas de los dos aunque solo una lleve ® junto al nombre, y se pide una afirmación por producto: una que los mezcla solo puede citar a uno y se descartaba.
 - **Un precio con la unidad de otra cosa.** Con «10 kcal por porción» y «$520 00» en la misma ficha, el modelo contestaba «$520 00 por porción». Si el documento no pone ese precio por porción, cápsula, sobre o día, la unidad se quita (`DocumentPrices`). Si la persona la pide («¿cuánto cuesta cada cápsula?»), la respuesta da el precio del producto y una nota dice que el documento no trae el de la unidad.
+- **Un precio con la página equivocada.** El modelo daba bien el precio y a veces citaba otra página del mismo producto, que no lo trae; el revisor lo rechazaba y no había respuesta. Si una sola de las páginas leídas trae ese precio y nombra el producto, la cita pasa a esa página y la revisión la juzga con su texto. Si hay más de una, o ninguna nombra el producto, no se toca. La unidad ajena se quita también antes de revisar.
 - **Los centavos llevan punto.** «$520 00», como sale de muchos PDF, se muestra «$520.00». La cita queda como en el documento. La cifra nunca cambia.
 - **Nombres técnicos.** Un rol o un campo que el documento escribe como código se muestra también tal cual, aunque el modelo lo traduzca.
 
