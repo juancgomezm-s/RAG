@@ -18,6 +18,9 @@ internal static class NarrativeCases
         foreach(var bad in new[]{"{}","{\"accepted\":[1,2],\"coherent\":true}","{\"accepted\":[1,2,2],\"coherent\":true}","{\"accepted\":[1,2,4],\"coherent\":true}","{\"accepted\":[1,2,\"3\"],\"coherent\":true}",approved.Replace("true","false"),approved.Replace("}",",\"extra\":true}")})
         {var r=await Try(draft,bad);Check("missing-equivocation-or-malformed-review-falls-back-"+checks.Count,r.Item1 is null&&r.Item2==2);}
         var neighbor=await Try(draft.Replace("con cacao","Nubelia cura enfermedades"),"{\"accepted\":[1,3],\"coherent\":false}");Check("unsupported-neighbor-or-health-part-never-delivered",neighbor.Item1 is null);
+        var run=await Try(draft.Replace("con cacao","está hecha con cacao").Replace("y avena.","lleva avena."),approved);Check("parts-without-comma-or-link-fall-back-even-if-approved",run.Item1 is null&&run.Item2==1);
+        var linked=await Try(draft.Replace("con cacao","a base de cacao"),approved);Check("a-preposition-links-the-parts",linked.Item1 is not null);
+        var commas=await Try(draft.Replace("ensayo\"","ensayo.\"").Replace("con cacao","Contiene cacao,").Replace("y avena.","además de avena."),approved);Check("parts-with-punctuation-are-kept",commas.Item1 is not null);
         var omission=await Try(draft.Replace("y avena.","sin avena."),"{\"accepted\":[1,2],\"coherent\":false}");Check("changed-negation-is-rejected",omission.Item1 is null);
         var budget=await Try(draft,approved,1);Check("budget-does-not-trigger-more-retrieval-or-chat",budget.Item1 is null&&budget.Item2==0);
         var limited=await DocumentNarrative.TryCreateAsync((a,b,c,d)=>throw new DocumentInferenceException("GenerationRejected","fixture","truncated"),"¿Qué es Aurora?",claims,8192,default);Check("truncated-optional-realization-preserves-fallback",limited is null);

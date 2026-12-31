@@ -71,7 +71,7 @@ internal static class DefinitionBudgetCases
             var prepared=Prepared(4000,string.Join(" ",GenericFacts).PadRight(300,'x'),"Describe Aurora");
             var r=await g.SelectAsync(prepared,"Describe Aurora",false,default);
             File.WriteAllText(Path.Combine(root,"non-definition.json"),Wire.Encode(new{state=r.Choice.State,calls=generic.Calls}));
-            Check("non-definition-joint-budget-does-not-recover-category",r.Choice.State=="unverified"&&r.Choice.Claims?.Count==0&&generic.GroundingCalls==0&&r.Generation.GroundingBudgetRecovery is null&&generic.Calls.All(c=>c.Bytes<=4000)&&generic.Calls.Last().Items==6);
+            Check("non-definition-over-the-joint-budget-is-reviewed-in-parts",r.Choice.State=="partial"&&r.Choice.Claims?.Count==6&&generic.GroundingCalls==2&&r.Generation.GroundingBudgetRecovery is null&&generic.Calls.All(c=>c.Bytes<=4000)&&generic.Calls.Where(c=>c.Kind=="grounding").Sum(c=>c.Items)==6);
         }
         var normal=new Fake();using(var g=Generator(normal,16384))
         {var r=await g.SelectAsync(Prepared(16384),Question,false,default);Check("normal-supported-batch-keeps-all-details",r.Choice.State=="answered"&&r.Choice.Claims?.Count==4&&normal.GroundingCalls==1&&r.Generation.GroundingBudgetRecovery is null);}

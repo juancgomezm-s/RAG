@@ -24,7 +24,7 @@ internal static class DocumentLiteralSupport
     private static readonly Regex PassageId = new(@"\s*\(?(?:\b(?:mencionad|indicad|descrit|citad)[oa]s?\s+)?\b(?:en|según|de)\s+(?:el|los)\s+pasajes?\s+C\d+(?:\.\d+)?\)?|\s*\(C\d+(?:\.\d+)?\)",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
     internal static string Fingerprint { get; } = Wire.Id("document-literal-support/1", Unmentioned.ToString(), Missing.ToString(), Source.ToString(),
-        Condition.ToString(), Negation.ToString(), PassageId.ToString(), "bare-passage-id/1");
+        Condition.ToString(), Negation.ToString(), PassageId.ToString(), "bare-passage-id/1", "sentences/1", "repeats/1");
 
     /// <summary>
     /// «The document does not mention side effects» is not an answer about side effects, and reads as if there were none. A
@@ -61,6 +61,43 @@ internal static class DocumentLiteralSupport
         }
         return best.Count == 0 || best.Count < asked.Count * share ? null : quote.Substring(best.Start, best.Length);
     }
+
+    /// <summary>
+    /// The sentences or list items of the quote that say the claim, whole: a condition in them is not left out. Null when no part
+    /// of the quote has most of its words, or when they are longer than the limit.
+    /// </summary>
+    internal static string? Sentences(string claim, string quote, int limit)
+    {
+        if (quote.Length <= limit || Window(claim, quote, share: 0.6, minimumWords: 4, limit) is not { } window) return null;
+        int start = 0, end = quote.Length, at = quote.IndexOf(window, StringComparison.Ordinal);
+        foreach (Match edge in Edge.Matches(quote))
+        {
+            if (edge.Index <= at) start = edge.Index;
+            else if (edge.Index >= at + window.Length) { end = edge.Index; break; }
+        }
+        var sentences = quote[start..end].Trim();
+        return sentences.Length <= limit ? sentences : null;
+    }
+
+    /// <summary>
+    /// The claims that say something the others do not. One repeats another when all its content words are in it, in the same
+    /// order, and both affirm or both deny: «X is a powder» next to «X is a powder with zinc». The first one always stays.
+    /// </summary>
+    internal static List<T> WithoutRepeats<T>(IReadOnlyList<T> claims, Func<T, string> text)
+    {
+        var words = claims.Select(claim =>
+        {
+            var content = DocumentQuerySupport.ContentTerms(DocumentLexicalSearch.Terms(text(claim))).Select(Key).ToHashSet(StringComparer.Ordinal);
+            return Regex.Matches(text(claim), @"[\p{L}\p{M}\p{N}]+", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking).Select(match => Key(match.Value)).Where(content.Contains).ToList();
+        }).ToList();
+        bool Repeats(int one, int other) => words[one].Count > 1 && Denies(text(claims[one])) == Denies(text(claims[other]))
+            && (words[one].Count < words[other].Count || words[one].Count == words[other].Count && other < one)
+            && words[other].Aggregate(0, (at, word) => at < words[one].Count && words[one][at] == word ? at + 1 : at) == words[one].Count;
+        return claims.Where((_, i) => i == 0 || !Enumerable.Range(0, claims.Count).Any(other => other != i && Repeats(i, other))).ToList();
+    }
+
+    /// <summary>Where a sentence or a list item starts. The bullets of a PDF are often a rare letter on its own.</summary>
+    private static readonly Regex Edge = new(@"(?<=[.!?…]\s+)(?=[\p{Lu}¿¡«""])|(?<=\s)(?=[•·▪●○*–—\u0250-\uFFFD]\s)", RegexOptions.CultureInvariant);
 
     private static IEnumerable<(string Key, int Start, int End)> Words(string text)
     {

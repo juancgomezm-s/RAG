@@ -26,7 +26,9 @@ internal static class DocumentNarrative
         """;
     private static readonly JsonElement DraftFormat = JsonSerializer.Deserialize<JsonElement>(DraftSchema);
     private static readonly JsonElement ReviewFormat = JsonSerializer.Deserialize<JsonElement>(ReviewSchema);
-    internal static readonly string PromptSha256 = Wire.Id("document-atomic-narrative/1", DraftInstructions, DraftSchema, ReviewInstructions, ReviewSchema);
+    internal static readonly string PromptSha256 = Wire.Id("document-atomic-narrative/2", DraftInstructions, DraftSchema, ReviewInstructions, ReviewSchema);
+    private static readonly Regex Link = new(@"^(?:[,;:(]|(?:y|e|o|u|ni|que|con|sin|en|a|al|de|del|por|desde|para|pero|además|también|aunque|mientras|como|and|or|nor|that|which|with|without|in|of|from|by|to|for|but|also|while|as)\b)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
     private sealed record Part(int Fact, string Text);
 
     internal static async Task<string?> TryCreateAsync(DocumentChat chat, string question,
@@ -43,6 +45,8 @@ internal static class DocumentNarrative
             if (parts is null) return null;
             var paragraph=string.Join(" ",parts.Select(p=>p.Text));
             if (paragraph.Length>900 || paragraph[^1] is not ('.' or '!' or '?') || paragraph.Contains("://",StringComparison.Ordinal) || paragraph.Contains("www.",StringComparison.OrdinalIgnoreCase)) return null;
+            // Parts one after another without a comma or a link word are not a sentence, whatever the review says.
+            if (parts.Zip(parts.Skip(1)).Any(pair => !".,;:!?".Contains(pair.First.Text[^1]) && !Link.IsMatch(pair.Second.Text))) return null;
             var numbers = Regex.Matches(string.Join(" ",claims.Select(c=>c.Text)), @"\d+(?:[.,]\d+)?").Select(m=>m.Value).ToHashSet(StringComparer.Ordinal);
             if (Regex.Matches(paragraph,@"\d+(?:[.,]\d+)?").Any(m=>!numbers.Contains(m.Value))) return null;
             var review = JsonSerializer.Serialize(new {question,paragraph,parts=parts.Select((p,i)=>new {id=i+1,text=p.Text,fact=claims[p.Fact-1].Text,quote=claims[p.Fact-1].Quote})});

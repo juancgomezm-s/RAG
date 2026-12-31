@@ -94,6 +94,80 @@ internal static class AnswerCases
         await Ask(model, "¿Qué producto favorece los ciclos de sueño?", "PERLANA® Suplemento en cápsulas. " + filler + "La melisa favorece los ciclos de sueño. " + filler);
         Check("el-recorte-lleva-el-nombre-que-da-la-respuesta", model.Inputs[^1].Contains("PERLANA"), model.Inputs[^1]);
 
+        // Seis frases de una misma página larga no caben juntas en la última revisión, que lleva la página en cada una.
+        const int Budget = 8192;
+        string LongPage(Func<int, string> line) => ("PERLANA Mate es la línea para pieles mixtas. " + string.Concat(Enumerable.Range(1, 6).Select(line)) + string.Concat(Enumerable.Repeat("Uso diario, día y noche, sobre la piel limpia. ", 20)))[..1000];
+        // Dicho con otras palabras no hay una frase que recortar: se revisa por partes.
+        string page = LongPage(i => $"Arruga {i}: menos visible. "), exact = LongPage(i => $"Con el uso continuo, reduce la señal número {i} de la piel cansada. ");
+        var six = Enumerable.Range(1, 6).Select(i => ($"PERLANA Mate reduce la señal número {i} de la piel cansada.", "C1.1")).ToArray();
+        Task<DocumentGeneration.Selection> AskPage(Model asked, int budget = Budget, string? text = null) => Ask(asked, "Describe Perlana-Mate", text ?? page, budget: budget);
+        model = new Model { Drafts = six };
+        answer = await AskPage(model);
+        Check("seis-frases-de-una-pagina-larga-no-se-pierden", answer.State == "answered" && answer.Claims!.Select(c => c.Text).SequenceEqual(six.Select(c => c.Item1)) && model.Last.SequenceEqual([3, 3]), answer.State + " " + string.Join(',', model.Last));
+        Check("ninguna-llamada-pasa-del-limite", model.Bytes.Max() <= Budget && model.Bytes.Max() > Budget / 2, model.Bytes.Max().ToString());
+        model = new Model { Drafts = six };
+        answer = await AskPage(model, text: exact);
+        Check("con-la-frase-exacta-caben-juntas", model.Last.SequenceEqual([6]) && answer.Claims!.Count == 6 && model.Bytes.Max() <= Budget, string.Join(',', model.Last));
+        Check("y-la-frase-va-entera-con-su-condicion", answer.Claims!.Select((c, i) => (c.Quote, i)).All(x => x.Quote.Contains($"Con el uso continuo, reduce la señal número {x.i + 1} de la piel cansada.") && x.Quote.Length <= 400 && exact.Contains(x.Quote)), answer.Claims![^1].Quote);
+        model = new Model { Drafts = six };
+        await AskPage(model, 32768);
+        Check("si-caben-se-revisan-juntas", model.Last.SequenceEqual([6]), string.Join(',', model.Last));
+        model = new Model { Drafts = six, Rejects = "número 5" };
+        answer = await AskPage(model);
+        Check("una-parte-rechaza-solo-la-suya", answer.Claims!.Count == 5 && !answer.Claims.Any(c => c.Text.Contains("número 5")), answer.State);
+        model = new Model { Drafts = six, Breaks = "número 5" };
+        answer = await AskPage(model);
+        Check("una-parte-sin-revisar-no-se-publica", answer.State == "partial" && answer.Claims!.Select(c => c.Text).SequenceEqual(six.Take(3).Select(c => c.Item1)), answer.State + " " + answer.Claims?.Count);
+        answer = await AskPage(new Model { Drafts = six, SecondRejects = true });
+        Check("si-todas-las-partes-rechazan-no-hay-respuesta", answer.State == "unverified" && answer.Claims!.Count == 0, answer.State);
+
+        const string List = "ʯ Limpia la piel sin secarla y sin dejar tirantez ʯ Controla el brillo de la cara durante el día ʯ Con el uso continuo ayuda a cerrar los poros abiertos ʯ Vitamina C 20 mg";
+        Check("de-una-lista-sale-su-linea-entera", DocumentLiteralSupport.Sentences("Perlana ayuda a cerrar los poros abiertos.", List, 100) == "ʯ Con el uso continuo ayuda a cerrar los poros abiertos"
+            && DocumentLiteralSupport.Sentences("Perlana elimina las arrugas profundas del cuello.", List, 100) is null && DocumentLiteralSupport.Sentences("Perlana ayuda a cerrar los poros abiertos.", List, 40) is null);
+
+        answer = await Ask(new() { Drafts = six }, "¿Qué es Perlana-Mate?", page, budget: Budget);
+        Check("a-que-es-bastan-tres-de-las-seis", answer.State == "answered" && answer.Claims!.Select(c => c.Text).SequenceEqual(six.Take(3).Select(c => c.Item1)));
+
+        // Al fundir las frases en una, el modelo puede llegar al límite del formato y dejarla a medias.
+        var merged = "PERLANA Mate reduce las seis señales de la piel cansada.";
+        model = new Model { Drafts = six, Merged = merged };
+        Check("la-frase-fundida-se-usa", (await AskPage(model)).Claims!.Single().Text == merged);
+        model = new Model { Drafts = six, Merged = string.Concat(Enumerable.Repeat("PERLANA Mate reduce la señal de la piel cansada y ", 11))[..500] };
+        answer = await AskPage(model);
+        Check("la-frase-fundida-y-cortada-no-se-usa", answer.Claims!.Count == 6 && !model.Inputs[^1].Contains("cansada y PERLANA"), answer.State + " " + answer.Claims.Count);
+
+        // Lo mismo dicho dos veces cansa: queda la frase que más dice. Otro producto, otro dato, otro orden o una negación no es lo mismo.
+        List<string> Said(params string[] claims) => DocumentLiteralSupport.WithoutRepeats(claims, claim => claim);
+        Check("una-frase-que-no-dice-nada-nuevo-sobra", Said("Perlana es un suplemento en polvo que contiene zinc puro.", "Perlana es un suplemento en polvo.", "Perlana contiene zinc puro.", "Perlana trae 30 sobres.")
+            .SequenceEqual(["Perlana es un suplemento en polvo que contiene zinc puro.", "Perlana trae 30 sobres."]));
+        Check("lo-que-solo-se-parece-se-queda", Said("Perlana contiene zinc y cobre.", "Solvara contiene zinc y cobre.", "Perlana no contiene zinc.", "Perlana contiene zinc 20 mg.", "Perlana contiene cobre y zinc.").Count == 5
+            && Said("Zir sustituye a Lumea desde enero.", "Lumea sustituye a Zir.").Count == 2);
+
+        // Una frase que resume varias líneas de una ficha las cita todas: se revisa con ese trozo entero. Con un identificador inventado, no.
+        const string Lines = "Orbina atiende consultas.\n- Divide cada consulta en partes.\n- Elige las fuentes de cada parte.\n- Avisa si falta algo.";
+        var summed = await Ask(new() { Drafts = [("Orbina atiende consultas: las divide en partes y elige sus fuentes.", "C1.1,C1.3")] }, "¿Para qué sirve Orbina?", Lines);
+        Check("una-frase-puede-resumir-varias-lineas-de-una-ficha", summed.Claims is [{ Citation: "C1" }] && summed.State == "answered");
+        summed = await Ask(new() { Drafts = [("Orbina atiende consultas: las divide en partes.", "C1.1,C1.9")] }, "¿Para qué sirve Orbina?", Lines);
+        Check("una-linea-inventada-no-sirve", summed.Claims is [] && summed.State == "unverified");
+
+        // Se pide brevedad al preguntar qué es algo. En un precio, unos ingredientes, una comparación o una explicación faltarían datos.
+        async Task<bool> Brief(string question, string? second = null, List<string>? names = null)
+        {
+            var asked = new Model { Drafts = [("Solvara cuesta $520 00.", "C1.1")] };
+            await Ask(asked, question, Page, second: second, names: names);
+            return asked.Instructions[0].Contains("Sé breve");
+        }
+        Check("respuesta-breve-a-que-es", await Brief("¿Qué es Perlana-Mate?") && await Brief("What is Perlana Mate?"));
+        List<string> Short(string question, params string[] citations) => DocumentGeneration.Shortened(question, citations.Select((c, i) => (c, i)).ToList(), x => x.c.Split('|')[0], x => x.c).Select(x => x.i.ToString()).ToList();
+        Check("una-sugerencia-da-tres-datos", Short("algo para dormir", "C1.1", "C1.2", "C1.3", "C1.4", "C1.5").SequenceEqual(["0", "1", "2"]));
+        Check("una-sugerencia-no-pierde-ningun-producto", Short("¿Qué producto ayuda a dormir?", "C1.1", "C1.2", "C2.1", "C3.1", "C4.1", "C4.2").SequenceEqual(["0", "2", "3", "4"]));
+        Check("una-sugerencia-no-da-precios-que-nadie-pidio", Short("algo para dormir", "C1.1|Ayuda.", "C1.2|Tiene un precio de $95.00.", "C1.3|Relaja.", "C2.1|Cuesta $40.00.").SequenceEqual(["0", "2"])
+            && Short("algo para dormir", "C1.1|Cuesta $95.00.").Count == 1);
+        Check("que-es-da-tres-datos-y-sin-precio", Short("¿Qué es Perlana?", "C1|Es un polvo.", "C1|Su precio es $95.00.", "C2|Trae zinc.", "C3|Sabe a menta.", "C4|Es soluble.").SequenceEqual(["0", "2", "3"]) && Short("¿Cuál es el precio de Perlana?", "C1|$95", "C1|$90").Count == 2);
+        Check("lo-demas-no-se-recorta", Short("¿Cómo se toma Solvara?", "C1", "C1", "C1", "C1").Count == 4 && Short("¿Qué contiene Solvara?", "C1", "C1", "C1", "C1").Count == 4 && Short("algo para comparar todos los precios", "C1", "C1", "C1", "C1").Count == 4);
+        Check("no-se-acorta-lo-que-pide-extension", !await Brief("¿Cuánto cuesta Solvara?") && !await Brief("¿Qué contiene Solvara?") && !await Brief("¿Para qué sirve Solvara?") && !await Brief("What is the price of Solvara?") && !await Brief("¿Cómo se toma Solvara?") && !await Brief("Explica qué es Solvara") && !await Brief("¿Qué diferencias hay?") && !await Brief("How do I use it?")
+            && !await Brief("¿Cuánto cuestan Solvara y Perlana?", "PERLANA® Suplemento $310 00", ["solvara", "perlana"]));
+
         // Un nombre inventado no recibe los datos del parecido.
         answer = await Ask(new() { Drafts = [("Solvara Max Ultra cuesta $520 00.", "C1.1")] }, "¿Cuánto cuesta Solvara Max Ultra?", Page, names: ["solvara"], qualifiers: ["Max", "Ultra"]);
         Check("un-nombre-inventado-no-tiene-precio", answer.Claims is { Count: 0 }, answer.State);
@@ -171,7 +245,7 @@ internal static class AnswerCases
     private static DocumentResource Guide(string[] passages) => new("guia", "guia.md", "", null!, default, 0,
         [.. passages.Select((text, i) => new DocumentSegment("s" + i, i + 1, text, new EvidenceLocation(0, 0, null), "", ""))]);
 
-    private static async Task<DocumentGeneration.Selection> Ask(Model model, string question, string text, string? second = null, List<string>? names = null, List<string>? qualifiers = null, string? subject = null)
+    private static async Task<DocumentGeneration.Selection> Ask(Model model, string question, string text, string? second = null, List<string>? names = null, List<string>? qualifiers = null, string? subject = null, int budget = 32768)
     {
         DocumentContextCitation Cite(string id, string passage)
         {
@@ -182,8 +256,8 @@ internal static class AnswerCases
         List<DocumentContextCitation> citations = second is null ? [Cite("C1", text)] : [Cite("C1", text), Cite("C2", second)];
         var input = JsonSerializer.Serialize(new { question, passages = citations.ToDictionary(c => c.Fragment.CitationId + ".1", c => c.Fragment.Segment.Text) },
             new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
-        using var generation = new DocumentGeneration(new("http://127.0.0.1:1", "ficticio:latest", new string('a', 64), MaxOutputTokens: 512, MaxPromptUtf8Bytes: 32768), DocumentAnswerStyle.Synthesis, () => model);
-        return (await generation.SelectAsync(new(input, citations, Encoding.UTF8.GetByteCount(input), 32768) { Names = names, Qualifiers = qualifiers, Subject = subject }, question, false, default)).Choice;
+        using var generation = new DocumentGeneration(new("http://127.0.0.1:1", "ficticio:latest", new string('a', 64), MaxOutputTokens: 512, MaxPromptUtf8Bytes: budget), DocumentAnswerStyle.Synthesis, () => model);
+        return (await generation.SelectAsync(new(input, citations, Encoding.UTF8.GetByteCount(input), budget) { Names = names, Qualifiers = qualifiers, Subject = subject }, question, false, default)).Choice;
     }
 
     /// <summary>Escribe lo que se le indique y acepta todo, salvo la revisión que se le pida rechazar.</summary>
@@ -197,7 +271,15 @@ internal static class AnswerCases
         internal bool FirstRejects { get; init; }
         internal bool SecondRejects { get; init; }
         internal string? Mentions { get; init; }
-        public Task<T> RunAsync<T>(Func<DocumentChat, CancellationToken, Task<T>> operation, CancellationToken cancellation) => operation((instructions, input, format, _) => { Instructions.Add(instructions); return Task.FromResult(Reply(input, format)); }, cancellation);
+        /// <summary>La frase en la que funde las anteriores.</summary>
+        internal string? Merged { get; init; }
+        /// <summary>La última revisión rechaza la afirmación que lo dice, o contesta algo ilegible si la recibe.</summary>
+        internal string? Rejects { get; init; }
+        internal string? Breaks { get; init; }
+        /// <summary>Tamaño de cada petición y cuántas afirmaciones llevó cada última revisión.</summary>
+        internal List<int> Bytes { get; } = [];
+        internal List<int> Last { get; } = [];
+        public Task<T> RunAsync<T>(Func<DocumentChat, CancellationToken, Task<T>> operation, CancellationToken cancellation) => operation((instructions, input, format, _) => { Instructions.Add(instructions); Bytes.Add(Encoding.UTF8.GetByteCount(instructions) + Encoding.UTF8.GetByteCount(input)); return Task.FromResult(Reply(input, format)); }, cancellation);
         private string Reply(string input, JsonElement format)
         {
             Inputs.Add(input);
@@ -205,9 +287,15 @@ internal static class AnswerCases
             if (root.TryGetProperty("subject", out _)) return !root.TryGetProperty("text", out var text) ? "{\"means\":\"lo preguntado\"}" : Mentions is null ? "no es JSON" : Wire.Encode(new { quote = Mentions, mentions = Mentions.Length > 0 });
             if (!root.TryGetProperty("claims", out var proposed))
                 return Cut is not null ? throw new DocumentInferenceException("GenerationRejected", "prueba", "cortada") { Unfinished = Cut }
-                    : root.TryGetProperty("previous", out _) ? "{\"state\":\"insufficient\",\"claims\":[]}"
+                    : root.TryGetProperty("previous", out _) ? Merged is not null ? Wire.Encode(new { state = "answered", claims = new[] { new { text = Merged, citation = "R1" } } }) : "{\"state\":\"insufficient\",\"claims\":[]}"
                     : Wire.Encode(new { state = "answered", claims = Drafts.Select(d => new { text = d.Text, citation = d.Citation }) });
             var ids = proposed.EnumerateArray().Select(i => (Id: i.GetProperty("id").GetInt32(), Quote: i.GetProperty("quote").GetString()!)).ToList();
+            if (fields.TryGetProperty("relevant", out _))
+            {
+                Last.Add(ids.Count);
+                if (Breaks is not null && input.Contains(Breaks + " de la piel cansada.\",")) return "no es JSON";
+                if (Rejects is not null) ids.RemoveAll(i => proposed[i.Id - 1].GetProperty("text").GetString()!.Contains(Rejects));
+            }
             if (fields.TryGetProperty("relevant", out _)) return SecondRejects ? "{\"supported\":[],\"relevant\":[],\"complete\":false}" : Wire.Encode(new { supported = ids.Select(i => i.Id), relevant = ids.Select(i => i.Id), complete = true });
             if (FirstRejects) return "{\"supported\":[],\"coverage\":\"none\"}";
             return fields.GetProperty("supported").GetProperty("items").GetProperty("type").GetString() == "object"

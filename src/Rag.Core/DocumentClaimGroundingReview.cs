@@ -41,17 +41,8 @@ internal static class DocumentClaimGroundingReview
                 || string.IsNullOrWhiteSpace(claim.Quote)))
             return Unverified(GroundingReviewFailure.InvalidInput);
 
-        var input = JsonSerializer.Serialize(new
-        {
-            question,
-            claims = claims.Select((claim, index) => new
-            {
-                id = index + 1,
-                text = claim.Text,
-                quote = claim.Quote
-            })
-        }, InputJson);
-        var requestBytes = Encoding.UTF8.GetByteCount(Instructions) + Encoding.UTF8.GetByteCount(input);
+        var input = Input(question, claims);
+        var requestBytes = Size(input);
         if (requestBytes > maxPromptUtf8Bytes)
             return Unverified(GroundingReviewFailure.PromptBudgetExceeded) with
             { RequestUtf8Bytes = requestBytes, MaxPromptUtf8Bytes = maxPromptUtf8Bytes };
@@ -60,6 +51,41 @@ internal static class DocumentClaimGroundingReview
         cancellation.ThrowIfCancellationRequested();
         return Parse(response, claims.Count) with
         { RequestUtf8Bytes = requestBytes, MaxPromptUtf8Bytes = maxPromptUtf8Bytes };
+    }
+
+    internal static bool Fits(string question, IReadOnlyList<DocumentAnswerClaim> claims, int maxPromptUtf8Bytes) =>
+        Size(Input(question, claims)) <= maxPromptUtf8Bytes;
+
+    private static string Input(string question, IReadOnlyList<DocumentAnswerClaim> claims) => JsonSerializer.Serialize(new
+    {
+        question,
+        claims = claims.Select((claim, index) => new
+        {
+            id = index + 1,
+            text = claim.Text,
+            quote = claim.Quote
+        })
+    }, InputJson);
+
+    private static int Size(string input) => Encoding.UTF8.GetByteCount(Instructions) + Encoding.UTF8.GetByteCount(input);
+
+    /// <summary>
+    /// The same review, in parts when the claims do not fit together: several from one long page repeat it whole. Each claim is
+    /// judged on its own quote anyway. A part that fails, or a claim that does not fit alone, supports nothing.
+    /// </summary>
+    internal static async Task<GroundingReviewResult> ReviewInPartsAsync(DocumentChat chat, string question,
+        IReadOnlyList<DocumentAnswerClaim> claims, int maxPromptUtf8Bytes, CancellationToken cancellation)
+    {
+        var whole = await ReviewAsync(chat, question, claims, maxPromptUtf8Bytes, cancellation).ConfigureAwait(false);
+        if (whole.Failure != GroundingReviewFailure.PromptBudgetExceeded || claims.Count < 2) return whole;
+        var half = (claims.Count + 1) / 2;
+        var first = await ReviewInPartsAsync(chat, question, claims.Take(half).ToList(), maxPromptUtf8Bytes, cancellation).ConfigureAwait(false);
+        var second = await ReviewInPartsAsync(chat, question, claims.Skip(half).ToList(), maxPromptUtf8Bytes, cancellation).ConfigureAwait(false);
+        if (!first.Verified && !second.Verified) return whole;
+        // If the claims of one part already answer the question, all of them do; not when some could not be reviewed.
+        return new(true, first.SupportedIds.Concat(second.SupportedIds.Select(id => id + half)).ToHashSet(),
+            first.RelevantIds.Concat(second.RelevantIds.Select(id => id + half)).ToHashSet(),
+            first.Verified && second.Verified && (first.Complete || second.Complete));
     }
 
     private static GroundingReviewResult Parse(string response, int claimCount)

@@ -40,12 +40,21 @@ Lo que se corrigió, sin que dependa del modelo salvo donde se dice:
 - **Dos productos en una pregunta.** Se leen las fichas de los dos aunque solo una lleve ® junto al nombre, y se pide una afirmación por producto: una que los mezcla solo puede citar a uno y se descartaba.
 - **Un precio con la unidad de otra cosa.** Con «10 kcal por porción» y «$520 00» en la misma ficha, el modelo contestaba «$520 00 por porción». Si el documento no pone ese precio por porción, cápsula, sobre o día, la unidad se quita (`DocumentPrices`). Si la persona la pide («¿cuánto cuesta cada cápsula?»), la respuesta da el precio del producto y una nota dice que el documento no trae el de la unidad.
 - **Un precio con la página equivocada.** El modelo daba bien el precio y a veces citaba otra página del mismo producto, que no lo trae; el revisor lo rechazaba y no había respuesta. Si una sola de las páginas leídas trae ese precio y nombra el producto, la cita pasa a esa página y la revisión la juzga con su texto. Si hay más de una, o ninguna nombra el producto, no se toca. La unidad ajena se quita también antes de revisar.
+- **Seis frases de una misma página larga.** La última revisión manda cada frase con su página. Si la página era larga, no cabían y se descartaba una respuesta correcta sin llegar a revisarla: «¿Qué es Perlana Mate?» quedaba sin respuesta según lo que redactara el modelo ese día. Ahora cada frase va con las líneas de la página que la dicen, enteras. Si aun así no caben, se revisan por partes. Nada se publica sin esa revisión.
+- **Respuestas cortas.** «¿Qué es…?» se contesta con una a tres frases (cuatro si es la definición con sus detalles), sin precios que no se pidieron. «Algo para…» da tres datos como mucho, o uno por ficha si hay más fichas, y sin precios si no se pidieron. Lo demás no se acorta: pedir brevedad en precios, ingredientes o «para qué sirve» hacía perder datos y respuestas (de 54 a 51 aciertos de 55). Una frase que no dice nada nuevo respecto a otra se quita.
+- **Frases bien unidas.** Si al juntar los datos en un párrafo falta la coma o el enlace, se enseñan las frases por separado.
+- **Una frase que resume varias líneas.** El modelo cita a veces varias líneas de una misma ficha. Antes se descartaba; ahora se revisa con ese trozo entero. Si mezcla dos fichas o cita una línea que no existe, se sigue descartando.
+- **Una frase cortada no se enseña.** Al fundir varias frases, el modelo puede llegar al largo máximo a mitad de palabra. Entonces se conservan las originales.
 - **Los centavos llevan punto.** «$520 00», como sale de muchos PDF, se muestra «$520.00». La cita queda como en el documento. La cifra nunca cambia.
 - **Nombres técnicos.** Un rol o un campo que el documento escribe como código se muestra también tal cual, aunque el modelo lo traduzca.
 
 ### Rapidez
 
 Cada pregunta usa dos modelos. Si Ollama solo mantiene uno cargado (`OLLAMA_MAX_LOADED_MODELS=1`), los cambia en cada pregunta y eso tarda más que responder. Si los dos caben en la tarjeta gráfica, conviene permitir dos.
+
+### Cuánto texto cabe
+
+`maxPromptUtf8Bytes` («Bytes de entrada máximos» en Mantenimientos › Inferencia) es el tamaño máximo de cada petición al modelo. Existe porque Ollama, si el texto no cabe en el contexto cargado, recorta el principio sin avisar, y ahí van las instrucciones. No conviene quitarlo, sino ajustarlo al contexto real: con 32.768 tokens cargados (`ollama ps`, columna CONTEXT), 32.768 bytes caben siempre, porque un token ocupa al menos un byte. Con 4.096 tokens hay que quedarse en 8.192 o menos.
 
 ## Al actualizar una biblioteca ya publicada
 
