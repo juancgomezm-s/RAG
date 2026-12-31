@@ -51,6 +51,8 @@ internal static class DocumentContextProjection
         internal DocumentResource Resource { get; } = resource;
         internal DocumentSegment Segment { get; } = segment;
         internal bool Anchor { get; set; }
+        /// <summary>Added in case it helps: without room for it nothing that was found is missing.</summary>
+        internal bool Optional { get; init; }
         internal List<int> Ranks { get; } = [];
     }
 
@@ -77,18 +79,18 @@ internal static class DocumentContextProjection
     // Los productores validan el alcance y entregan anclas ordenadas de esos mismos corpus.
     internal static DocumentContextReport Assemble(WorkspaceState state, DocumentContextSpec spec,
         List<DocumentContextCorpus> corpora, List<string> terms, int total, List<DocumentContextAnchor> anchors,
-        string scopeStatement, CancellationToken cancellation, bool expandDocxTableRows = false)
+        string scopeStatement, CancellationToken cancellation, bool expandDocxTableRows = false, List<string>? names = null)
     {
         var candidates = new Dictionary<string, Candidate>(StringComparer.Ordinal);
         var order = new List<Candidate>();
         var resources = corpora.SelectMany(c => state.DocumentCorpusResults[c.ResultId].Resources)
             .ToDictionary(r => r.Id, StringComparer.Ordinal);
         var segments = resources.Values.SelectMany(r => r.Segments).ToDictionary(s => s.Id, StringComparer.Ordinal);
-        void Add(string corpusId, DocumentResource resource, DocumentSegment segment, int rank, bool anchor)
+        void Add(string corpusId, DocumentResource resource, DocumentSegment segment, int rank, bool anchor, bool optional = false)
         {
             if (!candidates.TryGetValue(segment.Id, out var candidate))
             {
-                candidate = new(corpusId, resource, segment);
+                candidate = new(corpusId, resource, segment) { Optional = optional };
                 candidates.Add(segment.Id, candidate);
                 order.Add(candidate);
             }
@@ -120,6 +122,9 @@ internal static class DocumentContextProjection
                 continue;
             }
             var number = anchorSegment.Number;
+            if (names is not null && spec.NeighborRadius == 0 && number + 1 < resource.Segments.Count
+                && InformativeRanking.Continues(resource, anchorSegment, resource.Segments[number + 1], names))
+                Add(anchor.CorpusResultId, resource, resource.Segments[number + 1], anchor.Rank, false, optional: true);
             for (var distance = 1; distance <= spec.NeighborRadius; distance++)
             {
                 if (number - distance >= 0) Add(anchor.CorpusResultId, resource, resource.Segments[number - distance], anchor.Rank, false);
@@ -143,6 +148,7 @@ internal static class DocumentContextProjection
             else if (bytes > spec.MaxUtf8Bytes - byteCount) reason = DocumentContextExclusionReason.Utf8ByteBudget;
             if (reason is { } omitted)
             {
+                if (candidate.Optional) continue;
                 excluded.Add(new(candidate.CorpusId, candidate.Resource.Id, candidate.Segment.Id, candidate.Anchor, candidate.Ranks, omitted));
                 continue;
             }

@@ -13,5 +13,6 @@ dotnet artifacts/bin/Rag.Query.Quality.Tests/Release/net10.0/Rag.IntegrationTest
 | `SectionCases.cs` | Corte de Markdown por página y sección: tamaños, bloques de código, bytes exactos, codificaciones |
 | `RereadCases.cs` | Una biblioteca ya publicada se vuelve a leer con el corte nuevo, se anuncia y no se repite |
 | `WritingCases.cs` | Lo que lee el modelo que redacta y cómo se revisan sus afirmaciones |
+| `AnswerCases.cs` | Fallos vistos con un modelo real, repetidos con uno simulado: «no se menciona», extractos mal copiados, citas dobles, respuestas cortadas, nombres inventados y temas que no están en los documentos |
 
 No mide si un modelo real redacta bien: eso depende del modelo y de los documentos de cada instalación.

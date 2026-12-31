@@ -20,6 +20,8 @@ void Check(string name, bool pass, string detail = "")
 SectionCases.Run(Check);
 await WritingCases.Run(Check);
 WritingCases.Amounts(Check);
+await AnswerCases.Run(Check);
+AnswerCases.Search(Check);
 
 // ---- Catálogo: una ficha por producto. Las palabras «sirve», «ingredientes» o «beneficios» están en casi todas.
 (string Name, string File, string Text)[] products =

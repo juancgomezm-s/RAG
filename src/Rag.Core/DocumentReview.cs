@@ -92,8 +92,8 @@ public static partial class DocumentReviewText
     /// <summary>Whether a text says some whole words, or any of their alternatives. "5 días" is not in "15 días".</summary>
     public static bool Says(string text, string expected)
     {
-        text = Plain(text);
-        return Alternatives(expected).Any(words =>
+        text = Units(Plain(text));
+        return Alternatives(expected).Select(Units).Any(words =>
         {
             for (var at = text.IndexOf(words, StringComparison.Ordinal); at >= 0; at = text.IndexOf(words, at + 1, StringComparison.Ordinal))
             {
@@ -104,6 +104,12 @@ public static partial class DocumentReviewText
             return false;
         });
     }
+
+    /// <summary>"20g" and "20 g" are the same amount, so a figure is a whole word even with its unit next to it.</summary>
+    private static string Units(string text) => FigureAndUnit().Replace(text, " ");
+
+    [GeneratedRegex(@"(?<=\d)(?=\p{L})", RegexOptions.CultureInvariant)]
+    private static partial Regex FigureAndUnit();
 
     // ---------------------------------------------------------------- until when a document is valid
 

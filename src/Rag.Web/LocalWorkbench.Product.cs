@@ -42,7 +42,7 @@ internal sealed partial class LocalWorkbench
     public async Task<SearchResult> ProductSearchAsync(string question, CancellationToken token, bool web = false)
     {
         if (_codeRelations?.Search(question, token) is {} relation) return relation;
-        var result = AnswerAmounts.Note(QualifyUnansweredPassages(await ProductDocumentSearchAsync(question, token)));
+        var result = NoteAbsentSubject(AnswerAmounts.Note(QualifyUnansweredPassages(await ProductDocumentSearchAsync(question, token))));
         // An inference failure is not permission to send this question to an external fallback.
         if (result.Reason == "InferenceUnavailable" && !web) return result;
         // F8-W: la web solo entra cuando los documentos no tienen coincidencias o no sostienen una respuesta, o si la persona la pide.
@@ -67,7 +67,7 @@ internal sealed partial class LocalWorkbench
             result = await SearchWithSourcePagesAsync(new SearchInput(question, mode, null) { ProductSupport = true }, token);
             if (mode != "synthesis" || !string.IsNullOrWhiteSpace(result.Answer)) return SelectQuestionWalkthrough(question,result,token);
             var passages = await SearchWithSourcePagesAsync(new SearchInput(question, "hybrid", null) { ProductSupport = true }, token);
-            result = passages with { Status = passages.Citations.Count > 0 ? ProductAnswer.NoAnswerStatus : passages.Status, Message = result.Message, Reason = result.Reason };
+            result = passages with { Status = passages.Citations.Count > 0 ? ProductAnswer.NoAnswerStatus : passages.Status, Message = result.Message, Reason = result.Reason, AbsentSubject = result.AbsentSubject };
         }
         catch (Exception error) when (error is InvalidOperationException or HttpRequestException
             || error is OperationCanceledException && !token.IsCancellationRequested)

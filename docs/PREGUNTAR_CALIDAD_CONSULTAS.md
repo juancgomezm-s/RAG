@@ -14,6 +14,33 @@
 
 El orden anterior se conserva cuando la petición no indica `TermRanking`.
 
+## Medido con un modelo real
+
+30-12-2026. Una guía de productos real, en una copia aislada, con el modelo que redacta (8.000 millones de parámetros, Q4) y el de vectores del equipo de pruebas.
+
+| Preguntas | Antes | Después |
+| --- | --- | --- |
+| 55, con las que se hicieron los arreglos | 43 | 54 |
+| 30 escritas después, de otras páginas | 25 | 28 a la primera; 29 tras corregir lo que enseñaron |
+
+Se cuenta como bien una respuesta que dice el dato esperado, o ninguna si el documento no lo tiene. Son las preguntas de una sola guía: no garantiza lo mismo con otros documentos ni con otro modelo.
+
+Lo que se corrigió, sin que dependa del modelo salvo donde se dice:
+
+- **«No se menciona» ya no es una respuesta.** El modelo contestaba «no tiene efectos secundarios mencionados». Eso se lee como que no los tiene. Ahora es «sin respuesta», y junto a una afirmación buena no la estropea.
+- **Una afirmación mala no se lleva a las demás.** Si cita dos pasajes, omite la condición o se corta a medias, se quita esa y se conserva el resto como respuesta parcial.
+- **El revisor copia mal.** Si acepta una afirmación pero su extracto junta trozos o cambia una letra, se busca en el pasaje el texto real con esas palabras y todas sus cifras. Un precio se revisa junto al nombre del producto.
+- **El revisor rechaza algo casi literal.** Decide la segunda revisión, que puede volver a rechazarlo. Nunca con una negación.
+- **Un nombre inventado no recibe los datos del parecido.** Si solo existe Solvara, «Solvara Max Ultra cuesta…» no se dice.
+- **Un tema que ningún documento nombra.** «Algo para la varicela» traía el producto más cercano por significado. Ahora el modelo explica primero la palabra, sin ver los pasajes, y después los compara con ella: si ninguno habla de ello, no se redacta y la pantalla dice que no lo encontró; si alguno sí, la respuesta lleva una nota. El mismo aviso sale con un producto que sí existe: «¿Solvara cura la varicela?».
+- **Una ficha en dos páginas.** Si la página siguiente sigue con lo mismo y no tiene nombre ni precio propios, también se lee.
+- **Dos productos en una pregunta.** Se leen las fichas de los dos aunque solo una lleve ® junto al nombre, y se pide una afirmación por producto: una que los mezcla solo puede citar a uno y se descartaba.
+- **Nombres técnicos.** Un rol o un campo que el documento escribe como código se muestra también tal cual, aunque el modelo lo traduzca.
+
+### Rapidez
+
+Cada pregunta usa dos modelos. Si Ollama solo mantiene uno cargado (`OLLAMA_MAX_LOADED_MODELS=1`), los cambia en cada pregunta y eso tarda más que responder. Si los dos caben en la tarjeta gráfica, conviene permitir dos.
+
 ## Al actualizar una biblioteca ya publicada
 
 Documentos anuncia «Se vuelven a leer por páginas y secciones N documentos que no cambiaron». Hasta publicar ese cambio, la biblioteca sigue sirviendo los pasajes anteriores, ya con el orden nuevo.
@@ -22,7 +49,7 @@ Una versión anterior de la aplicación **no puede abrir** un estado publicado c
 
 ## Límites
 
-- Una pregunta con palabras que no están en el documento sigue dependiendo de la búsqueda por significado.
+- Una pregunta con palabras que no están en el documento sigue dependiendo de la búsqueda por significado, y la comparación previa la hace el modelo: a veces no reconoce que «óseo» habla de huesos. Entonces no responde, pero enseña el pasaje.
 - Si una página trae dos precios seguidos sin decir de qué presentación es cada uno, el documento no permite saberlo: la respuesta puede repartirlos mal y por eso lleva la nota.
 - Un modelo pequeño sigue redactando con errores de matiz. Las citas son la fuente.
 - Bibliotecas con otra capacidad que la indexada estándar mantienen el corte anterior.

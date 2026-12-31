@@ -9,7 +9,7 @@ Preguntas cuya respuesta ya se conoce. Se escriben en la pantalla o se guardan d
 | Se espera | Cuándo sale bien |
 | --- | --- |
 | Uno o varios documentos | Sale o se cita al menos uno de ellos |
-| Textos, uno por línea | Se dicen todos, con palabras o cifras enteras: «30 días» no vale para «130 días». Con `\|` se separan las formas que también valen |
+| Textos, uno por línea | Se dicen todos, con palabras o cifras enteras: «30 días» no vale para «130 días», y «20 g» es lo mismo que «20g». Con `\|` se separan las formas que también valen |
 | Que no haya respuesta | RAG no responde |
 
 Hay dos mediciones:

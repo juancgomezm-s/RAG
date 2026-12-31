@@ -46,6 +46,12 @@ public sealed record DocumentHybridReport(string Version, string IndexSha256, st
     /// <summary>Names in the question that limited the passages, only when there were any.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public List<string>? Names { get; init; }
+    /// <summary>Words the question adds to a name and that are part of no name in the library, only when there were any.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? Qualifiers { get; init; }
+    /// <summary>What the question is about, when no passage says it with that word. See <see cref="DocumentQuerySupport"/>.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? AbsentSubject { get; init; }
 }
 public sealed record DocumentHybridContextReport(DocumentHybridReport Search, DocumentContextReport Context,
     List<DocumentContextCitation> Citations, bool Limited, string RequestSha256,

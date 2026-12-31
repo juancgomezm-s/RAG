@@ -421,8 +421,10 @@ public sealed partial class Workspace
             var ids=lexicalWindow.Where(h=>h.MatchedTerms.Contains(preferred,StringComparer.OrdinalIgnoreCase)).Select(h=>h.SegmentId).ToHashSet(StringComparer.Ordinal);
             if(ids.Count>0)ranked=ranked.Where(x=>ids.Contains(x.Hit.SegmentId)).ToList();
         }
-        var names = result.TermWeights is null || !spec.FocusTerms ? [] : InformativeRanking.Names(result.TermWeights, result.SearchedSegments,
-            result.Lexical.Select(hit => (hit.MatchedTerms, hit.NamedTerms)).ToList());
+        var written = result.Lexical.Select(hit => (hit.MatchedTerms, hit.NamedTerms)).ToList();
+        var names = result.TermWeights is null || !spec.FocusTerms ? []
+            : InformativeRanking.WithOthers(spec.Query, InformativeRanking.Names(result.TermWeights, result.SearchedSegments, written), result.TermWeights, written);
+        var qualifiers = InformativeRanking.Qualifiers(spec.Query, names, written);
         if (spec.FocusTerms && InformativeRanking.Focus(names, covering, lexicalWindow) is { } focus)
             ranked = ranked.Where(x => focus.Contains(x.Hit.SegmentId)).ToList();
         var top = ranked.Take(spec.TopK).ToList();
@@ -449,7 +451,8 @@ public sealed partial class Workspace
             spec.TopK, spec.MinCosine, result.LexicalMatches, result.VectorMatches, result.BelowCosine, lexicalWindow, vectorWindow,
             total, ranked.Count, hits, total == 0 || result.LexicalCapped || result.LexicalMatches > lexicalWindow.Count
                 || result.VectorMatches > vectorWindow.Count || ranked.Count > hits.Count)
-            { TermWeights = result.TermWeights, Names = names.Count == 0 ? null : names };
+            { TermWeights = result.TermWeights, Names = names.Count == 0 ? null : names, Qualifiers = qualifiers.Count == 0 ? null : qualifiers,
+                AbsentSubject = spec.FocusTerms ? DocumentQuerySupport.AbsentSubject(spec.Query, result.TermWeights, result.SearchedSegments, hits.Select(h => h.Segment.Text), names) : null };
         cancellation.ThrowIfCancellationRequested();
         return new(spec, report, state, scope with { CorpusResultIds = corpora.Select(c => c.ResultId).ToList() });
     }

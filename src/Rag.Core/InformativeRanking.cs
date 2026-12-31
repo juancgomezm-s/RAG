@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Rag.Core;
 
@@ -11,7 +12,7 @@ public sealed record DocumentTermWeight(string Term, int Passages, double Weight
 /// passages contain weighs more than one found everywhere, and articles or prepositions weigh nothing. Without it, a page
 /// that shares two common words with the question goes before the only page that names what the person asked about.
 /// </summary>
-public static class InformativeRanking
+public static partial class InformativeRanking
 {
     public const string Version = "informative-terms/1";
     /// <summary>Weights are whole numbers so that adding them in any order gives the same ranking.</summary>
@@ -19,6 +20,11 @@ public static class InformativeRanking
     /// <summary>A name in more than this part of the passages does not tell them apart.</summary>
     private const int NameShare = 4;
     private const int MaximumSpellings = 32;
+    /// <summary>A word in more than this part of the document does not show that two passages are about the same.</summary>
+    private const int ContinuationShare = 20;
+    private const int ContinuationWords = 2;
+    /// <summary>Words that can follow the first one in a name with a mark at its end.</summary>
+    private const int MaximumNameWords = 3;
     /// <summary>A passage with this part of the weight of the question talks about what was asked.</summary>
     private const double CoveringShare = 0.75;
     /// <summary>Words of the question that say what the person wants to do, not what the answer talks about.</summary>
@@ -89,7 +95,7 @@ public static class InformativeRanking
     }
 
     /// <summary>
-    /// True when the passage writes the word as a name: with ® or ™, or as a code that mixes letters and digits. A capital
+    /// True when the passage writes the word as a name: with ® or ™, alone or as part of a longer name, or as a code that mixes letters and digits. A capital
     /// letter is not enough, because headings are often written in capitals.
     /// </summary>
     internal static bool WrittenAsName(string text, List<string> spellings)
@@ -100,9 +106,60 @@ public static class InformativeRanking
             {
                 var end = i + word.Length;
                 if (i > 0 && char.IsLetterOrDigit(text[i - 1]) || end < text.Length && char.IsLetterOrDigit(text[end])) continue;
-                if (end < text.Length && text[end] is '®' or '™') return true;
+                if (EndsAsName(text, i, end) || AfterMark(text, i, end)) return true;
             }
         return false;
+    }
+
+    /// <summary>
+    /// A mark right after the word, or after the rest of a name of several words: in «ZIR 10®» both words are the name. The
+    /// other words are written like the first one, so a common word before a name in capitals is not part of it.
+    /// </summary>
+    private static bool EndsAsName(string text, int start, int end)
+    {
+        if (end < text.Length && text[end] is '®' or '™') return true;
+        if (!char.IsUpper(text[start])) return false;
+        var capitals = !text.AsSpan(start, end - start).ContainsAnyInRange('a', 'z');
+        for (var words = 0; words < MaximumNameWords && end + 1 < text.Length && text[end] == ' '; words++)
+        {
+            var first = ++end;
+            while (end < text.Length && (char.IsLetterOrDigit(text[end]) || text[end] is '´' or '\'' or '’' or '-')) end++;
+            if (end == first || !char.IsUpper(text[first]) && !char.IsDigit(text[first])
+                || char.IsUpper(text[first]) && end - first > 1 && capitals == text.AsSpan(first, end - first).ContainsAnyInRange('a', 'z')) return false;
+            if (end < text.Length && text[end] is '®' or '™') return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// In «SOLVARA® PERLANA Suplemento» the mark is of the brand and the name of the product comes after it. Only a short run of
+    /// words in capitals: a long one is a heading.
+    /// </summary>
+    private static bool AfterMark(string text, int start, int end)
+    {
+        if (end - start < 4 || !Capitals(text.AsSpan(start, end - start))) return false;
+        var before = start;
+        for (var words = 0; words < MaximumNameWords; words++)
+        {
+            var at = before;
+            while (at > 0 && char.IsWhiteSpace(text[at - 1])) at--;
+            if (at == before || at == 0) return false;
+            if (text[at - 1] is '®' or '™')
+            {
+                var after = text[end..].Split((char[]?)null, MaximumNameWords + 1 - words, StringSplitOptions.RemoveEmptyEntries);
+                return after.Length < MaximumNameWords - words || after.Take(MaximumNameWords - words).Any(word => !Capitals(word));
+            }
+            before = at;
+            while (before > 0 && !char.IsWhiteSpace(text[before - 1])) before--;
+            if (!Capitals(text.AsSpan(before, at - before))) return false;
+        }
+        return false;
+    }
+
+    private static bool Capitals(ReadOnlySpan<char> word)
+    {
+        foreach (var c in word) if (!char.IsUpper(c) && !char.IsDigit(c) && c != '-') return false;
+        return word.Length > 0;
     }
 
     /// <summary>
@@ -113,6 +170,88 @@ public static class InformativeRanking
     internal static HashSet<string>? Focus(List<string> names, HashSet<string> covering, List<DocumentHybridSignalHit> lexical) =>
         names.Count > 0 ? lexical.Where(h => h.MatchedTerms.Any(names.Contains)).Select(h => h.SegmentId).ToHashSet(StringComparer.Ordinal)
         : covering.Count > 0 ? covering : null;
+
+    /// <summary>
+    /// True when the passage after the one that names what was asked goes on about it without repeating the name: it has no
+    /// name or price of its own and shares words that are rare in the rest of the document. A guide can give a product on one
+    /// page and what it is for on the next, or two similar products one after the other.
+    /// </summary>
+    internal static bool Continues(DocumentResource resource, DocumentSegment named, DocumentSegment next, List<string> names)
+    {
+        static HashSet<string> Words(DocumentSegment segment) => DocumentQuerySupport.ContentTerms(DocumentLexicalSearch.Terms(segment.Text)
+            .Where(word => word.Length >= 3 && word.Any(char.IsLetter)));
+        if (next.Text.AsSpan().IndexOfAny('®', '™') >= 0) return false;
+        var query = new InformativeQuery(names);
+        if (query.Matched(DocumentLexicalSearch.Terms(named.Text).ToHashSet(StringComparer.OrdinalIgnoreCase)).Count == 0) return false;
+        if (Price().IsMatch(named.Text) && Price().IsMatch(next.Text)) return false;
+        if (Title().Matches(next.Text).Any(title => title.Value.Split(' ', '-').Any(word => word.Length > 2 && !HasWord(named.Text, word)))) return false;
+        var shared = Words(next); shared.IntersectWith(Words(named));
+        var most = Math.Max(2, resource.Segments.Count / ContinuationShare);
+        var rare = 0;
+        foreach (var word in shared)
+        {
+            if (resource.Segments.Where(segment => HasWord(segment.Text, word)).Take(most + 1).Count() <= most && ++rare == ContinuationWords) return true;
+        }
+        return false;
+    }
+
+    [GeneratedRegex(@"[$€£]\s?\d|\d\s?(?:€|(?:USD|MXN|EUR|pesos|euros|dólares)\b)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Price();
+    /// <summary>Two or more words in capitals together.</summary>
+    [GeneratedRegex(@"(?<![\p{L}\p{Nd}])\p{Lu}[\p{Lu}\p{Nd}]+(?:[ -][\p{Lu}\p{Nd}]+)+(?![\p{L}\p{Nd}])", RegexOptions.CultureInvariant)]
+    private static partial Regex Title();
+
+    private static bool HasWord(string text, string word)
+    {
+        for (var at = text.IndexOf(word, StringComparison.OrdinalIgnoreCase); at >= 0; at = text.IndexOf(word, at + 1, StringComparison.OrdinalIgnoreCase))
+            if ((at == 0 || !char.IsLetterOrDigit(text[at - 1])) && (at + word.Length == text.Length || !char.IsLetterOrDigit(text[at + word.Length]))) return true;
+        return false;
+    }
+
+    /// <summary>
+    /// The words the person writes as the rest of a name and that are part of no name in the library: «Solvara Max Ultra» when
+    /// only Solvara exists. What the documents say about one is not about the other.
+    /// </summary>
+    internal static List<string> Qualifiers(string question, List<string> names, IReadOnlyCollection<(List<string> Matched, List<string> Named)> window)
+    {
+        if (names.Count == 0 || !question.Any(char.IsLower)) return [];
+        var known = new InformativeQuery(names); var qualifiers = new List<string>(); var inName = false;
+        foreach (var word in question.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var plain = word.Trim('¿', '?', '¡', '!', '.', ',', ':', ';', '«', '»', '"', '(', ')', '®', '™');
+            if (plain.Length == 0 || !plain.All(char.IsLetterOrDigit)) { inName = false; continue; }
+            if (known.Matched(new(StringComparer.OrdinalIgnoreCase) { plain }).Count > 0) inName = true;
+            else if (inName && char.IsUpper(plain[0]) && !Asking.Contains(plain))
+            {
+                if (!window.Any(hit => hit.Named.Contains(plain, StringComparer.OrdinalIgnoreCase))) qualifiers.Add(plain);
+            }
+            else inName = false;
+            if (word[^1] is ',' or ';' or ':' or '.' or '?' or '!') inName = false;
+        }
+        return qualifiers.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    /// <summary>
+    /// The names and, next to them, the words that the person writes as a name and that only other passages have. Asked about two
+    /// products when the library writes just one as a name, the page of the other is needed too.
+    /// </summary>
+    internal static List<string> WithOthers(string question, List<string> names, List<DocumentTermWeight> weights, IReadOnlyCollection<(List<string> Matched, List<string> Named)> window)
+    {
+        if (names.Count == 0 || !question.Any(char.IsLower)) return names;
+        var capitals = question.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Skip(1)
+            .Select(word => word.Trim('¿', '?', '¡', '!', '.', ',', ':', ';', '«', '»', '"', '(', ')', '®', '™'))
+            .Where(word => word.Length > 3 && char.IsUpper(word[0])).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return [.. names, .. weights.Where(weight => weight.Passages is 1 or 2 && capitals.Contains(weight.Term) && !names.Contains(weight.Term)
+            && window.Count(hit => hit.Matched.Contains(weight.Term)) == weight.Passages
+            && !window.Any(hit => hit.Matched.Contains(weight.Term) && hit.Matched.Any(names.Contains))).Select(weight => weight.Term)];
+    }
+
+    /// <summary>What ties a passage to the question: its names or, without them, the words that only one or two passages have.</summary>
+    internal static List<string>? Subjects(DocumentHybridReport search)
+    {
+        var words = search.Names ?? search.TermWeights?.Where(weight => weight.Passages is 1 or 2).Select(weight => weight.Term).ToList();
+        return words is { Count: > 0 } ? words : null;
+    }
 
     /// <summary>Names in the question that few passages mention.</summary>
     internal static List<string> Names(List<DocumentTermWeight> weights, int searched,

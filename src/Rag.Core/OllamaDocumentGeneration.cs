@@ -41,7 +41,11 @@ public sealed class OllamaDocumentGeneration : DocumentGeneration
                 && message is { Role: "assistant", Content.Length: >= 1 and <= 4096 }
                 && (message.ToolCalls.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null
                     || message.ToolCalls.ValueKind == JsonValueKind.Array && message.ToolCalls.GetArrayLength() == 0)))
-                throw new DocumentInferenceException("GenerationRejected","respuesta documental","La generación devolvió una respuesta incompleta, de otro modelo o con una acción no admitida.");
+                throw new DocumentInferenceException("GenerationRejected","respuesta documental","La generación devolvió una respuesta incompleta, de otro modelo o con una acción no admitida.")
+                {
+                    Unfinished = response.Model == profile.Model && response.Done && response.DoneReason == "length"
+                        && message is { Role: "assistant", Content.Length: >= 1 and <= 16384 } ? message.Content : null
+                };
             return message.Content;
         }
 

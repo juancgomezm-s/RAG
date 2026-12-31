@@ -58,6 +58,6 @@ public sealed partial class Workspace
             : string.Join("\n\n", citations.Select(c => $"[{c.Fragment.CitationId}] {c.Fragment.Segment.Text}"));
         return new(synthesizes ? generator.UsesMultiEvidence ? "document-synthesis-answer/2" : "document-synthesis-answer/1" : "document-extractive-answer/2", context.Search.Query,
             context.Search.IndexSha256, context.RequestSha256, status, reason, contextLimited, answer, generation, citations)
-        { Scope = scope, Claims = claims, SynthesisTrace = generation?.SynthesisTrace };
+        { Scope = scope, Claims = claims, SynthesisTrace = generation?.SynthesisTrace, AbsentSubject = synthesizes ? context.Search.AbsentSubject : null };
     }
 }

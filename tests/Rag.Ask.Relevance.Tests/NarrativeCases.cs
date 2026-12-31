@@ -26,9 +26,13 @@ internal static class NarrativeCases
         var longQuote="Aurora contiene zinc. "+new string('x',350);
         var shortClaims=new List<DocumentAnswerClaim>{new("Aurora contiene zinc.","source",longQuote)};
         var selection=new DocumentGeneration.Selection("partial",["source"],shortClaims);
-        DocumentGeneration.Selection Filter(string verdict,bool whole)=>(DocumentGeneration.Selection)filter.Invoke(null,[selection,shortClaims,verdict,whole,false])!;
+        DocumentGeneration.Selection Filter(string verdict,bool whole)=>(DocumentGeneration.Selection)filter.Invoke(null,[selection,shortClaims,verdict,whole,false,null,false])!;
         Check("short-extracted-word-still-rejected",Filter("{\"supported\":[{\"id\":1,\"evidence\":\"zinc\"}],\"coverage\":\"complete\"}",false).Claims?.Count==0);
-        Check("invented-ellipsis-still-rejected",Filter("{\"supported\":[{\"id\":1,\"evidence\":\"Aurora ... zinc\"}],\"coverage\":\"complete\"}",false).Claims?.Count==0);
+        // The invented excerpt is never kept: only the real text with those words, for the next review to judge.
+        Check("invented-ellipsis-gives-way-to-the-real-text",Filter("{\"supported\":[{\"id\":1,\"evidence\":\"Aurora ... zinc\"}],\"coverage\":\"complete\"}",false).Claims is [{Quote:"Aurora contiene zinc"}]);
+        shortClaims[0]=shortClaims[0] with {Text="Aurora cura la gripe."};
+        Check("invented-excerpt-without-the-words-is-rejected",Filter("{\"supported\":[{\"id\":1,\"evidence\":\"Aurora ... gripe\"}],\"coverage\":\"complete\"}",false).Claims?.Count==0);
+        shortClaims[0]=shortClaims[0] with {Text="Aurora contiene zinc."};
         Check("whole-source-review-preserves-exact-original",Filter("{\"supported\":[1],\"coverage\":\"complete\"}",true).Claims?[0].Quote==longQuote);
         Check("unbound-opaque-id-not-renamed-to-retrieved-entity",DocumentQuerySupport.HasUnboundOpaqueIdentifier("¿Qué es ZZXQVP?",["Aurora es un recubrimiento."]));
         Check("known-opaque-id-has-literal-source-anchor",!DocumentQuerySupport.HasUnboundOpaqueIdentifier("¿Qué es ZZXQVP?",["ZZXQVP es una etiqueta de ensayo."]));

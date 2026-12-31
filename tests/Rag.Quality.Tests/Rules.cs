@@ -29,6 +29,8 @@ internal static class Rules
 
         // ---- Qué dice una respuesta.
         Check("dice-lo-esperado", DocumentReviewText.Says("Se reportan en 30 DÍAS hábiles.", "30 dias") && DocumentReviewText.Says("Un mes como máximo", "30 días | un  mes") && DocumentReviewText.Says("Cuesta $1,250.00.", "$1,250"));
+        Check("una-cifra-con-su-unidad-pegada", DocumentReviewText.Says("Contiene 20g por porción", "20") && DocumentReviewText.Says("Contiene 20g por porción", "20 g") && DocumentReviewText.Says("Contiene 20 g", "20g")
+            && !DocumentReviewText.Says("Contiene 120g", "20") && !DocumentReviewText.Says("Báscula X20", "20"));
         Check("no-confunde-cifras", !DocumentReviewText.Says("Se reportan en 130 días", "30 días") && !DocumentReviewText.Says("Son 30 díasporaño", "30 días") && !DocumentReviewText.Says("", "algo") && DocumentReviewText.Says("15 días, no 5 días", "5 días"));
 
         // ---- Documentos parecidos.

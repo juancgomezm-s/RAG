@@ -10,6 +10,15 @@ internal sealed partial class LocalWorkbench
     // Negation, numbers, accents, short names and all other content words remain significant.
 
 
+    /// <summary>
+    /// The person asked about something that no document says with that word. An answer by meaning has to say so, and so does
+    /// the lack of one: «producto para X» with other products below reads as if they were for X.
+    /// </summary>
+    internal static SearchResult NoteAbsentSubject(SearchResult result) => result.AbsentSubject is not { Length: > 0 } subject ? result
+        : string.IsNullOrWhiteSpace(result.Answer)
+            ? result with { Message = $"No encontré «{subject}» en los documentos. " + (result.Citations.Count > 0 ? "Estos pasajes son los más parecidos; puede que no respondan a tu pregunta." : result.Message) }
+            : result with { Answer = result.Answer + $"\n\nNota: los documentos no dicen «{subject}» con esa palabra. La respuesta usa lo más cercano por su significado; compruébalo en las citas." };
+
     internal static SearchResult QualifyUnansweredPassages(SearchResult result)
     {
         // Do not reinterpret verified generation, selected page evidence or walkthrough selection.

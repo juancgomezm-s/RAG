@@ -350,6 +350,9 @@ internal sealed class OpenAiCompatibleChatTransport : IEvidenceReviewChatTranspo
         var finish = choice.TryGetProperty("finish_reason", out var reason) && reason.ValueKind == JsonValueKind.String ? reason.GetString() : null;
         if (finish == "length" && _profile.MultiEvidenceClaims && _profile.TraceSynthesisStages)
             throw new DocumentOutputLimitException(DocumentProviderTokenUsage.Read(root));
+        if (finish == "length" && choice.TryGetProperty("message", out var cut) && cut.ValueKind == JsonValueKind.Object
+            && cut.TryGetProperty("content", out var written) && written.ValueKind == JsonValueKind.String && written.GetString() is { Length: >= 1 and <= 16384 } unfinished)
+            throw new DocumentInferenceException("GenerationRejected", "respuesta documental", "La generación se cortó por longitud; aumenta maxOutputTokens.") { Unfinished = unfinished };
         Wire.Require(finish == "stop", finish == "length"
             ? "La generación se cortó por longitud; aumenta maxOutputTokens."
             : $"La generación terminó de forma no admitida ({finish ?? "sin motivo"}).");
