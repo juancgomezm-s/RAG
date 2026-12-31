@@ -67,7 +67,7 @@ internal sealed partial class LocalWorkbench
             result = await SearchWithSourcePagesAsync(new SearchInput(question, mode, null) { ProductSupport = true }, token);
             if (mode != "synthesis" || !string.IsNullOrWhiteSpace(result.Answer)) return SelectQuestionWalkthrough(question,result,token);
             var passages = await SearchWithSourcePagesAsync(new SearchInput(question, "hybrid", null) { ProductSupport = true }, token);
-            result = passages with { Status = passages.Citations.Count > 0 ? ProductAnswer.NoAnswerStatus : passages.Status, Message = result.Message, Reason = result.Reason, AbsentSubject = result.AbsentSubject };
+            result = passages with { Status = passages.Citations.Count > 0 ? ProductAnswer.NoAnswerStatus : passages.Status, Message = result.Message, Reason = result.Reason, AbsentSubject = result.AbsentSubject, AbsentFrom = result.AbsentFrom };
         }
         catch (Exception error) when (error is InvalidOperationException or HttpRequestException
             || error is OperationCanceledException && !token.IsCancellationRequested)

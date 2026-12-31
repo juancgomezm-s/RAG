@@ -14,6 +14,7 @@ dotnet artifacts/bin/Rag.Query.Quality.Tests/Release/net10.0/Rag.IntegrationTest
 | `RereadCases.cs` | Una biblioteca ya publicada se vuelve a leer con el corte nuevo, se anuncia y no se repite |
 | `WritingCases.cs` | Lo que lee el modelo que redacta y cómo se revisan sus afirmaciones |
 | `AnswerCases.cs` | Fallos vistos con un modelo real, repetidos con uno simulado: «no se menciona», extractos mal copiados, citas dobles, respuestas cortadas, nombres inventados y temas que no están en los documentos |
+| `SubjectCases.cs` | La palabra de la calle y la del documento («huesos» y «óseo») en los dos almacenes, y si un producto hace algo que su ficha no dice |
 | `PriceCases.cs` | El precio de la respuesta es el del documento: sin una unidad que no le pone, con punto antes de los centavos, con aviso si se pidió por unidad y citado en la página que lo trae |
 
 No mide si un modelo real redacta bien: eso depende del modelo y de los documentos de cada instalación.

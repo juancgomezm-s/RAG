@@ -24,7 +24,7 @@ internal static class DocumentLiteralSupport
     private static readonly Regex PassageId = new(@"\s*\(?(?:\b(?:mencionad|indicad|descrit|citad)[oa]s?\s+)?\b(?:en|según|de)\s+(?:el|los)\s+pasajes?\s+C\d+(?:\.\d+)?\)?|\s*\(C\d+(?:\.\d+)?\)",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
     internal static string Fingerprint { get; } = Wire.Id("document-literal-support/1", Unmentioned.ToString(), Missing.ToString(), Source.ToString(),
-        Condition.ToString(), Negation.ToString(), PassageId.ToString());
+        Condition.ToString(), Negation.ToString(), PassageId.ToString(), "bare-passage-id/1");
 
     /// <summary>
     /// «The document does not mention side effects» is not an answer about side effects, and reads as if there were none. A
@@ -91,8 +91,15 @@ internal static class DocumentLiteralSupport
         return claim;
     }
 
-    /// <summary>«The product in passage C2.2» says nothing to the reader: the citations are shown on their own.</summary>
-    internal static string WithoutPassageIds(string claim) => PassageId.Replace(claim, "").Trim(' ', ',') is { Length: > 0 } text ? char.ToUpper(text[0], CultureInfo.InvariantCulture) + text[1..] : claim;
+    /// <summary>
+    /// «The product in passage C2.2», or «the product C2.2», says nothing to the reader: the citations are shown on their own.
+    /// A code that the page itself writes stays.
+    /// </summary>
+    internal static string WithoutPassageIds(string claim, string quote = "") =>
+        BareId.Replace(PassageId.Replace(claim, ""), id => quote.Contains(id.Groups["id"].Value, StringComparison.OrdinalIgnoreCase) ? id.Value : "").Trim(' ', ',') is { Length: > 0 } text
+            ? char.ToUpper(text[0], CultureInfo.InvariantCulture) + text[1..] : claim;
+
+    private static readonly Regex BareId = new(@"(?:(?i:\s*\b(?:según|en|de))\b)?\s+(?<id>C\d+\.\d+)\b", RegexOptions.CultureInvariant);
 
     private static int SharedStart(string a, string b)
     {

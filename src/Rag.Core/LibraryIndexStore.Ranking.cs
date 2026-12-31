@@ -486,7 +486,9 @@ internal sealed partial class LibraryIndexStore
         var query = new InformativeQuery(terms);
         var weights = new int[query.Ranking.Count];
         var passages = new int[query.Ranking.Count];
-        var scores = WeighTerms(map, excluded, searchable, query, weights, passages, cancellation);
+        var related = new bool[query.Ranking.Count];
+        var scores = WeighTerms(map, excluded, searchable, query, weights, passages, related, cancellation);
+        for (var i = 0; i < related.Length; i++) if (related[i]) query.Widen(query.Ranking[i]);
         var weightOf = query.Ranking.Select((term, i) => (term, weights[i])).ToDictionary(x => x.term, x => x.Item2, StringComparer.Ordinal);
         var perScore = new int[weights.Sum() + 1];
         foreach (var score in scores) perScore[score]++;
@@ -543,11 +545,11 @@ internal sealed partial class LibraryIndexStore
             if (next < 0) level--;
         }
         return (hits.OrderByDescending(x => x.Score).ThenBy(x => x.Position).Select(x => x.Hit).ToList(), total, capped,
-            query.Ranking.Select((term, i) => new DocumentTermWeight(term, passages[i], (double)weights[i] / InformativeRanking.Scale)).ToList());
+            query.Ranking.Select((term, i) => new DocumentTermWeight(term, passages[i], (double)weights[i] / InformativeRanking.Scale) { Related = related[i] }).ToList());
     }
 
     /// <summary>The added weight of the query words of each position. The rarity of a word is known only after reading its matches.</summary>
-    private ushort[] WeighTerms(RankingMap map, bool[]? excluded, int searchable, InformativeQuery query, int[] weights, int[] passages,
+    private ushort[] WeighTerms(RankingMap map, bool[]? excluded, int searchable, InformativeQuery query, int[] weights, int[] passages, bool[] related,
         CancellationToken cancellation)
     {
         var workers = map.Total < ParallelSegments ? 1 : Math.Clamp(Math.Min(weights.Length, Environment.ProcessorCount / 2), 1, MaximumWorkers);
@@ -565,6 +567,11 @@ internal sealed partial class LibraryIndexStore
                 {
                     Array.Clear(marks.Bits); marks.Count = 0;
                     WalkTerm(connections[worker], map, excluded, string.Join(" OR ", query.Spellings(query.Ranking[term]).Select(FtsPhrase)), ref marks, cancellation);
+                    if (marks.Count == 0 && DocumentWordForms.For(query.Ranking[term]) is { Count: > 0 } forms)
+                    {
+                        WalkTerm(connections[worker], map, excluded, string.Join(" OR ", forms.Select(FtsPhrase)), ref marks, cancellation);
+                        related[term] = marks.Count > 0;
+                    }
                     passages[term] = marks.Count;
                     var weight = weights[term] = InformativeRanking.Weight(marks.Count, searchable);
                     for (var word = 0; word < marks.Bits.Length; word++)

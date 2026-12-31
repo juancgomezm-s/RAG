@@ -16,8 +16,9 @@ internal sealed partial class LocalWorkbench
     /// </summary>
     internal static SearchResult NoteAbsentSubject(SearchResult result) => result.AbsentSubject is not { Length: > 0 } subject ? result
         : string.IsNullOrWhiteSpace(result.Answer)
-            ? result with { Message = $"No encontré «{subject}» en los documentos. " + (result.Citations.Count > 0 ? "Estos pasajes son los más parecidos; puede que no respondan a tu pregunta." : result.Message) }
-            : result with { Answer = result.Answer + $"\n\nNota: los documentos no dicen «{subject}» con esa palabra. La respuesta usa lo más cercano por su significado; compruébalo en las citas." };
+            ? result with { Message = (result.AbsentFrom is { Length: > 0 } from ? $"No encontré «{subject}» en lo que los documentos dicen de {from}. " : $"No encontré «{subject}» en los documentos. ")
+                + (result.Citations.Count == 0 ? result.Message : result.AbsentFrom is { Length: > 0 } ? "Estos pasajes son lo que sí dicen." : "Estos pasajes son los más parecidos; puede que no respondan a tu pregunta.") }
+            : result with { Answer = result.Answer + $"\n\nNota: los {(result.AbsentFrom is { Length: > 0 } ? "pasajes citados" : "documentos")} no dicen «{subject}» con esa palabra. La respuesta usa lo más cercano por su significado; compruébalo en las citas." };
 
     internal static SearchResult QualifyUnansweredPassages(SearchResult result)
     {

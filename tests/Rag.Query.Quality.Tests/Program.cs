@@ -45,6 +45,8 @@ var input = Path.Combine(root, "fichas"); Directory.CreateDirectory(input);
 foreach (var product in products) File.WriteAllText(Path.Combine(input, product.File), product.Text);
 using var embeddings = new Constant();
 await PriceCases.Answer(root, embeddings, Check);
+SubjectCases.Words(Check);
+await SubjectCases.Answer(root, embeddings, Check);
 const string id = "catalogo";
 var external = new Workspace(Path.Combine(root, "externo")); external.Initialize();
 external.CreateExternalIndexDocumentLibrary(id, input);

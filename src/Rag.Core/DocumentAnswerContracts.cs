@@ -54,6 +54,9 @@ public sealed record DocumentAnswerReport(string Version, string Question, strin
     /// <summary>What was asked about, when no passage says it with that word: the answer, if any, goes by its meaning.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? AbsentSubject { get; init; }
+    /// <summary>The name in the question when it is the passages about it that do not say <see cref="AbsentSubject"/>; other documents may.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AbsentFrom { get; init; }
     /// <summary>The unit whose price was asked for, when the cited passages give a price but not for that unit.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? UnpricedUnit { get; init; }

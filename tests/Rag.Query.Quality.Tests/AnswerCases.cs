@@ -76,7 +76,9 @@ internal static class AnswerCases
         Check("sin-traduccion-a-la-vista-no-se-toca", DocumentLiteralSupport.WithExactNames("Se necesita permiso de escritura.", role) == "Se necesita permiso de escritura.");
 
         Check("el-codigo-del-pasaje-no-se-ensena", DocumentLiteralSupport.WithoutPassageIds("El tinte mencionado en el pasaje C2.2 es sin amoníaco.") == "El tinte es sin amoníaco."
-            && DocumentLiteralSupport.WithoutPassageIds("Según el pasaje C1, cuesta $5 (C1.2).") == "Cuesta $5." && DocumentLiteralSupport.WithoutPassageIds("Contiene vitamina C1.") == "Contiene vitamina C1.");
+            && DocumentLiteralSupport.WithoutPassageIds("Según el pasaje C1, cuesta $5 (C1.2).") == "Cuesta $5." && DocumentLiteralSupport.WithoutPassageIds("Contiene vitamina C1.") == "Contiene vitamina C1."
+            && DocumentLiteralSupport.WithoutPassageIds("El producto C3.2 contiene zinc.", "Contiene zinc") == "El producto contiene zinc." && DocumentLiteralSupport.WithoutPassageIds("Según C3.2, contiene zinc.") == "Contiene zinc."
+            && DocumentLiteralSupport.WithoutPassageIds("El conector C3.2 lleva dos cables.", "Conector C3.2: dos cables") == "El conector C3.2 lleva dos cables.");
 
         // Dos productos piden una afirmación para cada uno; un nombre de dos palabras es un solo producto.
         model = new Model { Drafts = [("Solvara cuesta $520 00.", "C1.1"), ("Perlana cuesta $310 00.", "C2.1")] };
@@ -86,6 +88,12 @@ internal static class AnswerCases
         await Ask(model, "¿Cuánto cuesta Solvara Bebida?", Page, names: ["solvara", "bebida"]);
         Check("un-nombre-de-dos-palabras-es-uno", !model.Instructions[0].Contains("La pregunta nombra varios elementos"));
 
+        // «¿Qué producto…?» no trae nombre: el recorte que lee el revisor llega hasta el que da la respuesta.
+        var filler = string.Concat(Enumerable.Repeat("Texto de la ficha que no dice nada de esto. ", 7));
+        model = new Model { Drafts = [("Perlana favorece los ciclos de sueño.", "C1.1")], Evidence = "La melisa favorece los ciclos de sueño." };
+        await Ask(model, "¿Qué producto favorece los ciclos de sueño?", "PERLANA® Suplemento en cápsulas. " + filler + "La melisa favorece los ciclos de sueño. " + filler);
+        Check("el-recorte-lleva-el-nombre-que-da-la-respuesta", model.Inputs[^1].Contains("PERLANA"), model.Inputs[^1]);
+
         // Un nombre inventado no recibe los datos del parecido.
         answer = await Ask(new() { Drafts = [("Solvara Max Ultra cuesta $520 00.", "C1.1")] }, "¿Cuánto cuesta Solvara Max Ultra?", Page, names: ["solvara"], qualifiers: ["Max", "Ultra"]);
         Check("un-nombre-inventado-no-tiene-precio", answer.Claims is { Count: 0 }, answer.State);
@@ -94,15 +102,15 @@ internal static class AnswerCases
 
         // Lo preguntado no aparece con esa palabra: solo se escribe con los pasajes que hablan de ello.
         const string sleep = "PERLANA® La melisa puede favorecer los ciclos de sueño.";
-        model = new Model { Related = [2], Drafts = [("Perlana puede favorecer los ciclos de sueño.", "C2.1")] };
-        answer = await Ask(model, "algo para el insomnio", Page, second: sleep, subject: "insomnio");
-        Check("un-tema-ausente-usa-solo-lo-relacionado", answer.Claims is { Count: 1 } && !model.Inputs[2].Contains("SOLVARA") && model.Inputs[2].Contains("PERLANA")
-            && !model.Inputs[0].Contains("PERLANA") && model.Inputs[1].Contains("insomnio (lo preguntado)"), answer.State);
-        model = new Model { Related = [] };
+        model = new Model { Mentions = "ciclos de sueño", Drafts = [("Perlana puede favorecer los ciclos de sueño.", "C2.1")] };
+        answer = await Ask(model, "algo para el desvelo", Page, second: sleep, subject: "desvelo");
+        Check("un-tema-ausente-usa-solo-lo-relacionado", answer.Claims is { Count: 1 } && !model.Inputs[3].Contains("SOLVARA") && model.Inputs[3].Contains("PERLANA")
+            && !model.Inputs[0].Contains("PERLANA") && model.Inputs[1].Contains("desvelo (lo preguntado)"), answer.State);
+        model = new Model { Mentions = "" };
         answer = await Ask(model, "algo para la varicela", Page, second: sleep, subject: "varicela");
-        Check("un-tema-ausente-sin-nada-relacionado-no-se-responde", answer.State == "insufficient" && model.Inputs.Count == 2, answer.State);
-        model = new Model { Related = null };
-        Check("si-la-comparacion-falla-tampoco", (await Ask(model, "algo para la varicela", Page, second: sleep, subject: "varicela")).State == "insufficient" && model.Inputs.Count == 2);
+        Check("un-tema-ausente-sin-nada-relacionado-no-se-responde", answer.State == "insufficient" && model.Inputs.Count == 3, answer.State);
+        model = new Model();
+        Check("si-la-comparacion-falla-tampoco", (await Ask(model, "algo para la varicela", Page, second: sleep, subject: "varicela")).State == "insufficient" && model.Inputs.Count == 3);
 
         SearchResult Shown(string? text, params CitationView[] citations) => new("synthesis", text is null ? "PartialMatches" : "Partial", "antes", null, [.. citations], Answer: text) { AbsentSubject = "insomnio" };
         CitationView cited = new("r", "e", "s", "guia.md", "v", null, 0, 1, sleep, null);
@@ -188,13 +196,13 @@ internal static class AnswerCases
         internal string? Cut { get; init; }
         internal bool FirstRejects { get; init; }
         internal bool SecondRejects { get; init; }
-        internal int[]? Related { get; init; }
+        internal string? Mentions { get; init; }
         public Task<T> RunAsync<T>(Func<DocumentChat, CancellationToken, Task<T>> operation, CancellationToken cancellation) => operation((instructions, input, format, _) => { Instructions.Add(instructions); return Task.FromResult(Reply(input, format)); }, cancellation);
         private string Reply(string input, JsonElement format)
         {
             Inputs.Add(input);
             using var json = JsonDocument.Parse(input); var root = json.RootElement; var fields = format.GetProperty("properties");
-            if (root.TryGetProperty("subject", out _)) return !root.TryGetProperty("texts", out _) ? "{\"means\":\"lo preguntado\"}" : Related is null ? "no es JSON" : Wire.Encode(new { means = "lo preguntado", related = Related });
+            if (root.TryGetProperty("subject", out _)) return !root.TryGetProperty("text", out var text) ? "{\"means\":\"lo preguntado\"}" : Mentions is null ? "no es JSON" : Wire.Encode(new { quote = Mentions, mentions = Mentions.Length > 0 });
             if (!root.TryGetProperty("claims", out var proposed))
                 return Cut is not null ? throw new DocumentInferenceException("GenerationRejected", "prueba", "cortada") { Unfinished = Cut }
                     : root.TryGetProperty("previous", out _) ? "{\"state\":\"insufficient\",\"claims\":[]}"

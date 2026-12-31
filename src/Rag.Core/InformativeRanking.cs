@@ -5,7 +5,12 @@ using System.Text.RegularExpressions;
 namespace Rag.Core;
 
 /// <summary>How much a query word tells passages apart. Passages counts the searched passages that contain it.</summary>
-public sealed record DocumentTermWeight(string Term, int Passages, double Weight);
+public sealed record DocumentTermWeight(string Term, int Passages, double Weight)
+{
+    /// <summary>No passage has the word; the ones counted say it with another. See <see cref="DocumentWordForms"/>.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Related { get; init; }
+}
 
 /// <summary>
 /// Orders passages by how informative the matched words are, not by how many they are. A word that few of the searched
@@ -82,7 +87,7 @@ public static partial class InformativeRanking
     }
 
     /// <summary>Without acute accents or diaeresis; ñ stays, because it is another letter.</summary>
-    private static string WithoutAccents(string word)
+    internal static string WithoutAccents(string word)
     {
         var result = new StringBuilder(word.Length);
         foreach (var c in word)
@@ -241,7 +246,7 @@ public static partial class InformativeRanking
         var capitals = question.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Skip(1)
             .Select(word => word.Trim('¿', '?', '¡', '!', '.', ',', ':', ';', '«', '»', '"', '(', ')', '®', '™'))
             .Where(word => word.Length > 3 && char.IsUpper(word[0])).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return [.. names, .. weights.Where(weight => weight.Passages is 1 or 2 && capitals.Contains(weight.Term) && !names.Contains(weight.Term)
+        return [.. names, .. weights.Where(weight => weight.Passages is 1 or 2 && !weight.Related && capitals.Contains(weight.Term) && !names.Contains(weight.Term)
             && window.Count(hit => hit.Matched.Contains(weight.Term)) == weight.Passages
             && !window.Any(hit => hit.Matched.Contains(weight.Term) && hit.Matched.Any(names.Contains))).Select(weight => weight.Term)];
     }
@@ -249,7 +254,7 @@ public static partial class InformativeRanking
     /// <summary>What ties a passage to the question: its names or, without them, the words that only one or two passages have.</summary>
     internal static List<string>? Subjects(DocumentHybridReport search)
     {
-        var words = search.Names ?? search.TermWeights?.Where(weight => weight.Passages is 1 or 2).Select(weight => weight.Term).ToList();
+        var words = search.Names ?? search.TermWeights?.Where(weight => weight.Passages is 1 or 2 && !weight.Related).Select(weight => weight.Term).ToList();
         return words is { Count: > 0 } ? words : null;
     }
 
@@ -257,7 +262,7 @@ public static partial class InformativeRanking
     internal static List<string> Names(List<DocumentTermWeight> weights, int searched,
         IReadOnlyCollection<(List<string> Matched, List<string> Named)> window) => weights.Where(weight =>
     {
-        if (weight.Passages == 0 || weight.Passages * (long)NameShare > Math.Max(searched, NameShare)) return false;
+        if (weight.Passages == 0 || weight.Related || weight.Passages * (long)NameShare > Math.Max(searched, NameShare)) return false;
         var containing = window.Where(hit => hit.Matched.Contains(weight.Term)).ToList();
         // Decide only with all its passages in view.
         return containing.Count == weight.Passages && containing.Count(hit => hit.Named.Contains(weight.Term)) * 2 >= containing.Count;
@@ -279,6 +284,8 @@ internal sealed class InformativeQuery
     }
 
     internal List<string> Spellings(string term) => _spellings[term];
+    /// <summary>From here on the word is found by its other forms: no passage has it as the person wrote it.</summary>
+    internal void Widen(string term) => _spellings[term] = DocumentWordForms.For(term);
     internal bool Contains(HashSet<string> words, string term) =>
         _spellings.TryGetValue(term, out var spellings) ? spellings.Any(words.Contains) : words.Contains(term);
     /// <summary>Every query word in the passage, including the ones that do not rank.</summary>

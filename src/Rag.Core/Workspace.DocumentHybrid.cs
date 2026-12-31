@@ -212,19 +212,27 @@ public sealed partial class Workspace
         HybridInput input, string question, List<string> terms, int window, CancellationToken cancellation)
     {
         var query = new InformativeQuery(terms);
-        var found = new List<(HybridSegment Item, List<string> Matched)>();
-        foreach (var item in input.Segments.Values)
+        var found = Find();
+        // A word that no passage has is looked for once more by its other forms.
+        var absent = query.Ranking.Where(term => DocumentWordForms.For(term).Count > 0 && !found.Any(x => x.Matched.Contains(term))).ToList();
+        if (absent.Count > 0) { absent.ForEach(query.Widen); found = Find(); }
+        List<(HybridSegment Item, List<string> Matched)> Find()
         {
-            cancellation.ThrowIfCancellationRequested();
-            var matched = query.Matched(DocumentLexicalSearch.Terms(item.Segment.Text).ToHashSet(StringComparer.OrdinalIgnoreCase));
-            if (matched.Any(query.Ranking.Contains)) found.Add((item, matched));
+            var result = new List<(HybridSegment Item, List<string> Matched)>();
+            foreach (var item in input.Segments.Values)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                var matched = query.Matched(DocumentLexicalSearch.Terms(item.Segment.Text).ToHashSet(StringComparer.OrdinalIgnoreCase));
+                if (matched.Any(query.Ranking.Contains)) result.Add((item, matched));
+            }
+            return result;
         }
         var weights = query.Ranking.Select(term => (Term: term, Passages: found.Count(x => x.Matched.Contains(term))))
             .Select(x => (x.Term, x.Passages, Weight: InformativeRanking.Weight(x.Passages, input.Segments.Count))).ToList();
         var weightOf = weights.ToDictionary(x => x.Term, x => x.Weight, StringComparer.Ordinal);
         var ordered = found.Select(x => (x.Item, x.Matched, Score: x.Matched.Sum(t => weightOf.GetValueOrDefault(t)))).OrderByDescending(x => x.Score)
             .ThenBy(x => x.Item.SourceId, StringComparer.Ordinal).ThenBy(x => x.Item.UnitPath, StringComparer.Ordinal).ThenBy(x => x.Item.Segment.Number).ToList();
-        var summary = weights.Select(x => new DocumentTermWeight(x.Term, x.Passages, (double)x.Weight / InformativeRanking.Scale)).ToList();
+        var summary = weights.Select(x => new DocumentTermWeight(x.Term, x.Passages, (double)x.Weight / InformativeRanking.Scale) { Related = x.Passages > 0 && absent.Contains(x.Term) }).ToList();
         var written = ordered.Take(window).Select(x => (x.Matched, query.Named(x.Item.Segment.Text, x.Matched))).ToList();
         var names = InformativeRanking.WithOthers(question, InformativeRanking.Names(summary, input.Segments.Count, written), summary, written);
         return (ordered.Select((x, i) => new DocumentHybridSignalHit(i + 1, x.Item.Segment.Id, (double)x.Score / InformativeRanking.Scale, x.Matched)).ToList(),
