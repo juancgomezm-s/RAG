@@ -68,6 +68,9 @@ internal sealed record SearchResult(string Mode, string Status, string Message, 
     /// <summary>What was asked about, when no document says it with that word.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? AbsentSubject { get; init; }
+    /// <summary>The unit whose price was asked for, when the cited passages give a price but not for that unit.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? UnpricedUnit { get; init; }
 
     // Request-local selection captured before SearchLibraryAsync disposes its
     // scope. PDF enrichment must use the same resources, without a new preview.
@@ -538,7 +541,7 @@ internal sealed partial class LocalWorkbench
             scope is null ? null : new(scope.RankingLimited, scope.PartialCorpus, scope.ContextOmissions, scope.PromptOmissions,
                 scope.PromptUtf8Bytes, scope.MaxPromptUtf8Bytes),
             answer.Status == DocumentAnswerStatus.InsufficientEvidence ? null : answer.Answer, claims, answer.Reason.ToString(),
-            RetrievalTrace: AnswerSummaryTrace(answer)) { SynthesisTrace = answer.SynthesisTrace, AbsentSubject = answer.AbsentSubject };
+            RetrievalTrace: AnswerSummaryTrace(answer)) { SynthesisTrace = answer.SynthesisTrace, AbsentSubject = answer.AbsentSubject, UnpricedUnit = answer.UnpricedUnit };
     }
 
     /// <summary>The citation and, for an original up to 1 MiB, its bytes. <see cref="EvidenceOriginal"/> serves any size.</summary>

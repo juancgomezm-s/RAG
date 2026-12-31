@@ -22,6 +22,7 @@ await WritingCases.Run(Check);
 WritingCases.Amounts(Check);
 await AnswerCases.Run(Check);
 AnswerCases.Search(Check);
+PriceCases.Run(Check);
 
 // ---- Catálogo: una ficha por producto. Las palabras «sirve», «ingredientes» o «beneficios» están en casi todas.
 (string Name, string File, string Text)[] products =
@@ -42,6 +43,7 @@ AnswerCases.Search(Check);
 var input = Path.Combine(root, "fichas"); Directory.CreateDirectory(input);
 foreach (var product in products) File.WriteAllText(Path.Combine(input, product.File), product.Text);
 using var embeddings = new Constant();
+await PriceCases.Answer(root, embeddings, Check);
 const string id = "catalogo";
 var external = new Workspace(Path.Combine(root, "externo")); external.Initialize();
 external.CreateExternalIndexDocumentLibrary(id, input);

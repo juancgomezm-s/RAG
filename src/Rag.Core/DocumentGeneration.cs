@@ -214,7 +214,7 @@ public partial class DocumentGeneration : IDisposable
         ConsolidateInstructions, SupplementInstructions, PreserveCoverage, ProcedureInstructions, ProcedureCoverage,
         PurposeInstructions, PurposeQuestion.ToString(), PurposeEvidence.ToString(),
         ProcedureQuestion.ToString(), DecisionQuestion.ToString(), DecisionEvidence.ToString(), FieldComparison.ToString(),
-        DocumentClaimGroundingReview.PromptSha256, DocumentLiteralSupport.Fingerprint, RelatedInstructions, SeveralInstructions, MeaningInstructions, SubjectInstructions, SubjectSchema);
+        DocumentClaimGroundingReview.PromptSha256, DocumentLiteralSupport.Fingerprint, DocumentPrices.Fingerprint, RelatedInstructions, SeveralInstructions, MeaningInstructions, SubjectInstructions, SubjectSchema);
     // The model reads this text: an escaped accent («caf\u00E9») takes six characters and is no longer the word of the document.
     private static readonly JsonSerializerOptions SynthesisInputJson = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
     private readonly IDocumentChatTransport _transport;

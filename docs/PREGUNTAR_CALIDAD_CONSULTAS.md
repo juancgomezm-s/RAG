@@ -35,6 +35,8 @@ Lo que se corrigió, sin que dependa del modelo salvo donde se dice:
 - **Un tema que ningún documento nombra.** «Algo para la varicela» traía el producto más cercano por significado. Ahora el modelo explica primero la palabra, sin ver los pasajes, y después los compara con ella: si ninguno habla de ello, no se redacta y la pantalla dice que no lo encontró; si alguno sí, la respuesta lleva una nota. El mismo aviso sale con un producto que sí existe: «¿Solvara cura la varicela?».
 - **Una ficha en dos páginas.** Si la página siguiente sigue con lo mismo y no tiene nombre ni precio propios, también se lee.
 - **Dos productos en una pregunta.** Se leen las fichas de los dos aunque solo una lleve ® junto al nombre, y se pide una afirmación por producto: una que los mezcla solo puede citar a uno y se descartaba.
+- **Un precio con la unidad de otra cosa.** Con «10 kcal por porción» y «$520 00» en la misma ficha, el modelo contestaba «$520 00 por porción». Si el documento no pone ese precio por porción, cápsula, sobre o día, la unidad se quita (`DocumentPrices`). Si la persona la pide («¿cuánto cuesta cada cápsula?»), la respuesta da el precio del producto y una nota dice que el documento no trae el de la unidad.
+- **Los centavos llevan punto.** «$520 00», como sale de muchos PDF, se muestra «$520.00». La cita queda como en el documento. La cifra nunca cambia.
 - **Nombres técnicos.** Un rol o un campo que el documento escribe como código se muestra también tal cual, aunque el modelo lo traduzca.
 
 ### Rapidez
@@ -51,6 +53,7 @@ Una versión anterior de la aplicación **no puede abrir** un estado publicado c
 
 - Una pregunta con palabras que no están en el documento sigue dependiendo de la búsqueda por significado, y la comparación previa la hace el modelo: a veces no reconoce que «óseo» habla de huesos. Entonces no responde, pero enseña el pasaje.
 - Si una página trae dos precios seguidos sin decir de qué presentación es cada uno, el documento no permite saberlo: la respuesta puede repartirlos mal y por eso lleva la nota.
+- La unidad de un precio se comprueba con porciones, cápsulas, sobres y días, en español e inglés. Otras («por caja», «por usuario») quedan a juicio del revisor. Si el documento escribe el precio y «1 cápsula» en la misma línea, se entiende que van juntos.
 - Un modelo pequeño sigue redactando con errores de matiz. Las citas son la fuente.
 - Bibliotecas con otra capacidad que la indexada estándar mantienen el corte anterior.
 
